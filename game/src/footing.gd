@@ -1,0 +1,58 @@
+extends RefCounted
+## Gait is sampled from the simulation. Contact points are world coordinates,
+## so camera changes, pause and slow motion cannot resample the planted foot.
+const NONE=Vector4(0.,0.,0.,-8192.)
+const WIDTH=1.14
+
+static func landing(m,side:int,span:float,support:float,heading:float,travel:Vector2):
+	var offset=0. if side==1 else .5
+	var cycle=m.step_cycle/TAU+offset
+	var key=floori(cycle)
+	var old=m.right_plant if side==1 else m.left_plant
+	if old.w==key:return old
+	var fraction=cycle-key
+	var part=(fraction*TAU)/maxf(.001,m.step_cycle-m.previous_step)
+	if part>1.001:return NONE
+	var center=m.at.lerp(m.prev,part)
+	var yaw=lerp_angle(heading,m.old_heading,part)
+	var width=.138+.052*m.motion.z
+	var step=travel*(span*support*.5)
+	var reach=Vector2(0.,side*width).rotated(yaw)
+	var place=center+(step+reach)*WIDTH
+	var angle=yaw+.096*side+clampf(angle_difference(yaw,travel.angle()),-.25,.25)*.46
+	return Vector4(place.x,place.y,angle,float(key))
+
+static func update(m,pace:float,turn:float,movement:Vector2,span:float,active:bool,alert:bool):
+	m.was_load=m.load_pose
+	var surge=clampf((pace-m.last_pace)*.49,-1.,1.)
+	m.last_pace=pace
+	var exertion=clampf((pace-1.08)*.33,.0,1.) if active else .0
+	if active and (m.work_pose>.6 or m.motion.y>.1 and pace>.25):exertion=maxf(exertion,.5)
+	var tired=move_toward(m.load_pose.y,exertion,.049 if exertion>m.load_pose.y else .014)
+	var tension=clampf(m.strain*.72+.69*m.brace+(.33 if alert else 0.),0.,1.)
+	var effort=move_toward(m.load_pose.z,tension,.34 if tension>m.load_pose.z else .068)
+	var forward=1.
+	if active and pace>.10:
+		var travel=movement.normalized()
+		forward=travel.dot(Vector2.from_angle(m.heading))
+		var support=lerpf(.615,.372,m.walking.y)
+		m.right_plant=landing(m,1,span,support,m.heading,travel)
+		m.left_plant=landing(m,-1,span,support,m.heading,travel)
+	elif not active or m.walking.x<.05:
+		m.right_plant=NONE
+		m.left_plant=NONE
+	m.load_pose=Vector4(lerpf(m.load_pose.x,surge,.54 if absf(surge)>.25 else .33),tired,effort,lerpf(m.load_pose.w,forward,.83))
+
+# Convert only visible close-up contacts back into the interpolated local frame.
+# Keep the world anchor through push-off then ease it out during the swing.
+static func anchor(plant:Vector4,phase:float,side:int,run:float,at:Vector2,yaw:float,width:float):
+	if plant.w<0.:return Vector4.ZERO
+	var r=phase/TAU+(.5 if side<0 else 0.)-plant.w
+	var support=lerpf(.615,.372,run)
+	if r<-.10 or r>support+.14:return Vector4.ZERO
+	var toe=(Vector2(plant.x,plant.y)-at).rotated(-yaw)/width
+	var twist=angle_difference(yaw,plant.z)
+	var w=smoothstep(-.088,.0,r)*(1.-smoothstep(support,support+.128,r))
+	w*=1.-smoothstep(.48,.65,toe.length())
+	w*=1.-smoothstep(.39,.94,absf(twist))
+	return Vector4(clampf(toe.x,-.74,.74),clampf(toe.y,-.74,.74),clampf(twist,-1.,1.),w)

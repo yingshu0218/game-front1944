@@ -1,0 +1,164 @@
+extends RefCounted
+## There are separate voices for the foreground and for the surrounding field.
+## Events, never a looping audio timeline, determine the start of every sound.
+const Roster=preload("res://src/roster.gd")
+const ROOT="res://assets/foley/"
+const PAN=[-.76,-.43,.0,.43,.76]
+const FORE=12
+const VOICES=40
+const THUNDER=[preload("res://assets/foley/steel0.wav"),preload("res://assets/foley/steel1.wav")]
+const BURST=preload("res://assets/foley/bloom.wav")
+const ECHO=preload("res://assets/foley/valley.wav")
+var armor_counts=[0,0,0]
+var bank=[]
+var distant=[]
+var accents=[]
+var falls=[]
+var channels=[]
+var bus_names=[]
+var cursor=[0,FORE]
+var mix_paused=false
+var followed_pulses=0
+var heard_cycles=0
+var heard_falls=0
+var last_front=null
+var last_pulse=-1
+var variations={}
+# The brighter voice has a shorter envelope. Give it a little more room
+# against the other actors, and keep the sustained lower voice in balance.
+const LOUDNESS=[.0,-.8,-1.,.35,-1.6,-2.1,-1.7,-2.1]
+const TAKES=[3,3,3,5,3,5,3,3]
+
+func setup(parent):
+	for k in 8:
+		var set0=[]
+		for j in TAKES[k]:set0.append(load(ROOT+"report_%d_%d.wav"%[k,j]))
+		bank.append(set0)
+		distant.append(load(ROOT+"far_%d.wav"%k))
+	for j in 2:
+		accents.append(load(ROOT+"accent_%d.wav"%j))
+		falls.append(load(ROOT+"fall_%d.wav"%j))
+	for i in PAN.size():
+		var label="Field_%d"%i
+		bus_names.append(label)
+		if AudioServer.get_bus_index(label)>=0:continue
+		var b=AudioServer.bus_count
+		AudioServer.add_bus()
+		AudioServer.set_bus_name(b,label)
+		AudioServer.set_bus_send(b,"Master")
+		var pan=AudioEffectPanner.new()
+		pan.pan=PAN[i]
+		AudioServer.add_bus_effect(b,pan)
+	for i in VOICES:
+		var voice=AudioStreamPlayer.new()
+		voice.playback_type=AudioServer.PLAYBACK_TYPE_STREAM
+		parent.add_child(voice)
+		channels.append(voice)
+
+func stop():
+	for voice in channels:voice.stop()
+	cursor=[0,FORE]
+	variations.clear()
+	armor_counts=[0,0,0]
+	followed_pulses=0
+	heard_cycles=0
+	heard_falls=0
+	last_front=null
+	last_pulse=-1
+	pause(false)
+
+func pause(held):
+	if held==mix_paused:return
+	mix_paused=held
+	for c in channels:c.stream_paused=held
+
+func emit(fore,clip,volume,pitch,pan):
+	var layer=0 if fore else 1
+	var channel=cursor[layer]
+	var c=channels[channel]
+	cursor[layer]=(channel+1)%FORE if fore else FORE+(channel+1-FORE)%(VOICES-FORE)
+	c.stream=clip
+	c.pitch_scale=pitch
+	c.volume_db=volume
+	c.bus=bus_names[clampi(2+roundi(2.*pan),0,4)]
+	c.play()
+	return c
+
+func armor_mix(view,e):
+	var offset=e[1]-view.focus
+	var range0=offset.length()
+	if range0>155.:return
+	var front=range0<13. and view.zoom<32.
+	var pan=0. if front else offset.rotated(view.yaw).x/maxf(5.,maxf(view.zoom*.55,range0))
+	var loss=clampf(.23*range0,.0,23.)+(0. if front else 3.5)
+	if e[0]=="tank_bloom":
+		armor_counts[2]+=1
+		emit(front,BURST if range0<63. else ECHO,-6.45-loss,1.02 if e[2] else .929,pan)
+	elif e[7]=="main":
+		armor_counts[0]+=1
+		emit(front,THUNDER[e[3]] if range0<52. else ECHO,-3.15-loss,.975+.011*((e[6]+e[3])%6),pan)
+	else:
+		var kit=7 if e[3]==0 else 5
+		var takes=bank[kit]
+		var clip=takes[armor_counts[1]%takes.size()] if range0<33. else distant[kit]
+		armor_counts[1]+=1
+		emit(front,clip,-10.34-loss,.836+.013*((e[6]*7)%9),pan)
+
+func render(view,sim,enabled):
+	if not enabled or sim.events.is_empty():return
+	var room=[]
+	var follow=view.actor if view.zoom<16. else null
+	var focus=view.focus
+	for e in sim.events:
+		var kind=e[0]
+		if kind=="tank_bloom" or (kind=="vehicle_shot" and e.size()>7):
+			armor_mix(view,e)
+			continue
+		if kind not in ["shot","cycle","drop"]:continue
+		var tag=e[9] if kind=="shot" else e[2]
+		var unit=sim.contact_system.by_id.get(tag/Roster.BLOCK)
+		var front=follow!=null and unit!=null and unit.people[tag%Roster.BLOCK]==follow
+		var offset=e[1]-focus
+		var gap=offset.length()
+		if not front and gap>minf(126.,view.zoom+82.):continue
+		var pan=0. if front else offset.rotated(view.yaw).x/maxf(5.,maxf(view.zoom*.55,gap))
+		if kind=="cycle":
+			if not front and gap>6.:continue
+			emit(front,accents[int(e[4])],-9.2 if front else -24.-gap,.98+.009*(tag%5),pan)
+			heard_cycles+=1
+		elif kind=="drop":
+			if front or gap<25.:
+				emit(front,falls[e[4]],-7.5 if front else -13.-gap*.36,1.,pan)
+				heard_falls+=1
+		elif front:
+			last_front=play_report(e,0.,0.,true,0.)
+			last_pulse=e[6]
+			followed_pulses+=1
+		else:
+			room.append([gap,e,pan])
+	# In big battles keep a bounded number of spatially distinct voices.
+	# Sorting by distance never changes the foreground sound or simulation.
+	if room.is_empty():return
+	room.sort_custom(func(a,b):return a[0]<b[0])
+	var sides=[0,0]
+	var limit=2 if follow!=null else 3
+	var level=-17.5 if follow!=null else -13.2
+	for item in room:
+		var side=int(item[2]>.0)
+		if sides[side]>=limit:continue
+		play_report(item[1],item[0],item[2],false,level-2.5*sides[side])
+		sides[side]+=1
+		if sides[0]+sides[1]>=limit*2:break
+
+func play_report(event,gap,pan,front,level):
+	var k=event[7]
+	var tag=event[9]
+	# Per-actor and per-costume, so even a costume change is safe.
+	var key=tag*8+k
+	var n=bank[k].size()
+	var idx=variations.get(key,tag%n)
+	variations[key]=(idx+1)%n
+	var pitch=.967+.007*((event[6]*7+tag*5+event[8]*3+idx)%11)
+	var vol=(-5.8 if front else level-minf(17.,.295*gap))+LOUDNESS[k]
+	var sample0=bank[k][idx] if gap<23. else distant[k]
+	return emit(front,sample0,vol,pitch,pan)

@@ -1,0 +1,125 @@
+shader_type spatial;
+render_mode cull_disabled, specular_disabled;
+// Only used when even the full projected character is a few pixels high.
+// This shares the exact meshes, instance indices and pose clock of the
+// detailed view. Reconstruct the silhouette from endpoints, skipping the
+// facial landmarks, weave, contact solvers and fine inertial adjustments.
+uniform sampler2D pose_palette : filter_nearest, repeat_disable;
+uniform vec3 weather=vec3(1.,0.,0.);
+uniform float winter=0.;
+varying float light;
+
+mat3 spin(float a){
+	float c=cos(a), s=sin(a);
+	return mat3(vec3(c,0.,s),vec3(0.,1.,0.),vec3(-s,0.,c));
+}
+mat3 lean(float a){
+	float c=cos(a), s=sin(a);
+	return mat3(vec3(c,s,0.),vec3(-s,c,0.),vec3(0.,0.,1.));
+}
+void segment(inout vec3 p,inout vec3 normal,vec3 pivot,vec3 a,vec3 b,float span){
+	vec3 axis=normalize(a-b);
+	vec3 x=normalize(cross(axis,abs(axis.z)<.981?vec3(0.,0.,1.):vec3(1.,0.,0.)));
+	vec3 z=cross(x,axis);
+	vec3 d=p-pivot;
+	p=a+x*d.x+(a-b)*(d.y/span)+z*d.z;
+	normal=x*normal.x+axis*normal.y+z*normal.z;
+}
+void vertex(){
+	int row=int(INSTANCE_CUSTOM.w);
+	vec4 step0=texelFetch(pose_palette,ivec2(0,row),0);
+	vec4 posture=texelFetch(pose_palette,ivec2(1,row),0);
+	vec4 hand=texelFetch(pose_palette,ivec2(2,row),0);
+	float part=round(mod(UV.x,16.));
+	float side=sign(UV.y);
+	vec3 p=VERTEX, n=NORMAL;
+	float fall=smoothstep(.04,.79,hand.z);
+	float ground=smoothstep(.09,.89,posture.y);
+	float sit=smoothstep(.08,.92,posture.x)*(1.-ground);
+	float work=posture.w*(1.-fall);
+	float focus=smoothstep(.137,.956,hand.x)*(1.-fall)*(1.-work);
+	float slide=sin(INSTANCE_CUSTOM.x)*step0.x*(1.-fall);
+	float action=floor(mod(INSTANCE_CUSTOM.z,8.));
+	float crouch=posture.z*(1.-sit);
+	float heading=1.;
+	float drift=0.;
+	float tilt=0.;
+	float lie=0.;
+	if(hand.z>.001){
+		vec4 hit=texelFetch(pose_palette,ivec2(10,row),0);
+		float side0=fract(INSTANCE_CUSTOM.y*.3732+.29)<.5?-1.:1.;
+		heading=mix(-1.,1.,step(.75,hit.w));
+		drift=.308*hit.z*fall;
+		tilt=fall*side0*(.156+.42*step(.24,hit.w)*(1.-step(.76,hit.w)));
+		lie=fall*side0;
+	}
+	vec3 hip=vec3(drift-.044*sit,mix(.905-.395*sit-.126*crouch-.032*slide*slide,.185,max(ground,fall)),.14*lie);
+	light=0.;
+	if(part>.5 && part<3.5){
+		float rear=step(side,0.);
+		float wave=side*slide;
+		vec3 foot=vec3(-side*.087+.421*wave,.104+.17*max(0.,-wave),side*.145);
+		vec3 knee=vec3(.079+.208*wave,.495+.091*abs(wave)-.13*crouch,side*.119);
+		knee=mix(knee,vec3(mix(.393,.0,rear),mix(.497,.099,rear),side*.15),sit);
+		foot=mix(foot,vec3(mix(.393,-.478,rear),.105+.163*rear,side*.159),sit);
+		float laid=max(ground,fall);
+		foot=mix(foot,vec3(drift-heading*.80+.15*wave,.137,side*.214+.05*lie),laid);
+		knee=mix(knee,vec3(drift-heading*.411+.1*wave,.156,.246*side+.078*lie),laid);
+		if(part<1.5){
+			mat3 boot=lean(mix(-1.145*rear*sit,-1.47*heading,laid));
+			p=foot+boot*(p-vec3(0.,.107,.111*side));
+			n=boot*n;
+		}else if(part<2.5){
+			segment(p,n,vec3(0.,.486,.111*side),knee,foot,.379);
+		}else{
+			segment(p,n,vec3(0.,.917,.111*side),hip+vec3(0.,0.,.109*side),knee,.431);
+		}
+	}else{
+		float bow=-.06-.22*step0.x-.179*sit-.254*crouch-.09*focus-.256*work;
+		bow=mix(mix(bow,-1.322,ground),-1.58*heading,fall);
+		float turn=mix((.245*focus+.125*slide)*(1.-ground),tilt,fall);
+		mat3 chest=spin(turn)*lean(bow);
+		if(part<.5){
+			p=hip+chest*(p-vec3(.0,.917,0.));
+			n=chest*n;
+		}else if(part>5.5 && part<6.5){
+			mat3 look=lean(bow*mix(.19,1.,fall));
+			p=hip+chest*vec3(.017,.607,0.)+look*(p-vec3(.017,1.524,0.))+vec3(.014,-.02,.08)*focus;
+			n=look*n;
+		}else{
+			vec3 holder=hip+chest*vec3(.284,.294+.102*sit,.124);
+			holder=mix(holder,vec3(.84,.165,.312),ground);
+			holder=mix(holder,hip+chest*vec3(.0,.516,.193)+vec3(.294-.024*hand.y,.091-.05*ground,-.076),focus);
+			mat3 orient=spin(mix(-.679+.42*turn,.0,max(focus,ground)))*lean(mix(-.405+.245*sit,.031*hand.y,max(focus,ground)));
+			if(part<5.5){
+				float right=step(.0,side);
+				vec3 a=hip+chest*vec3(.0,.516,.227*side);
+				vec3 b=holder+orient*mix(vec3(.29,-.048,-.02),vec3(-.017,-.032,.05),right);
+				if(UV.x>15.5)b=a+vec3(-side*.315*slide,-.52,.04*side);
+				b=mix(b,hip+vec3(.459,-.233,.21*side),work);
+				b=mix(b,hip+vec3(.44*heading,-.083,.371*side),fall);
+				vec3 joint0=(a+b)*.5+vec3(-.111,-.197,.084*side);
+				joint0.y=max(.082,joint0.y);
+				if(part<4.5)segment(p,n,vec3(.0,1.433,.232*side),a,joint0,.298);
+				else segment(p,n,vec3(.0,1.135,.232*side),joint0,b,.302);
+			}else if(part<7.5){
+				light=step(23.5,UV2.x);
+				if(light>.5)p=vec3(UV2.y,.036,0.)+(p-vec3(UV2.y,.036,0.))*hand.y*focus;
+				vec3 pos=mix(holder+orient*p,hip+chest*vec3(-.29,.095,-.23)+lean(1.19)*p,work);
+				p=mix(pos,vec3(drift,.074,.55*lie)+spin(tilt)*p,fall);
+				n=orient*n;
+			}else{
+				float show_item=part>8.5?1.-step(.5,action):step(.5,action)*(1.-step(1.5,action));
+				p=vec3(.65,.073,.22)+p*show_item*work;
+			}
+		}
+	}
+	VERTEX=p;
+	NORMAL=n;
+}
+void fragment(){
+	vec3 tone=COLOR.rgb*(.94-.086*weather.y);
+	ALBEDO=tone;
+	ROUGHNESS=1.;
+	EMISSION=.084*tone+vec3(.018,.021,.027)*winter+light*vec3(1.,.51,.055);
+}

@@ -1,0 +1,151 @@
+extends RefCounted
+## Animation samples come from the same clock as movement. Camera distance
+## only changes mesh density, never the pose or position of a character.
+const Footing=preload("res://src/footing.gd")
+const Balance=preload("res://src/balance.gd")
+const Inertia=preload("res://src/inertia.gd")
+const FREE=0
+const LOW=1
+const GROUND=2
+const TALL=3
+const STYLES=["自主","低姿","卧姿","直立"]
+
+static func duty(u):
+	return u.waiting or u.retreat>0. or u.entrench>0. or u.dug or u.order=="撤回" or u.order=="重整"
+
+static func group_speed(u):
+	if u.stance==FREE or u.stance==TALL or duty(u):return 1.
+	return .247 if u.stance==GROUND else .60
+
+static func travel(u,m):
+	if m.hand>0 or m.yielding or duty(u):return 1.
+	if u.stance==GROUND:return .253
+	if u.stance==LOW:return minf(.61,lerpf(1.,.254,m.motion.y))
+	if m.motion.y>.12:return lerpf(1.,.254,m.motion.y)
+	return 1.
+
+static func signal_stop(u,tick):
+	# A nearby available leader signals first. If the leader is busy or
+	# absent, the deputy or the next available member takes the gesture.
+	u.speaker=-1
+	u.signal_until=-1
+	for rank in u.people.size():
+		var k=(u.lead+rank)%u.people.size()
+		var m=u.people[k]
+		if m.lost or m.wounded>0. or m.job!=0 or m.hand>0 or k<u.front:continue
+		if m.at.distance_squared_to(u.pos)>100.:continue
+		u.speaker=k
+		u.signal_until=tick+16
+		return
+
+static func sample(s,u,m,i):
+	m.previous_pose=m.motion
+	m.previous_walk=m.walking
+	m.previous_step=m.step_cycle
+	var movement=m.at-m.prev
+	var dist=minf(movement.length(),.62)
+	var pace=dist*10.
+	var turn=angle_difference(m.old_heading,m.heading)
+	var dead=m.lost or m.wounded>0. or m.down>0.
+	var on_task=m.hand>0 or s.tick<m.farewell_until or m.yielding or duty(u) or dead
+	if m.pending_stance!=u.stance:
+		m.pending_stance=u.stance
+		m.react_at=s.tick+(u.id+3*i+int(m.nerve*7.))%5
+	if s.tick>=m.react_at:m.preference=m.pending_stance
+	var free=not on_task and m.preference==FREE
+	var moving=pace>.21
+	var leaning=free and moving and (u.contact or u.alert>s.tick) and (m.seat>=0 or m.strain>.18 or m.nerve<1.07)
+	if free and m.hesitate>s.tick and not moving and (u.path.is_empty() or m.settled) and m.nerve<1.08 and m.strain>.69:
+		m.dip_until=s.tick+18+(i*3+u.id)%17
+	var exposed=free and not moving and not m.settled and m.seat<0 and m.seek_after>=0 and s.tick>=m.seek_after+3 and u.contact
+	if exposed and (m.nerve<.94 or m.strain>.34 or (i+u.id)%4==0):
+		m.dip_until=maxi(m.dip_until,s.tick+6)
+	var ground=not on_task and (m.preference==GROUND or (free and s.tick<m.dip_until and not moving))
+	var low=not on_task and (m.preference==LOW or leaning or (free and not moving and m.settled and (u.shock>s.tick or m.strain>.2)))
+	var sit=m.crouch
+	if not on_task:
+		if m.preference==TALL:sit=0.
+		if low:sit=.10 if moving else .91
+	if ground or m.motion.y>.08:sit=1.
+	if dead:sit=0.
+	# Keep the swing leg in motion across a single short path correction.
+	var stride=clampf(pace/1.24,0.,1.)
+	if not dead and not u.path.is_empty() and m.last_pace>.72 and pace<.19:
+		stride=maxf(stride,m.walking.x*.84)
+	if dead:stride=0.
+	elif not moving and absf(turn)>.08:stride=minf(.61,absf(turn)*1.32)
+	var blend=move_toward(m.walking.x,stride,.43 if moving else .328)
+	var run=move_toward(m.walking.y,smoothstep(1.56,3.92,pace),.201)
+	var sidestep=0.
+	if dist>.021 and not dead and m.hand!=2:
+		sidestep=clampf(Vector2.from_angle(m.heading).cross(movement.normalized()),-1.,1.)
+	var crouch=move_toward(m.motion.x,sit,(.17 if sit>m.motion.x else .21)*m.stamina)
+	var prone=move_toward(m.motion.y,1. if ground and crouch>.36 else 0.,(.157 if ground else .183)*m.stamina)
+	var stoop=move_toward(m.motion.z,1. if low else 0.,.241)
+	if dead and (m.lost or m.wounded>0.):
+		# Preserve crouch and ground contact as the starting pose of a fall.
+		crouch=m.impact_pose.x
+		prone=m.impact_pose.y
+		stoop=move_toward(m.motion.z,0.,.16)
+	if m.hand==2:
+		crouch=m.crouch
+		prone=0.
+		stoop=0.
+	var direction=lerpf(m.motion.w,clampf(turn*2.34,-1.,1.),.55)
+	m.previous_gesture=m.gesture
+	var gesture=0.
+	if not on_task and not ground and m.mark==-1 and m.watching==-1 and m.brace<.1 and m.lift<.1 and prone<.06:
+		if i==u.speaker and s.tick<u.signal_until and (u.path.is_empty() or u.gather>s.tick):
+			gesture=1.
+		elif not moving and not u.contact and (s.tick+u.id*57+i*39)%148<13:
+			gesture=-1.
+	m.gesture=move_toward(m.gesture,gesture,.238 if gesture!=0. else .285)
+	m.motion=Vector4(crouch,prone,stoop,direction)
+	m.walking=Vector3(blend,run,lerpf(m.walking.z,sidestep,.67))
+	# A foot stays planted during its support window. Local contact distance
+	# uses the character's model scale. A tight pivot advances the feet, too.
+	var span=lerpf(1.29,2.26,run)*(1.-.12*stoop)
+	span=lerpf(span,.887,prone)
+	if not dead:
+		m.step_cycle+=minf(4.28,TAU*(dist+absf(turn)*(.125 if not moving else .02)*(1.-prone))/(1.14*span))
+
+	Balance.sample(m,pace,turn,not dead and m.hand!=2 and prone<.17 and crouch<.42)
+	Balance.expression(s,u,m,i,on_task,ground)
+	Inertia.sample(s,u,m,pace,turn,dead)
+	Footing.update(m,pace,turn,movement,span,not dead and prone<.25 and crouch<.67,u.contact or u.alert>s.tick)
+
+static func label(u,m):
+	if m.lost:return "离队"
+	if m.on_bed:return "担架转运"
+	if m.wounded>0.:return "负伤"
+	if m.down>.02:return "起身"
+	if m.hand==2:return "抬送伤员" if m.crouch<.08 else "抬放担架"
+	if m.work_pose>.27:return "构筑" if m.work_kind==2 else "照护同伴"
+	if m.yielding:return "让路"
+	if m.motion.y>.025 and absf(m.previous_pose.y-m.motion.y)>.01:
+		return "手臂撑地" if m.previous_pose.y>m.motion.y else "屈身卧倒"
+	if m.impulse.y>.48 and m.motion.y<.14:return "收步停稳"
+	if m.impulse.x>.38 and m.motion.y<.14:return "前倾起步"
+	if m.gesture>.46:return "抬手示意"
+	if m.accents.y>.24:return "点头回应"
+	if m.accents.z>.48 and m.brace<.1:return "侧身避让"
+	if m.accents.w>.61 and m.accents.z<.1:return "看向队友"
+	if m.pivot and m.settle>.8:return "换脚转身"
+	if m.gesture<-.46:return "整理肩带"
+	var move=m.walking.x>.35
+	if m.motion.y>.78:
+		if not move and m.lift>.91 and (m.watching!=-1 or m.mark!=-1):return "卧姿瞄准"
+		return "匍匐" if move else "卧姿"
+	if m.motion.y>.04:return "卧倒" if m.motion.y>m.previous_pose.y else "撑地起身"
+	if m.brace>.1:return "俯身暂避"
+	if not move and m.motion.x>.08 and absf(m.motion.x-m.previous_pose.x)>.04:
+		return "单膝跪下" if m.motion.x>m.previous_pose.x else "蹬地起身"
+	if not move and m.lift>.91 and (m.watching!=-1 or m.mark!=-1):
+		return "跪姿瞄准" if m.motion.x>.51 else "站姿瞄准"
+	if not move and m.motion.x>.51:return "单膝跪姿"
+	if move and m.motion.z>.53:return "低姿移动"
+	if absf(m.walking.z)>.57 and move:return "侧步"
+	if absf(m.motion.w)>.41:return "转身"
+	if move:return "跑步" if m.walking.y>.52 else "行走"
+	if m.settled:return "隐蔽"
+	return "观察" if u.contact else "待命"

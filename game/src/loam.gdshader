@@ -1,0 +1,127 @@
+shader_type spatial;
+render_mode specular_disabled;
+uniform float winter=0.;
+uniform sampler2D winter_data:filter_linear_mipmap,repeat_disable;
+uniform sampler2D earth: source_color,filter_linear_mipmap_anisotropic;
+uniform sampler2D ground_data:filter_linear_mipmap,repeat_disable;
+uniform sampler2D grit:repeat_enable,filter_linear_mipmap;
+uniform float time_field=0.0;
+uniform float edge=0.;
+uniform vec3 skies=vec3(1.,0.,0.);
+uniform float shower=0.;
+uniform vec4 glow=vec4(0.);
+varying vec3 world;
+void vertex(){world=VERTEX;}
+float hash(vec2 p){
+	vec3 p3=fract(p.xyx*vec3(.1031,.103,.0973));
+	p3+=dot(p3,p3.yzx+33.33);
+	return fract((p3.x+p3.y)*p3.z);
+}
+float rings(vec2 p){
+	vec2 id=floor(p);
+	float r=hash(id);
+	float t=fract(time_field*(1.17+.59*r)+r*7.9);
+	vec2 d=fract(p)-vec2(.34+.32*r,.34+.32*fract(17.31*r));
+	float a=abs(length(d)-.294*t);
+	float aa=max(.009,fwidth(a)*.67);
+	return (1.-smoothstep(.0,aa,a))*(1.-t)*smoothstep(.0,.11,t);
+}
+void fragment(){
+	vec2 p=world.xz;
+	vec4 fields=texture(ground_data,UV);
+	vec3 base=texture(earth,UV).rgb;
+	vec2 grain=mat2(vec2(.93,.31),vec2(-.31,.93))*p;
+	float t=time_field;
+	float road=fields.x;
+	float dark=fields.y;
+	float scar=fields.a;
+	float rain=skies.y;
+	float haze=skies.z;
+	float detail=texture(grit,grain*.042).r-.5;
+	float clump=texture(grit,p*.0118).r-.5;
+	float chips=texture(grit,grain*.215).r-.5;
+	float drift=texture(grit,p*.00081+vec2(.0013,-.00068)*t).r;
+	float cloud=smoothstep(.22,.74,drift+.145*sin(.065*p.x+.045*p.y+t*.19));
+	float sun=(.742+.345*cloud)*skies.x+(.938+.124*cloud)*haze+.955*rain;
+	// Thin wet ruts follow the roads; darker earth and small worn cobbles in town.
+	float street=(1.-smoothstep(19.,33.,length(p*vec2(.86,1.56))))*road;
+	vec2 setts=vec2(p.x*2.39,p.y*3.93)+clump*.21+chips*.103;
+	setts.x+=mod(floor(setts.y),2.)*.5;
+	float stone=hash(floor(setts));
+	vec2 rim=abs(fract(setts)-vec2(.5));
+	float gap=smoothstep(.39,.497,max(rim.x,rim.y));
+	float resolve=1.-smoothstep(.25,1.14,fwidth(setts.x)+fwidth(setts.y));
+	vec3 pave=mix(vec3(.374,.339,.283),vec3(.573,.542,.476),stone);
+	pave*=.967-.23*gap+.296*chips+.197*detail;
+	base=mix(base,pave,street*resolve*clamp(.492+clump+.34*detail,.0,.87));
+	base*=1.+(.135+.21*edge)*chips+.221*detail+.153*clump;
+	base=mix(base,vec3(.226,.181,.142)*(.866+chips*.63+detail*.39),clamp(scar*(.92+chips*.23),0.,1.));
+	float wet=rain*.92+.27*haze;
+	base*=mix(vec3(1.),vec3(.63,.687,.707),wet*(.75+.23*road+detail*.64));
+	float pools=smoothstep(.608,.734,fields.z+clump*.13+detail*.096+chips*.074+(.074*rain));
+	pools*=clamp(.087+road*.76+scar,0.,1.)*(rain+.23*haze);
+	float waves=0.;
+	if(edge>.03){
+		float sand=texture(grit,grain*.88).r-.5;
+		base+=edge*vec3(.085,.076,.065)*smoothstep(.246,.415,sand+chips*.41);
+		base*=1.+edge*sand*.328;
+	}
+	if(rain>.01 && edge>.008 && winter<.5){
+		waves=rings(p*2.3)+rings(p.yx*1.52-vec2(.215,.378));
+	}
+	float sky=texture(ground_data,UV+vec2(.00064+.00045*chips,.0065+.0009*clump)).y;
+	float shimmer=texture(grit,p*.045+vec2(.0022,-.00056)*t).r;
+	float glint=clamp(.94-.696*sky+.13*shimmer+.18*detail,.0,1.1);
+	vec3 mirror=mix(vec3(.641,.76,.841),vec3(.97,.883,.704),haze)*glint;
+	base=mix(base,mirror,clamp(pools*(.31+.46*edge+.225*shimmer),.0,.925));
+	base*=1.-dark*mix(.255,.461,skies.x);
+	base*=mix(vec3(.913,.971,1.02),vec3(.99,1.,.945),skies.x)*sun;
+	vec3 cover_info=texture(winter_data,UV).rgb;
+	vec3 snow_light=vec3(0.);
+	if(winter>.5){
+		// Wind-carved ribs. Leave packed mud in wheel ruts and fresh powder on the banks.
+		float rut=cover_info.r;
+		float contact=cover_info.b;
+		float shade=cover_info.g;
+		float crystals=texture(grit,p*.586).r-.5;
+		float ridge=texture(grit,vec2(grain.x*.0039,grain.y*.023+clump*.002)).r-.5;
+		float wind=clump*.618+detail*.36+ridge*.63+chips*.36;
+		float flake=crystals*.15+chips*.19+detail*.14+ridge*.195;
+		float tracked=smoothstep(.328,.97,rut+wind*.26);
+		vec3 soil=mix(vec3(.387,.342,.305),vec3(.556,.499,.449),detail+.41);
+		soil*=.89+chips*.539+clump*.216+crystals*.27;
+		float stain=clamp(scar*.99+tracked*.912+contact*.68+road*.124+wind*.377,0.,1.);
+		float coverage=1.-smoothstep(.415,.897,stain);
+		float yokes=.5+.5*cos(p.x*7.4+clump*1.35+detail*.294);
+		float furrow=smoothstep(.13,.74,.5+clump+.5*ridge)*(1.-road)*smoothstep(15.,56.,length(p))*(1.-contact)*yokes;
+		vec3 flurry=mix(vec3(.695,.769,.837),vec3(.904,.919,.921),clamp(.554+wind*.92,0.,1.));
+		flurry*=.987+.487*flake-.021*furrow-.202*rut-.189*contact;
+		flurry+=vec3(.145,.147,.147)*smoothstep(.246,.459,crystals+chips*.37)*edge;
+		vec3 macadam=mix(vec3(.411,.389,.362),vec3(.62,.589,.532),stone)*(.93-.25*gap+.22*chips);
+		soil=mix(soil,macadam,street*resolve*.56);
+		base=mix(soil,flurry,coverage);
+		base=mix(base,vec3(.19,.168,.143)*(.925+chips*.97+detail*.44),scar*(.862-.21*clump));
+		base*=1.-contact*.299;
+		float exposure=.945+.067*cloud;
+		base*=mix(vec3(.869,.891,.921),vec3(.878,.858,.839),skies.x)*exposure;
+		base*=1.-.071*road-.025*furrow-.114*contact;
+		base*=mix(vec3(1.),mix(vec3(.478,.588,.689),vec3(.745,.81,.859),rain+.42*haze),shade);
+		snow_light=vec3(.016,.03,.046)*coverage*(.583+shade*.51);
+		waves=0.;
+		pools=0.;
+	}else{
+		// The same contact field grounds walls and roots in summer.
+		base*=1.-.219*cover_info.b;
+		base*=mix(vec3(1.),vec3(.848,.915,1.084),dark*skies.x);
+		base=mix(base,vec3(.805,.697,.529),.063*road);
+	}
+	float lamp=glow.w*(1.-smoothstep(.0,glow.z,distance(glow.xy,p)));
+	ALBEDO=base;
+	EMISSION=snow_light+vec3(.174,.215,.265)*(pools*.53+waves*edge*rain*min(1.,pools+.153))+vec3(1.,.32,.081)*lamp*.64;
+
+    vec3 loc=world;
+    float near_fire=min(min(distance(loc,vec3(-8.1,1.65,-10.65)),distance(loc,vec3(15.7,1.37,11.38))),min(distance(loc,vec3(-35.,2.1,-66.1)),distance(loc,vec3(6.6,1.37,73.))));
+    float wick=time_field*11.+loc.y*.43;
+    float flame=(1.-smoothstep(.27,5.9,near_fire))*(.77+.13*sin(wick)+.092*sin(wick*1.683))*(1.-skies.y*.286);
+    EMISSION+=vec3(.784,.226,.041)*flame*flame;
+}

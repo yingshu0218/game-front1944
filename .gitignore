@@ -1,0 +1,33 @@
+# Godot editor and imported caches
+.godot/
+.import/
+.mono/
+export_credentials.cfg
+*.translation
+
+# Local exports and generated packages
+/dist/
+/build/
+/exports/
+/letters
+*.pck
+*.exe
+*.x86_64
+*.zip
+*.log
+
+# Local environment and editor state
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.key
+.venv/
+__pycache__/
+*.py[cod]
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.openai/

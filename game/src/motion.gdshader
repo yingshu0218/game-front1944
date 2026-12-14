@@ -1,0 +1,915 @@
+shader_type spatial;
+render_mode cull_disabled, specular_schlick_ggx;
+uniform float winter=0.;
+uniform vec3 weather=vec3(1.,0.,0.);
+uniform float elapsed=0.;
+uniform sampler2D pose_palette:filter_nearest,repeat_disable;
+uniform sampler2D flecks:repeat_enable,filter_linear_mipmap;
+varying vec3 cloth_coord;
+varying float fabric;
+varying float soil;
+varying float identity;
+varying vec3 local;
+varying float damp;
+varying float grime;
+varying float category;
+const float TWOPI=6.28318530718;
+
+// Local +X is forward. Matrices rotate rigid sections around anatomical joints.
+mat3 pitch(float a){
+	float c=cos(a),s=sin(a);
+	return mat3(vec3(c,s,0.),vec3(-s,c,0.),vec3(0.,0.,1.));
+}
+mat3 twist(float a){
+	float c=cos(a),s=sin(a);
+	return mat3(vec3(c,0.,s),vec3(0.,1.,0.),vec3(-s,0.,c));
+}
+mat3 roll(float a){
+	float c=cos(a),s=sin(a);
+	return mat3(vec3(1.,0.,0.),vec3(0.,c,s),vec3(0.,-s,c));
+}
+vec3 joint(vec3 a,vec3 b,float l1,float l2,vec3 pole){
+	vec3 delta=b-a;
+	float d=max(.001,length(delta));
+	vec3 u=delta/d;
+	vec3 planar=pole-u*dot(u,pole);
+	vec3 hinge=planar/max(length(planar),.001);
+	float along=(l1*l1-l2*l2+d*d)/max(.002,2.*d);
+	float offset=sqrt(max(.000025,l1*l1-along*along));
+	return a+u*along+hinge*offset;
+}
+void bone(inout vec3 p,inout vec3 n,vec3 origin,vec3 a,vec3 b,float span){
+	vec3 y=normalize(a-b);
+	vec3 x=normalize(cross(y,abs(y.z)<.981?vec3(0.,0.,1.):vec3(1.,0.,0.)));
+	mat3 basis=mat3(x,y,cross(x,y));
+	vec3 d=p-origin;
+	d.y*=clamp(length(a-b)/span,.87,1.34);
+	p=basis*d+a;
+	n=basis*n;
+}
+// Ground stroke at constant speed, then a flexed recovery with zero
+// vertical speed at the ends. Used for opposite elbow / knee pairs.
+float pull_stroke(float x){
+	float back=smoothstep(.48,.97,x);
+	return .22175-.887*min(.5,x)+.4435*back-.029*sin(TWOPI*clamp((x-.5)*2.,0.,1.));
+}
+void vertex(){
+	vec3 p=VERTEX,n=NORMAL;
+	float limb=round(mod(UV.x,16.));
+	float side=sign(UV.y);
+	bool medic=UV.x>15.5;
+	float mat_id=round(UV2.x);
+	float id=INSTANCE_CUSTOM.y;
+	// Packed game class shares the instance stream with the pose flag.
+	float profile=floor(INSTANCE_CUSTOM.z*.125);
+	float role=floor(mod(INSTANCE_CUSTOM.z,8.));
+	bool dig=role==1.;
+	bool porter=role==2.;
+	bool brace=role==3.;
+	float phase=INSTANCE_CUSTOM.x;
+	int row=int(INSTANCE_CUSTOM.w);
+	vec4 motion=texelFetch(pose_palette,ivec2(0,row),0);
+	vec4 layer=texelFetch(pose_palette,ivec2(1,row),0);
+	vec4 hands=texelFetch(pose_palette,ivec2(2,row),0);
+	vec4 pulse=texelFetch(pose_palette,ivec2(3,row),0);
+	vec4 attention=texelFetch(pose_palette,ivec2(6,row),0);
+	vec4 step_data=texelFetch(pose_palette,ivec2(7,row),0);
+	vec4 weight_shift=texelFetch(pose_palette,ivec2(8,row),0);
+	vec4 trail=texelFetch(pose_palette,ivec2(9,row),0);
+	vec3 follow=(trail.xyz*255.-vec3(127.))/127.;
+	float head_turn=(attention.x*255.-127.)/116.;
+	float reply=attention.y;
+	float passing=attention.z;
+	float pivot=step_data.x;
+	float check=(step_data.w*255.-127.)/127.;
+	float surge=pulse.r*(255./127.)-1.;
+	float effort=pulse.g;
+	float stress=pulse.b;
+	float forward=pulse.a*(255./127.)-1.;
+	float walk=motion.x;
+	float run=motion.y;
+	float swivel=motion.z*(255./127.)-1.;
+	float slide=motion.w*(255./127.)-1.;
+	// Separate clocks for balance loss, pelvic contact, shoulder contact and
+	// the last settling motion. All are functions of one interpolated sample.
+	vec4 arrival=texelFetch(pose_palette,ivec2(10,row),0);
+	vec4 reaction=texelFetch(pose_palette,ivec2(11,row),0);
+	vec4 care=texelFetch(pose_palette,ivec2(12,row),0);
+	vec4 contact_pose=texelFetch(pose_palette,ivec2(13,row),0);
+	float fall=hands.z;
+	float down=smoothstep(.005,.93,fall);
+	float recoil0=reaction.r;
+	float glance0=(reaction.g*255.-127.)/127.;
+	float shrink=reaction.b;
+	float parting=reaction.a;
+	float shallow=care.x;
+	float guard=care.y;
+	float tend=care.z;
+	float returning=step(.5,care.w);
+	float alive=contact_pose.w;
+	float helper_turn=(contact_pose.z*255.-127.)/127.;
+	float falling_side=fract(id*.3732+.29)<.5?-1.:1.;
+	float travel_in=arrival.z;
+	float already_low=smoothstep(.12,.78,arrival.y);
+	float side_fall=1.-smoothstep(.06,.38,abs(arrival.w-.5));
+	float forward_fall=step(.75,arrival.w);
+	float fall_dir=mix(-1.,1.,forward_fall);
+	float variation=fract(id*.581314+.17);
+	float kneeling=arrival.x*(1.-already_low);
+	// A recovery uses a plant, a push and a knee-under-hip transition.
+	// Avoid replaying the initial collapse in reverse.
+	float up=returning*(1.-fall);
+	float planting=smoothstep(.015,.25,up)*(1.-smoothstep(.57,.915,up));
+	float knee_in=sin(PI*smoothstep(.19,.984,up));
+	float buckle=smoothstep(.0,.159,fall)*(1.-smoothstep(.19,.54,fall))*(1.-already_low)*(1.-returning);
+	float slump=.035*variation-.052*kneeling-.017*travel_in;
+	float hips_down=mix(smoothstep(.114+slump,.644+slump,fall),1.-smoothstep(.32,.954,up),returning);
+	float chest_down=mix(smoothstep(.198+slump,.775+slump,fall),1.-smoothstep(.155,.78,up),returning);
+	float curve=sin(PI*smoothstep(.061,.676,fall))*(1.-returning);
+	float impact=sin(PI*smoothstep(.662+slump,.939+slump,fall))*(1.-returning);
+	float settle_head=sin(PI*smoothstep(.772+slump,.992+slump,fall))*(1.-returning);
+	float sprawl=falling_side*(.15+.45*side_fall+.132*travel_in+.196*variation);
+	float side_roll=side_fall*smoothstep(.3,.859,fall);
+	float brace_hit=(1.-already_low)*(1.-returning)*sin(PI*smoothstep(.013,.534,fall));
+	float prone_input=layer.y;
+	float prone=smoothstep(.012,.98,prone_input);
+	float rising=max(0.,-follow.z);
+	float fold=smoothstep(.092,.91,layer.x);
+	float sit=mix(fold,layer.x,porter?1.:0.)*(1.-smoothstep(.44,.84,fall));
+	sit=max(sit,knee_in*.89);
+	float sink=smoothstep(.055,.972,prone_input);
+	float palm=smoothstep(.045,.44,prone_input)*(1.-smoothstep(.70,1.,prone_input));
+	float brace_arm=smoothstep(.017,.32,prone_input)*(1.-smoothstep(.69,.998,prone_input));
+	float trunk=smoothstep(.0,.72,prone_input);
+	float gather=sin(PI*sink);
+	float knee_bend=sin(PI*sit)*(1.-prone);
+	float push=weight_shift.x*(1.-prone);
+	float stop_load=weight_shift.y*(1.-prone);
+	float bank=(weight_shift.b*255.-127.)/127.;
+	float change=(weight_shift.a*255.-127.)/127.;
+	float low=layer.z*(1.-prone)*(1.-down);
+	float work=layer.a*(1.-down);
+	// The eyes move first, followed by the shoulders and finally the hands.
+	// Keep the focus blend independent of the brief action accents.
+	float ready=hands.x*(1.-down)*(1.-smoothstep(.0,.68,work));
+	// Timing variation curves through the endpoints, so adjacent actors
+	// do not reach the apex together and a mid-lift reversal stays continuous.
+	float seed=fract(id*.618034+.321);
+	ready+=.69*(seed-.5)*ready*(1.-ready);
+	float attention_pose=smoothstep(.012,.664,ready);
+	float align_body=smoothstep(.066,.812,ready);
+	float aim=smoothstep(.137,.956,ready);
+	float settled=smoothstep(.48,.984,ready);
+	float join_pose=aim*(1.-smoothstep(.0,.36,fall));
+	float driven=aim*(1.-prone);
+	float transition=fract(INSTANCE_CUSTOM.z)*2.;
+	float wrist_curve=smoothstep(.0,.214,transition)*(1.-smoothstep(.695,1.,transition))*aim;
+	float elbow_curve=smoothstep(.19,.42,transition)*(1.-smoothstep(.47,.717,transition))*aim;
+	float cycle_lean=wrist_curve*(1.-prone*.64);
+	float beat=1.-hands.y;
+	float kick=smoothstep(.0,.205,beat)*(1.-smoothstep(.20,.80,beat))*aim;
+	float echo=smoothstep(.04,.375,beat)*(1.-smoothstep(.38,1.,beat))*aim;
+	float recovery=sin(PI*smoothstep(.49,1.,beat))*aim;
+	float flinch=brace?work:0.;
+	float interrupt=(1.-smoothstep(.07,.92,aim))*(1.-prone);
+	float glance_turn=glance0*(.45+.55*interrupt);
+	float reflect=parting*(.25+.75*interrupt);
+	float reflex=(.61*shrink+.64*recoil0)*(1.-prone)*(1.-down);
+	float signal_motion=(hands.w*(255./127.)-1.)*(1.-work)*(1.-aim)*(1.-prone)*(1.-down);
+	float wave=smoothstep(.02,1.,signal_motion);
+	float strap=smoothstep(.02,1.,-signal_motion);
+	float job=porter||brace?0.:work;
+	float speed=walk*(1.-down);
+	float upright=(1.-prone)*(1.-down)*(1.-work)*(1.-aim);
+	float squeeze_body=passing*upright;
+	float tuck=check*squeeze_body;
+	float shift=(step_data.b-step_data.g)*pivot;
+	float brake=max(0.,-surge);
+	float step_bend=sin(phase);
+	float side_wave=cos(phase);
+
+	float stillness=down*(1.-alive);
+	float t=elapsed*(.937+.116*seed)+id*.857;
+	float calm=(1.-speed)*(1.-work)*(1.-prone)*(1.-down)*(1.-aim);
+	float labor=sin(t*(dig?4.7:3.85));
+	// Short movements to check on a person, with time spent holding still.
+	float care_wave=sin(1.78*t+.41*sin(2.69*t));
+	float assist_change=smoothstep(.13,.96,care_wave);
+	float ease=tend*(.72+.28*assist_change);
+	labor=mix(labor,.32+.33*assist_change,tend);
+	float breath_phase=t*2.39+effort*1.1;
+	float pant=sin(breath_phase)*.62+sin(2.*breath_phase-.46)*.38;
+	float breathing=(.011+.006*low+.017*effort)*pant*(1.-down)*(1.-speed*.63)*(1.-aim*.51);
+	// A subtle weight transfer never resets at the beginning of a new action.
+	float poise=driven*(.71*sin(breath_phase-.23)+.29*sin(1.46*t+.31));
+	float accent=(.80+.19*seed)*echo-.163*recovery;
+	// Arms trail a pelvis shifting across the support leg. Heel contact
+	// causes loading, extension and push-off with a short flight on runs.
+	float support=mix(.615,.372,run);
+	float swing_phase=phase-PI*support;
+	float load=cos(swing_phase);
+	float transfer=sin(swing_phase);
+	float style=.84+.26*seed;
+
+	float travel=speed*(1.-prone)*(1.-sit*.93)*(1.-pivot);
+	float crawl=speed*prone;
+	float crawl_wave=sin(phase-.03);
+	float twist_crawl=cos(phase-.08);
+	float reach_swing=cos(phase-.15)*travel;
+	float weight=(.057-.022*run)*travel*load+.024*calm*sin(t*.97)+.021*slide-.02*swivel;
+	// Double-support rise in a walk, suspension and landing in a run.
+	float bob=travel*mix(.024*cos(swing_phase*2.+.05),-.043*cos(2.*swing_phase+.23),run);
+	float landing=travel*exp(-19.*pow(abs(fract(phase/PI+.27)-.5),1.7));
+	float compression=(.023+.027*run)*travel+.023*landing+.023*abs(swivel);
+	weight+=.079*shift+.046*tuck+.052*bank+.055*knee_bend;
+	compression+=.047*squeeze_body+.021*abs(shift)+.068*stop_load+.041*push+.033*trail.w;
+	// Lead with the hips on the way down. On the way up load the planted leg
+	// before the trunk comes upright. The knee stays down through the reach.
+	float hip_y=.909+breathing*.32+(bob-compression)*(1.-.86*sit)-.396*sit-.126*low*(1.-sit);
+	hip_y-=.034*knee_bend+.025*max(change,.0)*(1.-prone);
+	hip_y=mix(hip_y,.192+.036*crawl*sin(2.*phase-.67),smoothstep(.19,.984,prone_input));
+	hip_y+=.065*gather+.026*rising*gather;
+	hip_y-=buckle*(.139-.096*arrival.x);
+	hip_y-=.078*reflex+.045*reflect+.044*ease;
+	// Carry the weight down from the original base of support, even as the
+	// legs are freed to fold. The outside hip makes the first ground contact.
+	hip_y=min(hip_y,mix(.946,mix(.946-.404*arrival.x,.216,already_low),smoothstep(.0,.25,fall)));
+	hip_y=mix(hip_y,.177+.039*side_fall+.018*(1.-forward_fall),hips_down);
+	hip_y+=.022*sin(PI*smoothstep(.595+slump,.794+slump,fall))*(1.-already_low)*(1.-returning);
+	hip_y+=.025*planting;
+	float fore=-.044*sit-.043*low-.044*job+.052*push-.072*stop_load;
+	fore+=knee_bend*(.028+.115*rising)+.129*gather-.031*crawl*sin(phase*2.);
+	float cross_weight=weight*(1.-prone)+.068*crawl*twist_crawl+.024*sit*(1.-prone)-gather*.041;
+	float coast=travel_in*smoothstep(.0,.681,fall);
+	fore+=.308*coast+fall_dir*.124*hips_down-.084*buckle+.091*ease-.032*reflex;
+	fore+=fall_dir*(.074*curve-.035*impact)-.069*planting;
+	vec3 hip=vec3(fore,hip_y,cross_weight*(1.-down)+falling_side*(.084*curve+(.097+.09*side_fall)*hips_down)-.07*glance_turn);
+	float torso_angle=-.052-(.209*run+.085)*travel-.139*push+.079*stop_load-.065*follow.x;
+	torso_angle+=.034*landing-.035*effort-.161*sit-.288*low*(1.-.86*sit)+breathing-.26*flinch;
+	torso_angle-=.103*squeeze_body+.044*reply+.041*abs(shift)+.13*knee_bend;
+	torso_angle+=.025*cycle_lean+.038*accent-.41*job*(.69+.31*labor);
+	torso_angle-=align_body*(.11-.055*sit)+.004*poise;
+	if(porter)torso_angle=mix(torso_angle,-.04-.37*sit,work);
+	torso_angle=mix(torso_angle,-1.322+.038*crawl*cos(phase*2.),trunk);
+	torso_angle+=.078*gather*(1.-rising);
+	torso_angle+=.124*buckle-.169*curve*(1.-already_low);
+	torso_angle-=.224*reflex+.099*reflect+.346*ease+.071*brace_hit;
+	torso_angle+=.091*recoil0*(1.-prone);
+	float recline=1.579+.019*side_fall-.018*forward_fall;
+	torso_angle=mix(torso_angle,-fall_dir*recline,chest_down);
+	torso_angle+=fall_dir*(.059*impact-.037*sin(PI*smoothstep(.56+slump,.782+slump,fall))*(1.-returning));
+	torso_angle+=fall_dir*(.037*shallow+.124*guard+.188*planting)-.223*knee_in;
+	// Opposed rotation. At right contact the right hip is forward while
+	// that shoulder is trailing. Delayed rotation keeps the pack from locking.
+	float yaw=((.113+.078*run)*reach_swing*style+.159*swivel+.152*slide+.051*calm*sin(t*1.06)+.135*job*labor)*(1.-down);
+	yaw+=.165*crawl*twist_crawl+.107*bank+.113*gather;
+	yaw+=.463*tuck+.138*head_turn*upright-.066*shift;
+	yaw+=.049*sin(t*1.12+.87)*calm*(.4+effort);
+	yaw+=align_body*(1.-.84*prone)*(.214+.089*seed+.022*accent)+.006*poise;
+	if(porter)yaw*=.26;
+	float tilt_body=.085*swivel-.061*load*travel+.022*slide+.135*tuck+.05*shift;
+	tilt_body+=.175*bank+.152*crawl*crawl_wave-.12*palm+.029*stop_load;
+	yaw+=.431*glance_turn+falling_side*(.167*brace_hit+.081*recoil0)+tend*(.082-.164*assist_change);
+	yaw=mix(yaw,sprawl,smoothstep(.16,.88,fall));
+	yaw+=.081*helper_turn+.117*falling_side*planting;
+	tilt_body+=falling_side*(.094*recoil0+.151*curve)+.082*glance_turn+.043*ease;
+	tilt_body=mix(tilt_body,falling_side*(.099+.79*side_roll+.133*seed+.126*guard),chest_down);
+	tilt_body+=falling_side*(.146*curve-.095*impact);
+	mat3 chest=twist(yaw)*roll(tilt_body)*pitch(torso_angle);
+	vec3 center=hip+vec3(-.013*accent*(1.-prone),breathing*.62+.004*shallow+.014*side_roll,.004*poise);
+	vec3 waist=vec3(0.,.917,0.);
+	// A shared animation frame for the head, hands and rigid accessory.
+	// Keep it in character space. Recover from a turn over the last part
+	// of the lift, independently of foot placement or shoulder compression.
+	float target_yaw=.118*swivel*(1.-.54*settled)+.005*poise;
+	float cycle_sway=.017*sin(breath_phase-.55)*align_body;
+	float face_advance=.053*swivel*(1.-settled);
+	float axial_sway=cycle_sway*(1.-.61*settled);
+	mat3 axis_frame=twist(target_yaw+axial_sway);
+	vec3 anchor_body=center+chest*vec3(.0,.516,.193);
+	vec3 focus_at=anchor_body+axis_frame*vec3(.288+.019*seed-.021*prone,.091+.004*poise-.049*prone,-.076+.008*seed+.026*prone);
+	focus_at+=vec3(-.011*accent,.008*echo,-.006*accent);
+	float seat=sin(PI*smoothstep(.48,1.,ready));
+	if(limb>.5 && limb<3.5){
+		// During support the ankle travels backwards at the same speed as the
+		// root moves forward. Toe-off and heel strike bound a curved swing.
+		float r=fract(phase/TWOPI+(side<0.?.5:0.));
+		float span=mix(1.29,2.26,run)*(1.-.12*layer.z);
+		float swing=clamp((r-support)/(1.-support),0.,1.);
+		float stroke=span*support*.5;
+		// At toe-off the heel folds back behind the knee. Advance the shin
+		// only after the knee passes underneath the pelvis.
+		float advance=stroke-span*min(r,support);
+		advance+=2.*stroke*smoothstep(.067,.891,swing)-(.056+.1*run)*sin(swing*TWOPI);
+		float lift=max(.0,sin(PI*swing));
+		float raise=(.095+.213*run)*lift*(1.+.278*sin(TWOPI*swing))*(.96+.07*seed);
+		raise*=smoothstep(.0,.088,swing)*(1.-smoothstep(.88,1.,swing));
+		float settle=smoothstep(.03,.99,speed);
+		vec4 anchor=texelFetch(pose_palette,ivec2(side>0.?4:5,row),0);
+		vec2 goal=(anchor.xy*255.-vec2(127.))/169.;
+		float lock=anchor.w;
+		// Blend ankle roll and ground contact independently. A supporting
+		// foot remains fixed when the step amplitude drops during braking.
+		float hop=(side>.0?step_data.g:step_data.b)*pivot;
+		settle*=1.-pivot;
+		float toe_yaw=mix(.096*side+slide*.22+swivel*.17,anchor.b*(255./127.)-1.,lock);
+		float heel=(1.-smoothstep(.0,.11,r))+.999*smoothstep(.83,1.,swing);
+		float toe=smoothstep(support*.74,support,r)*(1.-smoothstep(.0,.43,swing));
+		float foot_tilt=((.195-.096*run)*heel-(.51+run*.176)*toe-(.43+.335*run)*lift*(1.-smoothstep(.22,.77,swing))+.136*lift*smoothstep(.32,.73,swing))*settle;
+		foot_tilt-=.13*hop;
+		vec2 axis=vec2(cos(toe_yaw),sin(toe_yaw));
+		vec2 travel_dir=vec2(forward,slide);
+		travel_dir/=max(1.,length(travel_dir));
+		vec2 place=mix(vec2(-.085*side,side*.138),advance*travel_dir+vec2(.0,side*(.138+.052*low)),settle);
+		place=mix(place,goal,lock);
+		// Rotate the sole *around* the contact edge rather than the ankle.
+		float radius=foot_tilt<0.?.204:-.092;
+		place+=axis*(radius*(1.-cos(foot_tilt))-.102*sin(foot_tilt));
+		float sample_h=.006+.102*cos(foot_tilt)-radius*sin(foot_tilt);
+		vec3 foot=vec3(place.x,sample_h+raise*settle+.074*hop,place.y);
+		float rear=side<0.?1.:0.;
+		// Split the change of base. The forward boot steps out, then the
+		// back toe tucks as the knee descends. Neither boot slides prone_input.
+		float step_out=mix(smoothstep(.0,.68,sit),smoothstep(.22,.93,sit),rear);
+		if(porter)step_out=sit;
+		float tuck_toe=-1.145*rear*smoothstep(.25,.97,sit);
+		float ankle_high=.007+.102*cos(tuck_toe)-.204*sin(tuck_toe);
+		vec3 set_foot=vec3(mix(.393,-.478,rear),ankle_high,side*.159);
+		foot=mix(foot,set_foot,step_out);
+		foot.y+=sin(step_out*PI)*mix(.088,.064,rear)*(1.-speed*.84)*(1.-prone);
+		foot_tilt=mix(foot_tilt,tuck_toe,step_out);
+		float rc=fract(phase/TWOPI+(side>0.?.5:0.));
+		float fold_leg=clamp(.5+pull_stroke(rc)*2.23,0.,1.)*speed;
+		float slide_knee=smoothstep(.245,.937,prone_input);
+		float shoe_drag=mix(smoothstep(.35,.91,prone_input),smoothstep(.28,.91,prone_input),rear);
+		float clear_ground=sin(shoe_drag*PI);
+		float return_leg=sin(PI*smoothstep(.5,.996,rc))*speed;
+		vec3 crawling=vec3(-.846+.352*fold_leg,.19+.084*return_leg,side*(.21+.171*fold_leg));
+		foot=mix(foot,crawling,shoe_drag);
+		foot.y+=.097*clear_ground*(1.-rear);
+		foot.y-=.008*rear*clear_ground;
+		foot.z+=side*.149*clear_ground;
+		foot_tilt=mix(foot_tilt,-1.97+.19*return_leg,shoe_drag);
+		float trail_leg=step(.0,falling_side*side);
+		float slide0=smoothstep(.235+.154*trail_leg,.791+.146*trail_leg,fall);
+		slide0=mix(slide0,1.-smoothstep(.03+.1*trail_leg,.522+.25*trail_leg,up),returning);
+		float split=.77+.047*seed-(.139+.165*variation+.161*side_fall)*trail_leg;
+		vec3 heel0=hip+twist(sprawl*.72)*vec3(-fall_dir*split,.0,side*(.138+.105*trail_leg+.134*side_fall));
+		heel0.y=.112+.035*forward_fall+.012*trail_leg;
+		float catch_step=travel_in*(1.-trail_leg)*(1.-kneeling)*(1.-already_low);
+		foot.x+=.394*catch_step*smoothstep(.0,.287,fall);
+		foot.y+=.105*catch_step*sin(PI*smoothstep(.0,.29,fall));
+		foot=mix(foot,heel0,slide0);
+		foot.y+=.038*trail_leg*sin(PI*slide0);
+		foot_tilt=mix(foot_tilt,mix(1.237,-1.84,forward_fall)+.14*side,slide0);
+		vec3 pelvis=hip+vec3(.053*side*reach_swing-.041*side*crawl*twist_crawl,-.026*side*load*travel,.109*side);
+		vec3 pole=mix(vec3(1.,.04,.086*side),vec3(.04,-.29,1.21*side),slide_knee);
+		vec3 loose_knee=vec3(.0,mix(.29+.46*trail_leg,-.31,forward_fall),side*(.87+.33*trail_leg));
+		loose_knee+=vec3(.68*side_roll,-.19*side_roll,.27*falling_side*side_roll);
+		pole=mix(pole,loose_knee,smoothstep(.15,.80,fall));
+		vec3 knee=joint(pelvis,foot,.444,.398,pole);
+		// Rear knee keeps a contact patch until both arms take the load.
+		vec3 pad=vec3(hip.x+.039,.099,side*.18);
+		knee=mix(knee,pad,rear*smoothstep(.63,.98,sit)*(1.-smoothstep(.33,.66,prone_input))*(1.-smoothstep(.22,.62,fall)));
+		vec3 track=vec3(-.448+.379*fold_leg,.108+.096*return_leg,side*(.214+.303*fold_leg));
+		knee=mix(knee,track,smoothstep(.48,.99,prone_input)*(1.-down));
+		knee.y=max(.092,knee.y);
+		if(limb<1.5){
+			float swivel_boot=mix(toe_yaw,.07*side+.25*side*prone,max(sit,prone));
+			mat3 boot=twist(mix(swivel_boot,sprawl*.72+.43*side,slide0))*pitch(foot_tilt)*roll(.27*side*slide0);
+			p=foot+boot*(p-vec3(0.,.107,.111*side));
+			n=boot*n;
+		} else if(limb<2.5){
+			bone(p,n,vec3(0.,.486,.111*side),knee,foot,.379);
+		} else {
+			bone(p,n,vec3(0.,.917,.111*side),pelvis,knee,.431);
+		}
+	} else if(limb>8.5){
+		p*=dig||porter||brace?0.:smoothstep(.1,.6,work);
+		p+=vec3(.69,.018,.51);
+	} else if(limb>5.5 && limb<6.5){
+		// The eyes lead the change of direction. A glance has a hold between
+		// the outward and return movements. The pack stays with the torso.
+		float glance=smoothstep(.52,.96,sin(.946*t))*tanh(7.*cos(.51*t));
+		float look=(.32*calm*glance+.26*swivel+.021*speed*cos(phase)+stress*.071*sin(t*2.94))*(1.-attention.a);
+		look+=head_turn*.82*upright-.285*tuck;
+		look+=.56*wave+.245*strap;
+		float nod=-.23*strap-.04*stress-.04*effort+.021*sin(t*2.39)+.033*calm*cos(t*1.56)-.12*job-.23*flinch;
+		nod+=-.176*reply+.055*attention.w-.048*squeeze_body-.083*brake*upright;
+		float level=(.71+.11*aim+.165*prone)*(-torso_angle)*(1.-down)+nod;
+		level-=.112*landing+.048*push-.044*trail.w+.065*gather;
+		look-=.086*reach_swing+.09*bank;
+		vec3 base=vec3(.017,1.524,0.);
+		// Blend toward the same line of attention in standing and kneeling.
+		// A different neck offset is needed once the chest nears the ground.
+		// Keep the bind pivot fixed. Only move the animated neck frame.
+		float attentive=attention_pose*(1.-smoothstep(.0,.383,fall));
+		look=mix(look,-yaw+target_yaw+face_advance,attentive);
+		level=mix(level,-torso_angle-.067+.019*accent+.003*pant+.061*cycle_lean,attentive);
+		level+=.166*buckle-.113*curve;
+		level=mix(level,fall_dir*(.035-.121*impact),smoothstep(.46,.93,fall));
+		look=mix(look,falling_side*(.45+.56*forward_fall+.17*seed),smoothstep(.29,.92,fall));
+		// Track the nearby actor with the eyes first. A small delayed nod
+		// carries the head through impact after the shoulders come to rest.
+		look+=1.13*glance_turn+.11*falling_side*brace_hit+.26*helper_turn;
+		level-=.216*reflex+.218*reflect+.128*shrink+.108*brace_hit;
+		level+=fall_dir*(.121*settle_head-.082*guard-.071*shallow)+.112*planting;
+		level-=tend*(.223-.106*assist_change);
+		look+=tend*(.117*care_wave-.073);
+		mat3 neck=twist(look)*pitch(level)*roll(.037*calm*sin(.74*t)+.039*reply-.066*tuck-.48*tilt_body+.154*attentive+.11*down*falling_side);
+		p-=base;
+		float width=.925+.126*seed;
+		float depth=.962+.075*fract(id*.238);
+		float jaw=.848+.226*fract(id*.487+.2);
+		float brow=.954+.067*fract(id*.515);
+		float width_face=width*mix(jaw,1.,smoothstep(.03,.116,p.y));
+		// Shape keys share one continuous skin surface with attached landmarks.
+		float cheekbone=fract(id*.2147)-.5;
+		float long_face=fract(id*.461+.347)-.5;
+		float ridge=fract(id*.331+.28)-.5;
+		float expressive=fract(id*.2449+.153)-.5;
+		float squint=fract(id*.2791+.12);
+		bool face=mat_id==1. || mat_id==4. || mat_id==7. || mat_id==8. || mat_id==9. || mat_id==10. || mat_id==11. || mat_id==14. || mat_id==15. || mat_id==18. || mat_id==19.;
+		p.z*=face?width_face:mix(.99,width,.28);
+		float exhale=clamp(.05+.70*effort+.39*stress+.10*job,0.,1.)*(.54+.46*sin(breath_phase+.13))*(1.-down)+.51*shallow;
+		if(face){
+			float human=fract(id*.618);
+			float az=abs(p.z);
+			p.z*=1.+cheekbone*.123*exp(-pow(abs(p.y-.105)*28.,2.));
+			float jawline=1.-smoothstep(.016,.143,p.y);
+			p.x+=.018*long_face*jawline+.006*cheekbone*smoothstep(.04,.083,az);
+			p.y+=.018*long_face*jawline;
+			p.x+=(.018*ridge+.0038*sign(p.z)*expressive)*smoothstep(.125,.164,p.x)*smoothstep(.076,.1,p.y)*(1.-smoothstep(.123,.167,p.y));
+			p.y+=.006*expressive*(p.z/.102);
+			p.y+=.0018*sign(p.z)*smoothstep(.01,.038,az)*smoothstep(.111,.126,p.y)*cheekbone;
+			float eyes=fract(id*.249+.034)-.5;
+			float eye_line=.135;
+			// A fast close and softer reopening, with unsynchronised intervals.
+			float tick=fract(elapsed/(3.21+1.91*human)+id*.457);
+			float blink=smoothstep(.936,.954,tick)*(1.-smoothstep(.958,.998,tick));
+			float narrowed=clamp(.042+.114*attention_pose+.121*kick+.121*squint+.182*stress+.054*effort+.081*abs(swivel)+blink+.99*down-.316*alive+.49*reflex+.097*reply+.092*weather.y,0.,.995);
+			float gaze=clamp(.56*swivel+.52*glance*calm+.215*tanh(4.*sin(1.89*t))*calm+head_turn*.69,-1.,1.)*(1.-down);
+			gaze*=1.-.94*attention_pose;
+			if(mat_id==11.){
+				p.z+=.0048*gaze;
+				p.x-=.0021*sign(p.z)*gaze;
+			}
+			if(mat_id==4. || mat_id==11.){
+				p.y=eye_line+(p.y-eye_line)*(1.-narrowed);
+				p.x-=blink*.004;
+			}
+			if(mat_id==14.)p.y-=.0056*narrowed;
+			if(mat_id==18.)p.y-=.0038*narrowed;
+			if(mat_id==19.)p.y+=.0031*narrowed;
+			if(mat_id==8.){
+				p.y+=(1.-stillness)*.0017*sin(1.96*t)+.002*eyes+(.22*stress+.11*eyes)*(.041-abs(p.z))*(-1.)-.0028*stress;
+				p.y+=.0033*wave-.0029*reply+.0052*expressive;
+				p.y+=.0028*sin(1.02*t+sign(p.z)*.73)*calm;
+			}
+			if(mat_id==9. || mat_id==10.){
+				p.z*=1.02+.185*eyes-.055*exhale;
+				p.y+=.0058*expressive*smoothstep(.007,.03,abs(p.z))+.0019*reply;
+				p.y-=.0038*stress*smoothstep(.006,.026,abs(p.z));
+				if(mat_id==10.){
+					float open=exhale*(1.-smoothstep(.012,.029,abs(p.z)));
+					p.y=.062+(p.y-.062)*(1.+2.48*open)-.004*open;
+					p.x+=open*.005;
+				}
+				else if(p.y<.062)p.y-=.009*exhale;
+			}
+			if(mat_id==1.){
+				float lips=1.-smoothstep(.019,.032,abs(p.z));
+				p.y-=.008*exhale*(1.-smoothstep(.055,.067,p.y))*lips;
+				p.y-=.0038*stress*smoothstep(.006,.026,abs(p.z))*(1.-smoothstep(.024,.047,abs(p.z)))*(1.-smoothstep(.0,.012,abs(p.y-.062)));
+				p.x+=.014*(human-.5)*smoothstep(.124,.141,p.x)*smoothstep(.073,.10,p.y);
+			}
+			if(mat_id==4. || mat_id==8. || mat_id==11. || mat_id==14. || mat_id==15. || mat_id==18. || mat_id==19.)p.z*=brow;
+			p.x*=depth;
+		}
+		// A short final nod follows the hands. The cheek settles without
+		// inheriting the rapid motion of the hands or the sway of a backpack.
+		vec3 anchor=center+chest*(base-waist);
+		vec3 pin=focus_at+axis_frame*vec3(-.202+.014*seed-.014*cycle_lean+.018*prone,-.017+.017*cycle_lean-.007*accent,-.085+.006*seed);
+		float connect=smoothstep(.205,.959,ready)*(1.-smoothstep(.0,.40,fall));
+		anchor=mix(anchor,pin,connect)+vec3(.012,.014,.006)*seat;
+		mat3 intent=twist(target_yaw+axial_sway+face_advance+.61*glance_turn)*
+			pitch(-.054+.005*pant+.018*accent+.045*cycle_lean-.029*seat-.145*reflex-.139*reflect)*
+			roll(.157+.079*seed+.032*tilt_body-.037*cycle_lean);
+		float locked=attentive*(1.-smoothstep(.01,.65,work));
+		p=anchor+mix(chest*neck*p,intent*p,locked);
+		p.y-=.036*stillness;
+		n=normalize(mix(chest*neck*n,intent*n,locked));
+	} else if(limb>3.5) {
+		float lead=step(.0,side);
+		float heft=step(3.9,profile)*((medic||profile==6.)?0.:1.);
+		float short_form=profile==6.?1.:step(1.9,profile)*(1.-step(3.9,profile));
+		float motion_arc=.052*kick+.013*echo-.008*recovery-.055*cycle_lean;
+		if(profile==5.||profile==7.)motion_arc*=.61;
+		if(profile==3.||profile==6.)motion_arc*=.83;
+		float pitch0=mix(-.405-.057*heft+.109*short_form+.245*sit+.043*sin(t*2.)+.105*side_wave*speed,.006+.006*poise+motion_arc,aim);
+		// Hands follow the shoulder arc a little late. One transform drives
+		// both hand sockets and the carried prop for the whole stride.
+		float sway=cos(phase-.39)*travel*style;
+		float weight_lag=sin(2.*swing_phase-.61)*travel;
+		float free_arm=(1.-aim)*(1.-work)*(1.-down);
+		float yaw0=mix(-.679-.114*short_form+.061*heft-.065*speed-.107*sway,.0,aim);
+		pitch0+=(-.098*push+.072*stop_load+.067*weight_lag-.088*knee_bend+.154*wave)*free_arm;
+		float lift_arc=sin(PI*aim);
+		vec3 approach=vec3(.284,1.211+.102*sit+.058*short_form,.124);
+		vec3 held=focus_at+axis_frame*vec3(-.029*kick+.008*recovery,.002*poise-.004*heft,0.);
+		vec3 holder=center+chest*(approach-waist);
+		vec3 lift_path=vec3(.064*lift_arc-.016*seat,.024*lift_arc-.009*seat,.025*lift_arc);
+		holder+=vec3(-.055*sway+.038*stop_load-.027*push,.034*weight_lag+.027*surge-.028*landing,.036*bank-.06*sway)*free_arm;
+
+		float elbow_r=fract(phase/TWOPI);
+		float arm_pull=pull_stroke(elbow_r)*speed;
+		float arm_return=sin(PI*smoothstep(.5,.996,elbow_r))*speed;
+		vec3 cradle=vec3(.843+.71*arm_pull,.165+.137*arm_return+.209*aim,.312-.112*aim);
+		cradle+=vec3(.031*gather,.26*gather,.094*gather);
+		cradle+=vec3(-.028*kick,.012*echo+.004*pant,-.008*echo)*aim;
+		float transfer_prop=smoothstep(.082,.805,prone_input);
+		holder=mix(mix(holder,cradle,transfer_prop),held,aim)+lift_path*(1.-.8*prone);
+		holder+=vec3(-.045*reflex,-.064*shrink-.086*reflect-.062*recoil0,.073*glance_turn);
+		float turn_prop=mix(mix(yaw0+.42*yaw,target_yaw+axial_sway,aim),-.035-.094*arm_pull,transfer_prop*(1.-aim));
+		float incline=mix(pitch0,.014+.07*arm_return,transfer_prop*(1.-aim));
+		mat3 prop=twist(turn_prop)*pitch(incline-.039*lift_arc+.007*seat);
+		vec3 tool=hip+vec3(.552+.081*labor,-.086-.118*labor,-.055);
+		mat3 tool_rot=pitch(.42+.345*cos(t*4.7));
+		if(limb<5.5){
+			float squeeze=passing*upright*(.72-.28*check*side);
+			vec3 shoulder=center+chest*(vec3(0.,1.433,.232*side)-waist);
+			shoulder+=vec3(.041*squeeze,.059*squeeze-.011*landing,-.043*side*squeeze);
+			shoulder+=vec3(-side*.029*sway,-.014*weight_lag,.026*bank)*free_arm;
+			vec3 clavicle=mix(vec3(.048,.021,-.006),vec3(-.022,.048,-.022),lead);
+			clavicle+=vec3(-.019*accent,.009*echo,.003*side*poise);
+			shoulder+=axis_frame*clavicle*align_body*(1.-.68*prone);
+			float palm_lock=join_pose*(1.-work);
+			float bulky=(profile==5.||profile==7.)?1.:0.;
+			vec3 offset_a=vec3(.276+.042*seed+.024*heft-.072*short_form-.064*prone,-.053-.009*heft,-.021);
+			offset_a+=bulky*vec3(.087,-.018,.021);
+			vec3 offset_b=vec3(-.017+.016*short_form,-.031-.034*short_form-.015*heft,.05);
+			vec3 rest=mix(vec3(.269+.037*heft-.009*short_form,-.029-.018*heft,-.047),vec3(.012,-.047,.041),lead);
+			vec3 socket=mix(rest,mix(offset_a,offset_b,lead),palm_lock);
+			vec3 hand=prop*socket+holder;
+			if(medic)hand=shoulder+vec3(.119+.115*travel*run-.314*side*sway+.146*squeeze,-.585+(.192+.167*run)*travel+.084*sit+.244*squeeze-.096*side*sway,.046*side-.055*side*reach_swing);
+			hand.y+=squeeze*.051;
+			// A single stylised accent in the character rig. The other hand
+			// and prop stay on the held pose through the whole transition.
+			hand+=lead*prop*(vec3(.085,.083,.045)*wrist_curve+vec3(-.135,.018,.024)*elbow_curve);
+			vec3 target=hip+vec3(.478+.104*sin(t*3.85+side),-.287-.12*sin(t*3.85+side),.133*side);
+			if(tend>.0){
+				float ex=contact_pose.x*1.58;
+				float ez=(contact_pose.y*255.-127.)/127.;
+				vec3 at_side=vec3(ex-(.30+.055*lead)+.039*care_wave,.261+.091*lead+.036*assist_change,ez+side*(.117+.043*assist_change));
+				vec3 support_palm=vec3(.379,.517,.152);
+				float shift_hand=lead*smoothstep(.47,.98,care_wave)*.84;
+				target=mix(target,mix(at_side,support_palm,shift_hand),tend);
+			}
+			if(dig)target=tool+tool_rot*vec3(0.,mix(-.127,.211,lead),.05*side);
+			if(porter)target=vec3(.012,.819-.64*sit,.349*side);
+			if(brace)target=lead>.5?center+chest*vec3(.119,.787,.216):hip+vec3(.371,.024,-.183);
+			if(side>.0){
+				vec3 signal_hand=shoulder+vec3(.182+.042*sin(5.2*t),.396+.018*sin(4.7*t),.267+.046*sin(5.5*t));
+				hand=mix(hand,signal_hand,wave);
+				hand+=sin(PI*wave)*vec3(.18,-.086,.164);
+				hand=mix(hand,center+chest*vec3(.226,.412+.043*sin(8.*t),.158),strap);
+
+			}
+			vec3 resting_palm=vec3(.367+.039*lead,.49+.053*lead,.167*side);
+			target=mix(target,resting_palm,reflect*(1.-tend));
+			hand=mix(hand,target,work);
+			// Reach the palm past the front knee first, settle onto the forearm,
+			// pull across it, then use that hand to help lift the chest.
+			float rc=fract(phase/TWOPI+(side<0.?.5:.0));
+			float folded_arm=sin(PI*smoothstep(.5,.999,rc))*speed;
+			vec3 crawl_hand=vec3(.836+pull_stroke(rc)*speed,.092+.154*folded_arm,.301*side);
+			if(!medic && side>.5)crawl_hand=holder+vec3(.015,-.029,.034);
+			vec3 ground_hand=vec3(.688-.067*rising,.067,.331*side);
+			float hands_free=medic||side<0.?1.:0.;
+			hand=mix(hand,ground_hand,brace_arm*hands_free*(1.-work)*(1.-aim));
+			hand=mix(hand,crawl_hand,smoothstep(.52,.951,prone_input)*(1.-aim));
+			float slow_hand=step(.0,falling_side*side);
+			float palm_down=smoothstep(.145+.141*slow_hand,.665+.222*slow_hand,fall);
+			vec3 loose=hip+twist(sprawl)*vec3(fall_dir*(.26+.316*slow_hand),.0,side*(.413+.081*seed));
+			loose.y=.082+.019*slow_hand+.026*impact;
+			// A short unsuccessful attempt to brace, then the weight flows
+			// through the elbow. One hand stays nearer the torso if conscious.
+			vec3 support_point=hip+twist(sprawl*.84)*vec3(fall_dir*(.596-.07*side_fall),0.,side*.392);
+			support_point.y=.089;
+			float reaching=(1.-slow_hand)*sin(PI*smoothstep(.153,.883,fall))*(1.-already_low);
+			vec3 near_chest=center+chest*vec3(.207,.276+.033*shallow,.082*side);
+			near_chest.y=max(.152+.116*side_fall,near_chest.y);
+			loose=mix(loose,near_chest,slow_hand*guard);
+			hand+=vec3(.096*curve,-.105*buckle,.106*side*curve);
+			hand=mix(hand,loose,palm_down);
+			hand=mix(hand,support_point,reaching*(.66+.23*forward_fall));
+			vec3 push_point=vec3(.335+.095*forward_fall,.085,.355*side);
+			hand=mix(hand,push_point,planting*(1.-.55*slow_hand));
+			vec3 pole=mix(vec3(-.89+wave*.48,-.77,(.435-.236*squeeze)*side),vec3(-.42,-1.,.352*side),prone);
+			pole+=vec3(-.21*travel,0.,.29*side*wave);
+			// A pole per arm keeps the two elbow arcs asymmetric and avoids
+			// a straight-arm singularity while changing level or turning.
+			vec3 tucked=mix(vec3(-.18,-.98,-.33+.108*sit+.156*seed),vec3(-.51,-.89,.59+.41*seed),lead);
+			tucked=mix(tucked,vec3(-.36,-1.,side*(.28+.029*lead)),prone);
+			tucked+=lead*wrist_curve*vec3(-.21,.38,.32)+vec3(.068*accent,.029*pant,-.043*accent*side);
+			tucked+=vec3(-.088,.023,.163*side)*lift_arc;
+			pole=mix(pole,axis_frame*tucked,align_body);
+			pole=mix(pole,vec3(-.29*fall_dir,-.76,1.19*side),palm_down);
+			pole+=vec3(-.13,-.25,side*.4)*(tend+planting);
+			vec3 reach=hand-shoulder;
+			float excess=max(0.,length(reach)-.611);
+			shoulder+=reach*(min(.059,excess)*palm_lock/max(.001,length(reach)));
+			reach=hand-shoulder;
+			hand=shoulder+reach*min(1.,mix(.663,.638,palm_lock)/max(.001,length(reach)));
+			vec3 elbow=joint(shoulder,hand,.316,.329,pole);
+			// A planted sleeve follows the floor, without dragging the wrist
+			// with it. Limit the correction to the soft part of the mesh.
+			float contact_weight=smoothstep(.78,.996,prone_input)*palm_lock*(1.-lift_arc);
+			elbow.y-=min(.046,max(0.,elbow.y-.087))*contact_weight;
+			elbow.y=max(.081,elbow.y);
+			// A planted elbow travels backward as the shoulder moves over it.
+			vec3 on_ground=vec3(crawl_hand.x-.275,.095+.156*folded_arm,.328*side);
+			elbow=mix(elbow,on_ground,.65*prone*(1.-aim)*(1.-down));
+			if(mat_id==16.){
+				float along=clamp((.801-p.y)/.089,0.,1.1);
+				float close=(1.-lead*wave)*(1.-.61*job)*(1.-.81*prone)*(1.-.61*down)*(1.-brace_arm*hands_free);
+				close=mix(close,.89-.32*wrist_curve*lead,palm_lock);
+				if(medic)close*=.43;
+				// Blend the fingertips from a relaxed curl to an open hand.
+				p.z-=side*(.015+.072*close)*sin(along*1.69);
+				p.y+=.076*close*along*along;
+				p.x-=.006*along;
+				mat_id=1.;
+			}
+			if(mat_id==17.){
+				p.x+=.018*wave*lead;
+				p.z+=.021*side*wave*lead;
+				mat_id=1.;
+			}
+			if(limb<4.5)bone(p,n,vec3(0.,1.433,.232*side),shoulder,elbow,.298);
+			else {
+				vec3 relative=p-vec3(.0,.833,.227*side);
+				vec3 hand_normal=n;
+				bone(p,n,vec3(0.,1.135,.232*side),elbow,hand,.302);
+				// Separate wrist from forearm during the push. Palm and fingers
+				// turn towards the ground while the elbow passes above them.
+				float planted=hands_free*max(brace_arm,prone*(1.-folded_arm))*(1.-aim)*(1.-work)*(1.-down);
+				planted=max(planted,max(planting*(1.-slow_hand),reaching)*(1.-smoothstep(.11,.29,hand.y)));
+				float skin=(mat_id==1.)?1.:0.;
+				if(skin*palm_lock>.001){
+					// Blend the cuff into a separately oriented palm. Fingers
+					// keep their pose as the forearm twists under the elbow.
+					mat3 hand_frame=prop*pitch(mix(.13,1.10+.17*wrist_curve-.27*short_form,lead))*roll(mix(-1.29,.23,lead));
+					float w=palm_lock*(1.-smoothstep(.007,.053,relative.y));
+					p=mix(p,hand+hand_frame*relative,w);
+					n=normalize(mix(n,hand_frame*hand_normal,w));
+				}
+				if(planted*skin>.001){
+					mat3 palm_frame=mat3(vec3(0.,0.,1.),vec3(-.947,.321,0.),vec3(-.321,-.947,0.));
+					float w=planted*(1.-smoothstep(.003,.051,relative.y));
+					p=mix(p,hand+palm_frame*relative,w);
+					n=normalize(mix(n,palm_frame*hand_normal,w));
+				}
+			}
+		} else if(limb<7.5){
+			// The prop and both wrists use the same local coordinate frame.
+			if(mat_id==24.){
+				vec3 pin=vec3(UV2.y,.036,0.);
+				bool rapid=profile==3.||profile==5.||profile==6.||profile==7.;
+				float age=beat*(rapid?1.74:(profile==4.?2.:3.85));
+				float flash=(1.-smoothstep(.17,1.27,age))*aim*(1.-work);
+				float flicker=.84+.26*fract(seed+floor(elapsed*8.)*.386);
+				p=pin+(p-pin)*flash*flicker;
+			}
+			if(mat_id==23.) {
+				float loose=clamp(-p.y*5.,0.,1.);
+				p.z+=loose*loose*(.014*sin(t*4.1)+.042*sway-.027*push);
+				p.y+=loose*(.017*weight_lag+.046*stop_load+.14*prone);
+			}
+			// Set it beside a downed actor or park it on the pack during a task.
+			if(profile<=1.)p.yz*=.844;
+			float busy=brace?0.:smoothstep(.085,.77,work);
+			mat3 slung=chest*twist(-.58)*pitch(1.19);
+
+			mat3 fallen_frame=twist(-.12+.48*seed+sprawl*.37)*roll(1.49);
+			// Keep the item rigid as the fingers release. Its centre has a
+			// separate short slide and settles before the trailing sleeve.
+			float release=smoothstep(.134,.736,fall);
+			release=mix(release,1.-smoothstep(.41,.938,up),returning);
+			vec3 landing_spot=vec3(.011+.28*coast+.087*curve,.074+.024*impact,(.51+.121*variation)*falling_side);
+			vec3 carry_at=mix(holder,center+chest*vec3(-.294,.096,-.233),busy);
+			vec3 axis_x=normalize(mix(mix(prop[0],slung[0],busy),fallen_frame[0],release));
+			vec3 axis_y=mix(mix(prop[1],slung[1],busy),fallen_frame[1],release);
+			vec3 axis_z=normalize(cross(axis_x,axis_y));
+			mat3 rigid=mat3(axis_x,cross(axis_z,axis_x),axis_z);
+			p=mix(carry_at,landing_spot,release)+rigid*p;
+			n=rigid*n;
+		} else {
+			p*=dig?smoothstep(.22,.69,work):0.;
+			p=tool+tool_rot*p;
+			n=tool_rot*n;
+		}
+	} else {
+		// The strapped pack lags slightly behind shoulder rotation.
+		float pack=(1.-smoothstep(-.215,-.146,p.x))*smoothstep(.91,1.08,p.y);
+		float trail_load=sin(2.*swing_phase-.89)*travel;
+		float settle_lag=follow.x-(push-stop_load);
+		p.y+=pack*((.017+.027*run)*trail_load+.026*landing-.027*settle_lag+.037*change+.023*crawl*twist_crawl);
+		p.z-=pack*(.059*follow.y+.038*travel*cos(phase-.63)+.022*tuck+.04*bank-.033*crawl*crawl_wave);
+		p.x+=pack*(.032*settle_lag+.017*trail_load-.019*stop_load);
+		// Keep the lower coat with the hip turn, easing into the chest.
+		float skirt=(1.-smoothstep(.867,1.211,p.y))*(1.-pack);
+		mat3 counter=twist(-.32*reach_swing*skirt)*pitch(.117*travel*skirt);
+		p=waist+counter*(p-waist);
+		n=counter*n;
+		p=center+chest*(p-waist);
+		n=chest*n;
+	}
+	if(limb<8.5)p.y=max(.005,p.y);
+	identity=seed;
+	damp=effort;
+	grime=fract(id*.421)*.57+.29*stress+.38*prone;
+	category=limb;
+	local=VERTEX;
+	cloth_coord=VERTEX+vec3(seed*2.5,.0,seed);
+	fabric=mat_id;
+	soil=.24*(1.-smoothstep(.06,.68,p.y));
+	vec3 color=COLOR.rgb;
+	if(mat_id==1. || mat_id==9. || mat_id==14. || mat_id==15. || mat_id==18. || mat_id==19.)color*=mix(vec3(.59,.53,.49),vec3(1.12,1.14,1.14),sqrt(seed));
+	if(mat_id==8.)color*=.83+.59*seed;
+	if(mat_id==4. || mat_id==11. || mat_id==14.)n=normalize(n*.69+chest*vec3(.31,-.02,0.));
+	if(mat_id==7.)color*=.7+.63*seed;
+	if(mat_id==2. || mat_id==3. || mat_id==12.)color*=mix(vec3(.82,.85,.86),vec3(1.15,1.096,1.05),fract(id*.347));
+	COLOR=vec4(color,1.);
+	VERTEX=p;
+	NORMAL=n;
+}
+void fragment(){
+	vec2 uv=cloth_coord.xy+cloth_coord.z*vec2(.73,.266);
+	float grain=texture(flecks,uv*1.52).r-.5;
+	float rough=texture(flecks,uv*.357).r-.5;
+	float broad=texture(flecks,uv*.086).r-.5;
+	float patina=texture(flecks,uv*.028).r-.5;
+	float fleck=clamp(rough*.72+grain*.58+broad*.69+patina*.46,-.6,.6);
+	vec3 tone=COLOR.rgb;
+	float v=local.y;
+	float z=abs(local.z);
+	float rim=pow(1.-clamp(dot(NORMAL,VIEW),0.,1.),3.);
+	float gloss=.0;
+	float ar=1.;
+	float bounced=.074;
+	if(fabric>20.5){
+		float edge=pow(1.-clamp(dot(NORMAL,VIEW),.0,1.),2.);
+		float grainline=sin(local.y*475.+local.x*14.+broad*11.)*(1.-smoothstep(.47,2.,fwidth(local.y)*475.));
+		if(fabric<21.5){
+			tone*=.96+.36*rough+.21*broad+.117*grainline;
+			tone+=vec3(.087,.054,.024)*edge;
+			gloss=.146; ar=.58;
+		} else if(fabric<22.5){
+			tone*=.87+.34*rough+.23*grain;
+			tone+=vec3(.057,.066,.073)*edge+vec3(.072,.063,.043)*smoothstep(.225,.52,fleck);
+			gloss=.29; ar=.42;
+		} else {
+			tone*=.95+.31*rough+.24*grain;
+			ar=.88;
+		}
+	} else if(abs(fabric-2.)<.1 || abs(fabric-12.)<.1){
+		// In local rest coordinates the material grain moves with the cloth.
+		// Fade the finest weave before it exceeds the pixel footprint.
+		vec2 spool=vec2(uv.x*1.04+uv.y*.35,uv.y-uv.x*.19)*vec2(1560.,2350.);
+		vec2 dif=fwidth(spool);
+		vec2 twill=sin(spool)*(1.-smoothstep(vec2(.7),vec2(3.2),dif));
+		float warp=dot(twill,vec2(.041,.045));
+		float scale=(fabric>11.5?1.32:1.);
+		float fold=sin(v*108.+local.z*35.+2.1*sin(v*54.+local.x*30.)+patina*3.);
+		float pinch=category>1.5?1.-smoothstep(.0,.13,min(abs(v-.51),abs(v-1.11))):1.-smoothstep(.0,.16,abs(v-1.11));
+		pinch+=.23*step(1.5,category);
+		float crease=(.036+.089*pinch)*(.45*fold-.56*pow(abs(min(fold,.0)),3.));
+		tone*=.947+scale*(warp+.17*grain+.268*rough+.298*broad+.19*patina)+crease;
+		// Darken recesses below the arms, behind straps, waist and cuff lines.
+		if(category<.5){
+			float hollow=smoothstep(.103,.222,z)*smoothstep(1.244,1.42,v);
+			float collar=1.-smoothstep(.094,.189,length(vec2(local.x,local.z)*vec2(.95,1.)));
+			float pockets=1.-smoothstep(.028,.114,abs(v-.949));
+			tone*=1.-.164*hollow-.19*collar*smoothstep(1.37,1.483,v)-.148*pockets;
+			tone*=1.-damp*.167*smoothstep(1.19,1.51,v)*(1.-smoothstep(.04,.18,z));
+		}
+		if(category<.5 && v>1.113 && local.x>.098){
+			float path=.152-.026*smoothstep(1.11,1.42,v);
+			float stitch=1.-smoothstep(.012,.036,abs(z-path));
+			tone*=1.-stitch*.134;
+		}
+		float spots=smoothstep(.113,.514,-fleck+.22*-broad);
+		tone=mix(tone,vec3(.236,.186,.121),spots*(.53*grime+.077));
+		tone+=vec3(.032,.024,.016)*smoothstep(.12,.328,fleck)+rim*.033;
+	} else if(abs(fabric-3.)<.1){
+		// Scuffed painted metal. The mesh curves around the crown.
+		float scratches=smoothstep(.226,.42,grain+.46*rough);
+		tone*=.944+.312*rough+.395*broad+.276*grain+.278*patina;
+		tone=mix(tone,vec3(.55,.516,.42),scratches*(.25+.23*grime));
+		if(identity>.56 && v>1.718 && v<1.88 && tone.r<.69){
+			vec2 net=vec2(atan(local.z,local.x)*2.86479,v*21.);
+			float fibers=min(abs(fract(net.x+net.y)-.5),abs(fract(net.x-net.y)-.5));
+			float d=clamp(fwidth(fibers),.012,.23);
+			tone*=.55+.45*smoothstep(.021,.088+d,fibers);
+			tone+=vec3(.072,.064,.043)*(1.-smoothstep(.015,.048+d*.5,fibers));
+		}
+		ar=.76;
+		gloss=.041;
+	} else if(abs(fabric-6.)<.1){
+		float scratch=smoothstep(.128,.45,rough+grain*.47);
+		tone*=.93+grain*.219+broad*.3+rough*.275;
+		tone+=vec3(.021,.017,.013)*rim+vec3(.081,.061,.041)*scratch;
+		if(category<2.5)tone+=vec3(.05,.037,.026)*smoothstep(.062,.21,local.x);
+		ar=.71;
+		gloss=.031;
+	} else if(abs(fabric-1.)<.1){
+		tone*=.967+.225*grain+.166*rough+.101*broad;
+		if(v>1.527) {
+			float sideburn=smoothstep(.064,.094,z)*.042;
+			float chin=(1.-smoothstep(1.555+sideburn,1.613+sideburn,v))*smoothstep(-.032,.073,local.x);
+			float lip=1.-smoothstep(.0,.011,abs(v-1.586));
+			float moustache=(1.-smoothstep(.0,.012,abs(v-1.604)))*(1.-smoothstep(.013,.031,z));
+			float stubble=clamp(chin+.7*moustache-lip*(1.-smoothstep(.01,.038,z)),0.,1.)*(.09+.50*fract(identity*3.71))*(.92+.40*rough+.27*grain);
+			vec2 pore_cell=(vec2(local.z,v)+local.x*vec2(.74,-.35))*816.;
+			vec2 freq=fwidth(pore_cell);
+			float pores=(fract(52.982*fract(dot(floor(pore_cell),vec2(.06711,.005837))))-.5)*(1.-smoothstep(.42,1.67,max(freq.x,freq.y)));
+			tone=mix(tone,vec3(.18,.157,.142),clamp(stubble*(.93+1.07*pores),.0,.84));
+			float front=smoothstep(.04,.089,local.x);
+			float maturity=fract(5.62*identity+.084);
+			float bag=1.-smoothstep(.002,.006,abs(v-(1.645+27.*(z-.042)*(z-.042))));
+			bag*=1.-smoothstep(.009,.025,abs(z-.042));
+			float line=1.-smoothstep(.0008,.0043,abs(z-.024-.295*(1.61-v)));
+			float smile=line*(1.-smoothstep(.005,.022,abs(v-1.602)));
+			float cheek=1.-smoothstep(.012,.045,length(vec2(v-1.63,z-.062)));
+			float mud=smoothstep(.07,.35,-broad-rough*.91+.36*pores);
+			tone=mix(tone,vec3(.218,.16,.10),front*cheek*mud*(.16+.72*grime));
+			tone*=1.-(.154+.297*maturity)*front*(.63*bag+.51*smile);
+			tone+=front*cheek*vec3(.054,.013,.0);
+			float smear=smoothstep(.13,.38,patina*.94+broad+rough*.46+grain*.52);
+			tone=mix(tone,vec3(.237,.164,.115),(.17+.37*grime)*smear);
+			float upper=smoothstep(1.605,1.719,v);
+			tone*=1.-.32*upper;
+			tone+=vec3(.036,.004,.0)*damp*(1.-smoothstep(.0,.036,abs(v-1.63)));
+			bounced=.126+rim*.021;
+			tone+=vec3(.027,.011,.003)*rim;
+		}
+		gloss=.018+.044*damp;
+		ar=.84-.14*damp;
+	} else if(abs(fabric-4.)<.1 || abs(fabric-11.)<.1) {
+		tone*=abs(fabric-4.)<.1?.644:.794;
+		bounced=.091;
+		gloss=.046;
+		ar=.59;
+	} else if(abs(fabric-8.)<.1 || abs(fabric-7.)<.1){
+		tone*=.865+.49*rough+.44*grain;
+	}
+	float earth=clamp(soil*(1.164+1.3*fleck+grime*.72),0.,.61);
+	tone=mix(tone,vec3(.316,.256,.184),earth);
+	float wet=weather.y*(1.-winter*.84);
+	float frost=0.;
+	vec3 facing=normalize(mat3(INV_VIEW_MATRIX)*NORMAL);
+	float above=smoothstep(.11,.87,facing.y);
+	float uniform_piece=1.-step(.4,abs(fabric-2.));
+	if(winter>.5){
+		if(abs(fabric-1.)<.1 && v>1.527) {
+			float flush=1.-smoothstep(.012,.036,abs(v-1.63));
+			tone=mix(tone,tone*vec3(1.084,.933,.931),flush*.69);
+			bounced+=.065;
+		}
+		if(uniform_piece>.5 || abs(fabric-12.)<.1 || abs(fabric-3.)<.1 || abs(fabric-6.)<.1){
+			float deposit=smoothstep(.12,.48,broad*.53+rough*.716+grain*.671+patina*.53+.082*weather.y);
+			float weight0=smoothstep(1.117,1.517,v);
+			float wear=1.-smoothstep(.0,.285,v);
+			float brim=step(1.704,v)*(1.-smoothstep(1.716,1.756,v));
+			frost=clamp((.111+.478*deposit)*above*weight0+.32*deposit*(brim+wear),.0,.823);
+			if(category>6.5)frost*=.14;
+			float cut=uniform_piece*step(.6,v);
+			tone=mix(tone,tone*vec3(.785,.852,.93),cut);
+			tone=mix(tone,vec3(.84,.881,.911),frost);
+			ar=mix(ar,.68,frost);
+			gloss+=frost*.135;
+		}
+	}else{
+		tone*=vec3(.992,1.,1.037);
+	}
+	float sky_fill=smoothstep(.04,.91,facing.y)*.056;
+	tone*=1.-.052*uniform_piece;
+	tone+=vec3(.091,.134,.168)*rim*(.317+.79*sky_fill)*(.55+.45*winter);
+	bounced+=sky_fill*.66;
+	if(fabric>1.5 && fabric<3.5 || abs(fabric-12.)<.1){
+		tone*=1.-wet*(.124+.071*rough);
+		gloss+=wet*.133;
+		ar-=wet*(fabric>2.5?.22:.077);
+		tone+=wet*rim*vec3(.032,.052,.065);
+	}
+	ALBEDO=max(tone,vec3(.004));
+	ROUGHNESS=ar;
+	SPECULAR=gloss;
+	EMISSION=tone*bounced+frost*vec3(.043,.061,.079);
+	if(abs(fabric-24.)<.1) {
+		ALBEDO=vec3(.0);
+		SPECULAR=.0;
+		EMISSION=vec3(1.,.093,.018)+COLOR.rgb*vec3(.29,1.14,1.26);
+	}
+}
