@@ -30,6 +30,8 @@ static func sample(s,u,m,pace:float,turn:float,dead:bool):
 	# Take the load over the supporting boot just before a delayed start.
 	if not u.path.is_empty() and m.start_at>s.tick and m.start_at<=s.tick+2 and pace<.18:
 		drive=maxf(drive,.68)
+	if m.relay_depart>s.tick and m.relay_depart<=s.tick+3 and not dead:
+		drive=maxf(drive,.58*smoothstep(.0,3.,4.-(m.relay_depart-s.tick)))
 	if m.last_pace<.36 and pace<1.38 and m.walking.x>.02:drive*=.72
 	var slowing=clampf((-accel-.27)*.62,0.,1.)*smoothstep(.76,3.05,m.last_pace)
 	if u.path.is_empty() and pace>1.8 and m.last_pace>2.7:slowing=maxf(.33,slowing)

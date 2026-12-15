@@ -330,7 +330,7 @@ func main_menu():
 		mid(NAMES[i],c.x+10,c.y-1,17,IV)
 	large_btn(Rect2(x,y+648,mw,61),"launch","开始部署" if app.mode==2 else "进入战场")
 	tx("每方 %d 人，含 20 名后备兵员"%int(app.count/2) if app.mode==0 else "双方各 %d 人    /    单人  ·  本地模拟"%int(app.count/2),x,y+744,14,MUTE)
-	right("V 0.24.0",x+mw,y+744,16,MUTE,TALL)
+	right("V 0.25.0",x+mw,y+744,16,MUTE,TALL)
 	var xx=w-66
 	pixel_button(Rect2(xx-540,39,118,40))
 	btn(Rect2(xx-416,39,136,40),"season",("冬季" if f.season.winter else "夏季")+"    [ F6 ]",false,"切换冬夏景观，保留当前对局和视角")
@@ -706,7 +706,10 @@ func observe_buttons():
 			var yielding_count=0
 			for member in u.people:
 				if member.yielding:yielding_count+=1
-			sub="掩护 %d    移向掩护 %d    暂避 %d    让路 %d"%[u.sheltered,u.hurrying,u.regaining,yielding_count]
+			if u.relay.active:
+				sub="掩护 %d    %s %d    已就位 %d"%[u.relay.support_count,"前进" if u.relay.started else "等待",u.relay.forward_count-u.relay.settled_count,u.relay.settled_count]
+			else:
+				sub="在掩体 %d    移动 %d    暂避 %d    让路 %d"%[u.sheltered,u.hurrying,u.regaining,yielding_count]
 		elif app.current_job:
 			var j=app.current_job
 			title=j.title()

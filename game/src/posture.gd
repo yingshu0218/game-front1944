@@ -1,4 +1,5 @@
 extends RefCounted
+const Relay=preload("res://src/squad_relay.gd")
 ## Animation samples come from the same clock as movement. Camera distance
 ## only changes mesh density, never the pose or position of a character.
 const Stride=preload("res://src/stride_action.gd")
@@ -64,6 +65,11 @@ static func sample(s,u,m,i):
 		m.dip_until=maxi(m.dip_until,s.tick+6)
 	var ground=not on_task and (m.preference==GROUND or (free and s.tick<m.dip_until and not moving))
 	var low=not on_task and (m.preference==LOW or leaning or (free and not moving and m.settled and (u.shock>s.tick or m.strain>.2)))
+	var leaving=m.relay_role==Relay.TRAVEL and not on_task
+	if leaving:
+		# Unfold before shifting the next foot. Keep a manual posture.
+		if m.preference!=GROUND:ground=false
+		if free:low=true
 	var sit=m.crouch
 	if not on_task:
 		if m.preference==TALL:sit=0.
@@ -75,6 +81,10 @@ static func sample(s,u,m,i):
 		if m.coast_ticks>0 and not ground and not moving and m.preference!=TALL and m.brace<.1:
 			sit=minf(sit,.135)
 			low=low or m.motion.z>.3
+		if leaving and m.preference!=GROUND:
+			sit=minf(sit,.12)
+		if m.relay_role in [Relay.SUPPORT,Relay.SETTLE] and m.relay_stop<2 and free:
+			sit=minf(sit,.185)
 	if ground or m.motion.y>.08:sit=1.
 	if dead:sit=0.
 	# Keep the swing leg in motion across a single short path correction.
@@ -133,6 +143,7 @@ static func label(u,m):
 	if m.hand==2:return "抬送伤员" if m.crouch<.08 else "抬放担架"
 	if m.work_pose>.27:return "构筑" if m.work_kind==2 else "照护同伴"
 	if m.yielding:return "让路"
+	if m.relay_role!=Relay.FREE:return Relay.label(m)
 	if m.move_style>0 and m.lift>.7 and (m.mark!=-1 or m.watching!=-1):return Stride.NAMES[m.move_style]
 	if m.protect>.17 and m.walking.x>.24:return "跛行"
 	if m.protect>.22:return "护住伤处"

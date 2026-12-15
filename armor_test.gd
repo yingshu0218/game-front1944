@@ -1,7 +1,24 @@
 extends SceneTree
 const Match=preload("res://src/simulation.gd")
 const Armor=preload("res://src/armor.gd")
+# Check presence without tying the outcome to the lifetime of a specific
+# vehicle in the subsequent 500-person match. Use the actual capture logic.
+func check_presence():
+	var s=Match.new()
+	s.start(Match.LAB,500,0,1802)
+	var car=s.fleet.car(0,2)
+	s.capture()
+	assert(s.heads[0][1]==0 and s.heads[1][1]==0 and s.owner[1]==-1)
+	s.fleet.order(s,car,"move",Vector2(-2,1))
+	for i in 129:s.capture()
+	assert(s.heads[0][1]==Armor.WEIGHT[car.kind] and s.heads[1][1]==0)
+	assert(s.owner[1]==0 and s.score[0]>0)
+	s.fleet.armor.take_out(s,car,true)
+	s.capture()
+	assert(s.heads[0][1]==0)
+
 func _initialize():
+	check_presence()
 	var s=Match.new()
 	s.start(2,500,0,1802)
 	var army=s.fleet.armor
@@ -28,8 +45,13 @@ func _initialize():
 	u.morale=24.
 	s.editing=false
 	s.command(s.units,"hold")
-	for i in 129:s.step()
-	assert(s.owner[1]==0 and s.score[0]>0)
+	for i in 129:
+		s.step()
+		if i==0:assert(s.heads[0][1]==Armor.WEIGHT[car.kind] and s.control[1]>0)
+		if not car.active:assert(s.heads[0][1]==0)
+	# The vehicle can leave play before the center is fully claimed.
+	assert(s.control[1]>0)
+	if car.active:assert(s.owner[1]==0 and s.score[0]>0)
 	assert(army.assists[0]>0 and u.inspired>0)
 	assert(not army.assign(tank,u))
 	assert(army.assign(partner,u))

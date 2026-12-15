@@ -1,4 +1,5 @@
 extends RefCounted
+const Relay=preload("res://src/squad_relay.gd")
 ## Distances and timing are fictional scores for this 288 x 216 game board.
 const Roster=preload("res://src/roster.gd")
 const BLOCK=Roster.BLOCK
@@ -68,7 +69,7 @@ func legal(s,a:Vector2,b:Vector2,reach:float)->bool:
 	return gap>=PERSONAL_SPACE*PERSONAL_SPACE and gap<=reach*reach and s.sight.clear(a,b)
 
 func eligible(u,m):
-	return u.kind!=2 and not u.aboard and not u.waiting and u.entrench<=0. and u.retreat<=0. and not m.lost and m.wounded<=0. and m.down<.01 and not m.helping and not m.yielding and m.brace<.1 and (m.seat<0 or m.settled) and m.work_pose<.12 and m.job==0 and (u.path.is_empty() or m.on_route or (u.auto and u.order!="撤回" and u.order!="重整"))
+	return m.relay_role not in [Relay.WAIT,Relay.TRAVEL] and u.kind!=2 and not u.aboard and not u.waiting and u.entrench<=0. and u.retreat<=0. and not m.lost and m.wounded<=0. and m.down<.01 and not m.helping and not m.yielding and m.brace<.1 and (m.seat<0 or m.settled) and m.work_pose<.12 and m.job==0 and (u.path.is_empty() or m.on_route or (u.auto and u.order!="撤回" and u.order!="重整"))
 
 # No owning references between opponents. Positive IDs refer to the current
 # roster and negative IDs to a vehicle. Revalidate each before applying effects.
@@ -194,7 +195,16 @@ func advance(s,u):
 		var drain=.34 if not allow or m.stride>.14 else .146
 		var age=s.tick-m.fired
 		var cycling=m.kit==Roster.LONG and age<=13 and m.lift>.92 and (m.stride<.15 or m.tracking_step) and m.hit_tick<m.fired and allow
-		m.lift=move_toward(m.lift,1. if focused or cycling else 0.,.245 if focused or cycling else drain)
+		var lift_goal=1. if focused or cycling else .0
+		if m.relay_role in [Relay.WAIT,Relay.TRAVEL] and not m.lost and m.wounded<=0. and m.hand==0 and m.brace<.1:
+			# Keep a transitional carry through the handoff. It has no
+			# action queue and never generates an event of its own.
+			lift_goal=.43 if m.relay_role==Relay.WAIT or s.tick<m.relay_depart else .235
+			drain=.152
+		elif m.relay_role!=Relay.FREE and not focused and not cycling and m.brace<.1:
+			lift_goal=.46
+			drain=.142
+		m.lift=move_toward(m.lift,lift_goal,.192 if m.relay_role!=Relay.FREE and focused else (.245 if focused or cycling else drain))
 		m.kick=move_toward(m.kick,0.,1. if TRAIN[m.kit]>1 else .34)
 		if cycling and (age==4 or age==9):
 			s.events.append(["cycle",m.at,u.id*BLOCK+i,s.tick,age==9])
@@ -210,6 +220,15 @@ func advance(s,u):
 			u.look=direction
 		if m.mark==NONE or s.tick<m.ready or m.sequence_left<=0:continue
 		if absf(angle_difference(m.heading,direction))>.16 or (m.stride>.14 and not m.tracking_step) or m.lift<.95:continue
+		# The final post-collision displacement is authoritative. A member
+		# hurrying to join the group cannot fire while still in transit.
+		var velocity=m.at.distance_squared_to(m.prev)
+		if velocity>.0016:
+			if u.relay.active and (not m.tracking_step or velocity>.026):continue
+			if u.alive>1 and velocity>.0676:continue
+			if u.relay.rolling_until>=s.tick and u.relay.rolling_id!=i:continue
+			u.relay.rolling_id=i
+			u.relay.rolling_until=s.tick+3
 		# Each pulse has its own animation, cue, visibility check and outcome.
 		# A broken lock cancels every pending pulse. No deferred hit timers.
 		if m.sequence_left==TRAIN[m.kit]:

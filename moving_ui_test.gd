@@ -23,8 +23,8 @@ func run():
 	key(KEY_SPACE)
 	assert(not g.cast_wait and not g.paused)
 	for t in 20:g._process(.1)
-	assert(g.s.tick==20 and g.street.actor().exchanges>0)
-	assert(g.street.actor().at.distance_to(g.street.actor().prev)>.1 and g.street.actor().lift>.9)
+	assert(g.s.tick==20 and g.street.squads[0].relay.active and g.s.contact_system.rounds[0]>0)
+	assert(g.f.actor==g.street.actor() and g.street.squads[0].relay.steps>=1)
 	key(KEY_SPACE)
 	var at=g.street.actor().at
 	g._process(.1)

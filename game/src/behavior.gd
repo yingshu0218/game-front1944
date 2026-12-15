@@ -66,6 +66,7 @@ func release(m):
 
 const Stride=preload("res://src/stride_action.gd")
 func reset_unit(u,t):
+	u.relay.reset(u,t,4)
 	u.shift_after=t+11
 	u.beat_after=t+14
 	for i in u.people.size():
@@ -149,7 +150,7 @@ func allow_space(s,u):
 	u.contact_hold=not axis.is_zero_approx()
 	return u.contact_hold
 
-func choose(s,u,m,q:Vector2):
+func choose(s,u,m,q:Vector2,arrival=false):
 	var c=Vector2i((m.at/BIN).floor())
 	var best=86. if u.edge>0. else 67.
 	var selected=-1
@@ -166,7 +167,9 @@ func choose(s,u,m,q:Vector2):
 				if u.contact_hold and (p-u.pos).dot(u.line_dir)>3.5:continue
 				var d=m.at.distance_squared_to(p)
 				if d>(66. if u.edge>0. else 49.) or p.distance_squared_to(u.pos)>70.:continue
-				var score=.75*d+.31*q.distance_squared_to(p)
+				var offset=q.distance_squared_to(p)
+				if arrival and (offset>3.5 or d<1. or d>q.distance_squared_to(m.at)+8.):continue
+				var score=(.23*d+offset) if arrival else (.75*d+.31*offset)
 				if u.edge>0. and i<street_start:score+=17.
 				elif source[i]=="建筑旁":score+=2.9
 				if selected>=0 and score>=best:continue
@@ -265,6 +268,8 @@ func finish(s,u):
 	if u.aboard or u.waiting or u.entrench>0 or u.alive<=0 or u.retreat>0:return
 	if u.medwork>0:u.state="救护中"
 	elif u.gather>s.tick:u.state="等候队友"
+	elif u.relay.active:
+		u.state=("掩护就位" if not u.relay.started else ("接替掩护" if u.relay.remaining<.025 else "交替前进"))
 	elif u.regaining>=maxi(1,ceili(u.alive*.36)):u.state="暂避中"
 	elif u.hurrying>0 and u.aiming==0:u.state="寻找掩护"
 	elif u.sheltered>0 and not u.dug and u.aiming==0 and u.path.is_empty():u.state="隐蔽驻守"

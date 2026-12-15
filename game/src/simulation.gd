@@ -1,4 +1,5 @@
 extends RefCounted
+const Relay=preload("res://src/squad_relay.gd")
 ## Simulation time is independent of the display rate. Coordinates are map X/Z.
 const Roster=preload("res://src/roster.gd")
 const Pose=preload("res://src/posture.gd")
@@ -151,6 +152,12 @@ class Trooper:
 	var step_around_point := Vector2.ZERO
 	var step_around_side := 0.
 	var arrival_gap := 0.
+	var relay_role := Relay.FREE
+	var relay_side := -1
+	var relay_point := Vector2.INF
+	var relay_start := Vector2.INF
+	var relay_stop := 0
+	var relay_depart := -1
 	var on_route := false
 	var tracking_step := false
 	var move_style := 0
@@ -211,6 +218,7 @@ class Trooper:
 	var planted := 1
 
 class Unit:
+	var relay=Relay.new()
 	var id := 0
 	var team := 0
 	var kind := 0
@@ -446,6 +454,7 @@ func refresh_numbers():
 			else: u.alive+=1
 		troops[u.team]+=u.alive
 		injuries[u.team]+=u.hurt
+		if u.relay.active:u.relay.finish(u,tick)
 
 func route(u,p,order):
 	var q = nearest(p)
@@ -477,6 +486,7 @@ func move(group,p):
 		relief.cancel(self,u)
 		contact_system.stop(u,tick)
 		u.arriving=false
+		u.relay.reset(u,tick,5)
 		u.goal=-1
 		var row = int(i/columns)
 		var count = mini(columns,group.size()-row*columns)
@@ -499,6 +509,7 @@ func command(group,key):
 		if u.waiting:
 			if key=="auto":continue
 			fleet.cancel(self,fleet.car(u.team,0))
+		u.relay.reset(u,tick,4)
 		if key in ["dig","back"]:
 			relief.cancel(self,u)
 			behavior.reset_unit(u,tick)
@@ -748,9 +759,11 @@ func march(u):
 	var tempo=behavior.pace(self,u)*Pose.group_speed(u)
 	if u.gather==tick+13:Pose.signal_stop(u,tick)
 	var braking=behavior.allow_space(self,u)
+	u.relay.update(self,u,braking)
 	if not u.path.is_empty() and u.medwork==0 and not braking:
 		var speed = 3.6 * tempo * (1.22 if u.order=="撤回" else (.65 if u.aiming>0 else (.86 if u.contact else 1.)))
-		u.pos = u.pos.move_toward(u.path[0],STEP*speed)
+		u.pos = u.pos.move_toward(u.path[0],u.relay.allowance(STEP*speed))
+		if u.relay.active:u.relay.remaining=maxf(.0,u.relay.remaining-u.last.distance_to(u.pos))
 		if u.pos==u.path[0]:u.path.remove_at(0)
 		if u.path.is_empty():
 			u.arriving=false
@@ -797,6 +810,14 @@ func steer_around_cars(person):
 		var q=person.at+side*sign_y*(radius+.05-absf(y))
 		if valid(q):person.at=q
 
+func formation_point(u,m,index) -> Vector2:
+	var q = u.pos+(m.slot if u.cross_scene else m.slot.rotated(u.facing-u.team*PI))
+	if u.formation==1:
+		q=u.pos+Vector2((index%2-.5)*2.02,(index/2-(ceili(u.people.size()*.5)-1)*.5)*2.13).rotated(u.facing-PI*.5)
+	elif u.formation==2:
+		q=u.pos+Vector2(m.slot.x*1.35,m.slot.y*1.62).rotated(u.facing-u.team*PI)
+	return q
+
 func follow(u,m,index):
 	m.prev=m.at
 	m.old_gait=m.gait
@@ -840,16 +861,14 @@ func follow(u,m,index):
 	if m.down>.14:
 		m.speed=0.
 		return
-	var q = u.pos+(m.slot if u.cross_scene else m.slot.rotated(u.facing-u.team*PI))
-	if u.formation==1:
-		q=u.pos+Vector2((index%2-.5)*2.02,(index/2-(ceili(u.people.size()*.5)-1)*.5)*2.13).rotated(u.facing-PI*.5)
-	elif u.formation==2:
-		q=u.pos+Vector2(m.slot.x*1.35,m.slot.y*1.62).rotated(u.facing-u.team*PI)
+	var q = formation_point(u,m,index)
 	if u.waiting:
 		var v=fleet.car(u.team,0)
 		if v.phase==Fleet.BOARD:
 			q=v.body+Vector2(-3.4-(index%4)*.38,(index-(u.people.size()-1)*.5)*.46).rotated(v.angle)
-	q=m.at if farewell else behavior.adjust(self,u,m,q,index)
+	if m.relay_role!=Relay.FREE:
+		q=Relay.point(self,m)
+	else:q=m.at if farewell else behavior.adjust(self,u,m,q,index)
 	if u.edge>0.:
 		q.x=minf(q.x,-u.edge) if u.team==0 else maxf(q.x,u.edge)
 		q=behavior.clamp_street(q,u.team)
@@ -858,8 +877,9 @@ func follow(u,m,index):
 		if extra>0. and m.seat<0:q-=u.line_dir*extra
 	var stressed=m.hesitate>tick or m.stagger_until>tick
 	m.brace=move_toward(m.brace,1. if stressed else 0.,.38 if stressed else .24)
-	q=Stride.adjust(self,u,m,q,index)
-	var planted=not m.tracking_step and m.mark!=-1 and tick<m.until and contact_system.eligible(u,m) and (u.path.is_empty() or m.at.distance_squared_to(u.pos)<82.)
+	if m.relay_role==Relay.FREE:q=Stride.adjust(self,u,m,q,index)
+	var watching_position=m.relay_role in [Relay.SUPPORT,Relay.SETTLE] and m.aim_at.is_finite()
+	var planted=m.relay_role==Relay.FREE and not m.tracking_step and m.mark!=-1 and tick<m.until and contact_system.eligible(u,m) and (u.path.is_empty() or m.at.distance_squared_to(u.pos)<82.)
 	var attending=false
 	var carrying=m.hand==2
 	if farewell:
@@ -877,7 +897,7 @@ func follow(u,m,index):
 		q=m.at
 		m.detour.clear()
 		planted=false
-	elif m.tracking_step:
+	elif m.tracking_step or watching_position:
 		m.face=(m.aim_at-m.at).angle()
 	elif planted:
 		q=m.at
@@ -891,6 +911,7 @@ func follow(u,m,index):
 			behavior.release(m)
 			m.recheck=tick+9
 			m.detour.clear()
+			Relay.clear_member(m)
 			m.tracking_step=false
 			m.on_route=false
 			m.shift_goal=Vector2.INF
@@ -906,6 +927,15 @@ func follow(u,m,index):
 	m.arrival_gap=to_goal
 	if to_goal>43.:speed*=1.22
 	speed*=Pose.travel(u,m)
+	if m.relay_role!=Relay.FREE:
+		# The first step grows out of a weight shift. Reduce stride before
+		# arrival instead of dropping the current gait at the endpoint.
+		speed=minf(speed,sqrt(to_goal)*5.4)
+		if m.relay_role==Relay.TRAVEL:
+			speed*=lerpf(.37,1.,smoothstep(-.5,3.,tick-m.relay_depart))
+			speed*=1.-.54*m.motion.x
+			if m.motion.y>.32:speed=0.
+		elif to_goal>.0:speed=minf(speed,1.95)
 	if to_goal<.027 and not carrying and not m.slot.is_zero_approx():
 		q=m.at
 		m.speed=0.
@@ -940,14 +970,14 @@ func follow(u,m,index):
 		m.at=next
 		var dist=m.at.distance_to(m.prev)
 		if dist>.01:
-			if not carrying and not m.tracking_step:m.face=(m.at-m.prev).angle()
+			if not carrying and not m.tracking_step and not watching_position:m.face=(m.at-m.prev).angle()
 			m.gait+=dist*3.36
 	var moving=m.at.distance_squared_to(m.prev)>.001
 	m.energy=clampf(m.energy+(.009 if not moving else -.0029/m.stamina),.17,1.)
 	var kneel=attending or stressed or m.settled or u.dug or u.entrench>0. or (u.shock>tick and m.nerve<1.1) or (u.contact and (m.nerve<1.02 or m.cover or m.seek_after>=0))
 	var working=attending or u.entrench>0.
 	if working:m.work_kind=1 if attending else 2
-	if not moving and not working and not planted and not m.tracking_step and not carrying:
+	if not moving and not working and not planted and not m.tracking_step and not watching_position and not carrying:
 		if m.watching!=-1 and m.aim_at.is_finite() and not stressed and not m.yielding:
 			m.face=(m.aim_at-m.at).angle()
 		elif u.contact or u.shock>tick:m.face=u.look+.11*sin(m.gait+index*5.)
@@ -959,7 +989,7 @@ func follow(u,m,index):
 	var target_rate=clampf(remaining*.72,-.456,.456)
 	m.angular_rate=move_toward(m.angular_rate,target_rate,.208 if moving else .144)
 	if carrying or attending:m.angular_rate=clampf(remaining,-.57,.57)
-	elif m.tracking_step or ((m.mark!=-1 or m.watching!=-1) and not moving):
+	elif m.tracking_step or watching_position or ((m.mark!=-1 or m.watching!=-1) and not moving):
 		var turn=clampf(remaining*.72,-.465,.465)
 		m.angular_rate=clampf(move_toward(m.angular_rate,turn,.19),minf(0.,remaining),maxf(0.,remaining))
 	if absf(remaining)<.006:m.angular_rate=remaining
@@ -1031,6 +1061,7 @@ func apply_pressure(other,person,points,force,strain=.47,heavy_stagger=false):
 	other.morale=maxf(0.,other.morale-loss*4.5*relative/person.nerve)
 	if force:events.append(["impact",person.at,true])
 	if person.hp<=0:
+		Relay.clear_member(person)
 		behavior.release(person)
 		contact_system.release(person,tick+10)
 		other.morale=maxf(0.,other.morale-6.*relative)
@@ -1082,7 +1113,9 @@ func step():
 	fleet.step(self)
 	relief.step(self)
 	for u in units:
-		if u.total()==0 or u.aboard:continue
+		if u.total()==0 or u.aboard:
+			if u.relay.active:u.relay.reset(u,tick)
+			continue
 		march(u)
 	traffic.begin(self)
 	for u in units:

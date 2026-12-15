@@ -1,4 +1,5 @@
 extends RefCounted
+const Relay=preload("res://src/squad_relay.gd")
 ## Everyone proposes motion before anyone is steered. Work with both sides of
 ## each pair, including pairs that straddle a cell boundary. Only near neighbours
 ## are retained for the short second pass. Units on a stretcher share its path.
@@ -89,6 +90,7 @@ func admit(s,u,m):
 	if m.farewell_until>s.tick or m.hand>0 or m.job!=0 or m.down>.04 or m.wounded>0. or u.waiting or u.dug or u.entrench>0. or m.yielding:
 		m.free_step=0.
 	if m.settled or m.brace>.3:m.free_step*=.22
+	if m.relay_role in [Relay.SUPPORT,Relay.WAIT,Relay.SETTLE] and m.relay_stop>0:m.free_step=0.
 	if v.length_squared()>.64:m.free_step=0.
 	m.gap=.39 if m.motion.y<.46 else .53
 	var cell=Vector2i((m.at/CELL).floor())
