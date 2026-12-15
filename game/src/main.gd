@@ -124,7 +124,9 @@ func _ready():
 	restore()
 	home()
 	get_viewport().size_changed.connect(func():ui.queue_redraw())
-	if "--response" in OS.get_cmdline_user_args():
+	if "--crossing" in OS.get_cmdline_user_args():
+		open_street(true)
+	elif "--response" in OS.get_cmdline_user_args():
 		open_study(8 if "--aid" in OS.get_cmdline_user_args() else 0)
 	elif "--armor" in OS.get_cmdline_user_args():
 		open_duel(1 if "--axis" in OS.get_cmdline_user_args() else 0)
@@ -1125,8 +1127,8 @@ func handle(key):
 		street_run=maxi(next_run,street_run)
 		start_motion_view()
 		return
-	if key=="street" and menu and pop=="":
-		open_street()
+	if key in ["street","crossing"] and menu and pop=="":
+		open_street(key=="crossing")
 		return
 	if street and key not in ["sound","season","weather","quality"]:
 		street_command(key)
@@ -1358,6 +1360,9 @@ func keyboard(event):
 		return
 	if code in [KEY_9,KEY_KP_9] and menu and pop=="":
 		handle("motion_view")
+		return
+	if code==KEY_F and menu and pop=="":
+		handle("crossing")
 		return
 	if code==KEY_B and menu and pop=="":
 		handle("street")
@@ -1600,13 +1605,16 @@ func render_events(audible=true):
 			f.armor_effect(event[1],true)
 			if audible and event[1].distance_to(f.focus)<f.zoom:cue(HITS,-5.,.66)
 
-func open_street():
+func open_street(crossing=false):
 	cast_wait=false
 	music.stop()
 	menu=false
 	common_reset_for_street()
 	street=Street.new()
-	street.setup(s,player)
+	street.setup(s,player,crossing)
+	if crossing and audio_gesture:
+		paused=true
+		cast_wait=true
 	street.direct(s)
 	f.street_view=true
 	f.reset(s)
@@ -1700,7 +1708,7 @@ func street_command(key):
 		home()
 		return
 	if key=="street_restart":
-		open_street()
+		open_street(d.crossing)
 		if d.companion_view:street_command("street_companions")
 		return
 	if d.victor>=0:return

@@ -105,7 +105,7 @@ func _initialize():
 	fixture()
 	s.move([a],Vector2(-17.,-95.))
 	advance(20)
-	assert(one.at.x>-36. and one.stride>.35 and s.contact_system.rounds[0]==0)
+	assert(one.at.x>-36. and one.stride>.35 and s.contact_system.rounds[0]>0 and one.tracking_step)
 	fixture(50.,2)
 	var medic=a.people[1]
 	medic.lost=false

@@ -41,6 +41,10 @@ void vertex(){
 	float slide=sin(INSTANCE_CUSTOM.x)*step0.x*(1.-fall);
 	float action=floor(mod(INSTANCE_CUSTOM.z,8.));
 	float crouch=posture.z*(1.-sit);
+	float lateral=(step0.w*255.-127.)/127.;
+	float forward=(texelFetch(pose_palette,ivec2(3,row),0).a*255.-127.)/127.;
+	float walk_focus=focus*step0.x*(1.-ground);
+	float cross_weight=abs(lateral)*walk_focus;
 	float heading=1.;
 	float drift=0.;
 	float tilt=0.;
@@ -64,12 +68,18 @@ void vertex(){
 		lie=fall*side0*(1.+.49*float(form==4.));
 	}
 	vec3 hip=vec3(drift-.044*sit,mix(.905-.395*sit-.126*crouch-.032*slide*slide,.185,max(ground,fall)),.14*lie);
+	hip.y-=.043*walk_focus+.033*cross_weight;
+	hip.z+=.052*walk_focus*lateral;
 	light=0.;
 	if(part>.5 && part<3.5){
 		float rear=step(side,0.);
 		float wave=side*slide;
 		vec3 foot=vec3(-side*.087+.421*wave,.104+.17*max(0.,-wave),side*.145);
 		vec3 knee=vec3(.079+.208*wave,.495+.091*abs(wave)-.13*crouch,side*.119);
+		foot.x=mix(foot.x,.305*wave*forward-.068*side*abs(lateral),walk_focus);
+		foot.z+=.159*wave*lateral*walk_focus+.064*side*cross_weight;
+		knee.z+=walk_focus*(.098*wave*lateral+.034*side);
+		knee.x=mix(knee.x,.207+.142*wave*forward,walk_focus);
 		knee=mix(knee,vec3(mix(.393,.0,rear),mix(.497,.099,rear),side*.15),sit);
 		foot=mix(foot,vec3(mix(.393,-.478,rear),.105+.163*rear,side*.159),sit);
 		float laid=max(ground,fall);
@@ -88,6 +98,8 @@ void vertex(){
 		float bow=-.06-.22*step0.x-.179*sit-.254*crouch-.09*focus-.256*work;
 		bow=mix(mix(bow,-1.322,ground),-1.58*heading,fall);
 		float turn=mix((.245*focus+.125*slide)*(1.-ground),tilt,fall);
+		turn+=walk_focus*(.065*lateral-.073*slide);
+		bow+=.088*walk_focus;
 		mat3 chest=spin(turn)*lean(bow);
 		if(part<.5){
 			p=hip+chest*(p-vec3(.0,.917,0.));

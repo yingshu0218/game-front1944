@@ -1,6 +1,7 @@
 extends RefCounted
 ## Animation samples come from the same clock as movement. Camera distance
 ## only changes mesh density, never the pose or position of a character.
+const Stride=preload("res://src/stride_action.gd")
 const Response=preload("res://src/reaction_motion.gd")
 const Footing=preload("res://src/footing.gd")
 const Balance=preload("res://src/balance.gd")
@@ -67,6 +68,13 @@ static func sample(s,u,m,i):
 	if not on_task:
 		if m.preference==TALL:sit=0.
 		if low:sit=.10 if moving else .91
+		# Let a stop settle before committing to a kneel. One crowded
+		# frame between two strides should not put a knee on the ground.
+		if m.tracking_step and (moving or m.beat_until>s.tick):m.coast_ticks=6
+		elif m.coast_ticks>0:m.coast_ticks-=1
+		if m.coast_ticks>0 and not ground and not moving and m.preference!=TALL and m.brace<.1:
+			sit=minf(sit,.135)
+			low=low or m.motion.z>.3
 	if ground or m.motion.y>.08:sit=1.
 	if dead:sit=0.
 	# Keep the swing leg in motion across a single short path correction.
@@ -106,12 +114,13 @@ static func sample(s,u,m,i):
 	# A foot stays planted during its support window. Local contact distance
 	# uses the character's model scale. A tight pivot advances the feet, too.
 	var span=lerpf(1.29,2.26,run)*(1.-.12*stoop)
-	span=lerpf(span,.887,prone)
+	span=lerpf(Footing.compact_span(m,span),.887,prone)
 	if not dead:
 		m.step_cycle+=minf(4.28,TAU*(dist+absf(turn)*(.125 if not moving else .02)*(1.-prone))/(1.14*span))
 
 	Balance.sample(m,pace,turn,not dead and m.hand!=2 and prone<.17 and crouch<.42)
 	Balance.expression(s,u,m,i,on_task,ground)
+	Stride.sample(u,m,pace,movement,s.tick)
 	Response.sample(s,u,m,i,pace,dead)
 	Inertia.sample(s,u,m,pace,turn,dead)
 	Footing.update(m,pace,turn,movement,span,not dead and prone<.25 and crouch<.67,u.contact or u.alert>s.tick)
@@ -124,6 +133,7 @@ static func label(u,m):
 	if m.hand==2:return "抬送伤员" if m.crouch<.08 else "抬放担架"
 	if m.work_pose>.27:return "构筑" if m.work_kind==2 else "照护同伴"
 	if m.yielding:return "让路"
+	if m.move_style>0 and m.lift>.7 and (m.mark!=-1 or m.watching!=-1):return Stride.NAMES[m.move_style]
 	if m.protect>.17 and m.walking.x>.24:return "跛行"
 	if m.protect>.22:return "护住伤处"
 	if m.motion.y>.025 and absf(m.previous_pose.y-m.motion.y)>.01:

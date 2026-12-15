@@ -64,10 +64,14 @@ func release(m):
 	m.settled=false
 	m.best_gap=INF
 
+const Stride=preload("res://src/stride_action.gd")
 func reset_unit(u,t):
+	u.shift_after=t+11
+	u.beat_after=t+14
 	for i in u.people.size():
 		var m=u.people[i]
 		release(m)
+		Stride.reset(m,t)
 		m.hesitate=0
 		m.farewell_until=-1
 		m.seek_after=-1
@@ -215,6 +219,13 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 			m.best_gap=gap
 			m.stalled=s.tick+16
 		var waiting=advancing and not u.contact_hold
+		# A stuck member can rejoin the moving group after losing focus.
+		# Stagger releases, preserve reserved spaces for those still active.
+		if u.auto and m.settled and u.contact and u.shift_after<=s.tick and m.mark==-1 and m.watching==-1 and s.tick>m.seat_until+7 and s.tick-m.fired>39 and u.aiming>0:
+			release(m)
+			m.recheck=s.tick+21+index%5
+			u.shift_after=s.tick+11
+			return q
 		var stale=not m.settled and (s.tick>=m.stalled or s.tick>=m.seat_until)
 		if p.distance_squared_to(u.pos)>76. or (waiting and s.tick>=m.seat_until) or stale:
 			release(m)

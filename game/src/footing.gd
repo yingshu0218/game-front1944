@@ -4,6 +4,16 @@ extends RefCounted
 const NONE=Vector4(0.,0.,0.,-8192.)
 const WIDTH=1.14
 
+# Match the support arc in motion.gdshader. Sideways travel is two short
+# steps around a slightly staggered base, not a forward stride turned 90°.
+static func gather(m) -> float:
+	return smoothstep(.137,.956,m.lift)*(1.-m.motion.y)*(1.-m.down)*(1.-m.work_pose)
+
+static func compact_span(m,span:float) -> float:
+	var cross_weight=absf(m.walking.z)
+	var rear=maxf(.0,-m.load_pose.w)
+	return span*(1.-gather(m)*(.167+.265*cross_weight+.096*rear))
+
 static func landing(m,side:int,span:float,support:float,heading:float,travel:Vector2):
 	var offset=0. if side==1 else .5
 	var cycle=m.step_cycle/TAU+offset
@@ -15,9 +25,10 @@ static func landing(m,side:int,span:float,support:float,heading:float,travel:Vec
 	if part>1.001:return NONE
 	var center=m.at.lerp(m.prev,part)
 	var yaw=lerp_angle(heading,m.old_heading,part)
-	var width=.138+.052*m.motion.z
+	var spread=gather(m)*absf(m.walking.z)
+	var width=.138+.052*m.motion.z+.074*spread
 	var step=travel*(span*support*.5)
-	var reach=Vector2(0.,side*width).rotated(yaw)
+	var reach=Vector2(-.069*side*spread,side*width).rotated(yaw)
 	var place=center+(step+reach)*WIDTH
 	var angle=yaw+.096*side+clampf(angle_difference(yaw,travel.angle()),-.25,.25)*.46
 	return Vector4(place.x,place.y,angle,float(key))

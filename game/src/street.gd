@@ -47,7 +47,11 @@ var finished_at=-1
 var partner=null
 var partner_no=-1
 
-func setup(s,team):
+var crossing=false
+var cut_after=0
+
+func setup(s,team,in_motion=false):
+	crossing=in_motion
 	s.units.clear()
 	s.contact_system.vignette=true
 	preload("res://src/street_props.gd").prepare(s)
@@ -64,7 +68,8 @@ func setup(s,team):
 	s.fleet.mobile.clear()
 	for t in 2:
 		var sign0=1-2*t
-		var u=s.spawn(t,Org.INF,Vector2(-OUTER*sign0,0.),1)
+		var start=Vector2(-46.,-3.1 if t==0 else -2.2) if crossing else Vector2(-OUTER,0.)
+		var u=s.spawn(t,Org.INF,start*sign0,1)
 		squads.append(u)
 		u.auto=false
 		u.edge=EDGE
@@ -77,7 +82,21 @@ func setup(s,team):
 			m.slot=SLOTS[position_index]*sign0
 			m.at=s.nearest(u.pos+m.slot)
 			m.prev=m.at
-		s.move([u],Vector2(-STOPS*sign0,0.))
+		if crossing:
+			# Only the entry routes are staged. The same crowd solver, action
+			# clock, reactions and contact rules decide how the actors move.
+			u.cross_scene=true
+			u.order="穿越街口"
+			u.path=PackedVector2Array([
+				Vector2(-38.3,-3.1)*sign0,Vector2(-38.6,2.9)*sign0,
+				Vector2(-41.,1.8)*sign0,Vector2(-35.9,.0)*sign0,
+				Vector2(-STOPS,.0)*sign0])
+			u.dest=u.path[-1]
+			s.behavior.reset_unit(u,s.tick)
+			if t==1:u.stance=s.Pose.LOW
+		else:
+			s.move([u],Vector2(-STOPS*sign0,0.))
+			u.arriving=true
 	s.refresh_numbers()
 	opening=team
 	side=team
@@ -243,8 +262,33 @@ func toggle_companion(s):
 		return true
 	return companion_cut(s)
 
+# Prefer a moving member for the first few cuts. Looking away or pausing
+# the camera never changes the simulation or consumes a random number.
+func follow_crossing(s):
+	if cut_after>s.tick and (available(actor()) or s.tick-actor().hit_tick<13):
+		return false
+	var team=opening if s.tick<39 else (1-opening if s.tick<78 else opening)
+	var best=-INF
+	var pick=-1
+	for j in squads[team].people.size():
+		var person=squads[team].people[j]
+		if not available(person) or person.job>0:continue
+		var value=person.lift*4.+person.walking.x*2.+(3. if person.move_style==2 else 0.)
+		if s.tick==0:value=1. if j==FIRST[team*5] else 0.
+		if value>best:
+			best=value
+			pick=j
+	if pick<0:return false
+	observe(team,pick)
+	target=(.42 if s.tick<36 else (.57 if s.tick<78 else .39))*(1.-team*2.)
+	close_scale=3.67 if s.tick<78 else 4.75
+	cue_no=-1
+	cut_after=39 if s.tick<39 else (78 if s.tick<78 else 119)
+	return true
+
 func direct(s):
 	if companion_view:return companion_cut(s)
+	if crossing and auto_view and s.tick<119 and not moved:return follow_crossing(s)
 	# Automatic shots show one approach and revisit the pair later, if
 	# still together. Manual camera input always takes precedence.
 	if auto_view:
@@ -337,6 +381,9 @@ func caption(s):
 	if victor>=0:return "对局结束"
 	if companion_view:return "等待跟拍" if wide else "同伴跟拍"
 	if incident>=0 and actor().attended:return "照护同伴"
+	if crossing and s.tick<119:
+		if not wide and actor().move_style>0 and actor().lift>.68 and available(actor()):return s.Stride.NAMES[actor().move_style]
+		return "穿越街口" if wide else "跟随队员"
 	if s.contact_system.rounds.max()==0:return "进入街口"
 	if s.injuries.max()>0:return "交火与救助"
 	return "隔街交火"

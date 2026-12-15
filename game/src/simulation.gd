@@ -31,6 +31,7 @@ const COST = [75,55,65]
 const TROOP_COST = Roster.COST
 const POSITIONS = ["左","中","右"]
 
+const Stride=preload("res://src/stride_action.gd")
 const Response=preload("res://src/reaction_motion.gd")
 const Reactions=preload("res://src/companions.gd")
 var resting=[]
@@ -150,6 +151,16 @@ class Trooper:
 	var step_around_point := Vector2.ZERO
 	var step_around_side := 0.
 	var arrival_gap := 0.
+	var on_route := false
+	var tracking_step := false
+	var move_style := 0
+	var beat_until := -1
+	var next_beat := 0
+	var shift_goal := Vector2.INF
+	var shift_until := -1
+	var next_shift := 0
+	var face_after := 0
+	var coast_ticks := 0
 	var check_until := -1
 	var check_after := -1
 	var seat := -1
@@ -217,6 +228,10 @@ class Unit:
 	var edge := .0
 	var check_space := 0
 	var contact_hold := false
+	var arriving := false
+	var cross_scene := false
+	var shift_after := 0
+	var beat_after := 0
 	var line_dir := Vector2.ZERO
 	var aiming := 0
 	var last_shot := -100
@@ -461,6 +476,7 @@ func move(group,p):
 		if u.waiting:fleet.cancel(self,fleet.car(u.team,0))
 		relief.cancel(self,u)
 		contact_system.stop(u,tick)
+		u.arriving=false
 		u.goal=-1
 		var row = int(i/columns)
 		var count = mini(columns,group.size()-row*columns)
@@ -736,7 +752,9 @@ func march(u):
 		var speed = 3.6 * tempo * (1.22 if u.order=="撤回" else (.65 if u.aiming>0 else (.86 if u.contact else 1.)))
 		u.pos = u.pos.move_toward(u.path[0],STEP*speed)
 		if u.pos==u.path[0]:u.path.remove_at(0)
-		if u.path.is_empty():u.order="驻守"
+		if u.path.is_empty():
+			u.arriving=false
+			u.order="驻守"
 	if u.pos.distance_to(u.last)>.02:
 		u.facing=rotate_toward(u.facing,(u.pos-u.last).angle(),.18)
 	u.state = u.order
@@ -791,6 +809,9 @@ func follow(u,m,index):
 	m.old_pose=Vector4(m.stride,m.crouch,m.work_pose,m.down)
 	if m.lost and m.fall<=tick:return
 	if m.wounded>0. or m.lost:
+		m.on_route=false
+		m.tracking_step=false
+		m.move_style=0
 		m.rise_tick=-1
 		m.farewell_until=-1
 		if m.on_bed:
@@ -819,7 +840,7 @@ func follow(u,m,index):
 	if m.down>.14:
 		m.speed=0.
 		return
-	var q = u.pos+m.slot.rotated(u.facing-u.team*PI)
+	var q = u.pos+(m.slot if u.cross_scene else m.slot.rotated(u.facing-u.team*PI))
 	if u.formation==1:
 		q=u.pos+Vector2((index%2-.5)*2.02,(index/2-(ceili(u.people.size()*.5)-1)*.5)*2.13).rotated(u.facing-PI*.5)
 	elif u.formation==2:
@@ -837,7 +858,8 @@ func follow(u,m,index):
 		if extra>0. and m.seat<0:q-=u.line_dir*extra
 	var stressed=m.hesitate>tick or m.stagger_until>tick
 	m.brace=move_toward(m.brace,1. if stressed else 0.,.38 if stressed else .24)
-	var planted=m.mark!=-1 and tick<m.until and contact_system.eligible(u,m) and (u.path.is_empty() or m.at.distance_squared_to(u.pos)<82.)
+	q=Stride.adjust(self,u,m,q,index)
+	var planted=not m.tracking_step and m.mark!=-1 and tick<m.until and contact_system.eligible(u,m) and (u.path.is_empty() or m.at.distance_squared_to(u.pos)<82.)
 	var attending=false
 	var carrying=m.hand==2
 	if farewell:
@@ -855,6 +877,8 @@ func follow(u,m,index):
 		q=m.at
 		m.detour.clear()
 		planted=false
+	elif m.tracking_step:
+		m.face=(m.aim_at-m.at).angle()
 	elif planted:
 		q=m.at
 		m.face=(m.aim_at-m.at).angle()
@@ -867,7 +891,10 @@ func follow(u,m,index):
 			behavior.release(m)
 			m.recheck=tick+9
 			m.detour.clear()
-			if m.mark!=-1:contact_system.release(m,tick+7)
+			m.tracking_step=false
+			m.on_route=false
+			m.shift_goal=Vector2.INF
+			if m.mark!=-1 or m.watching!=-1:contact_system.release(m,tick+7)
 			planted=false
 	else:m.yielding=false
 	if not valid(q):q=nearest(q)
@@ -886,7 +913,9 @@ func follow(u,m,index):
 		var desired=minf(speed,1.8+to_goal*3.)
 		if not carrying and not attending and not m.helping and not m.yielding:
 			var corner=absf(angle_difference(m.heading,(q-m.at).angle()))
-			desired*=1.-.52*smoothstep(.87,2.52,corner)
+			if m.tracking_step:
+				desired=minf(desired,Stride.speed_limit(m,index,q-m.at))
+			else:desired*=1.-.52*smoothstep(.87,2.52,corner)
 			if u.path.is_empty() and not u.waiting:
 				desired=minf(desired,sqrt(to_goal)*6.)
 		m.speed=move_toward(m.speed,desired,1.1 if desired>m.speed else 1.53)
@@ -911,14 +940,14 @@ func follow(u,m,index):
 		m.at=next
 		var dist=m.at.distance_to(m.prev)
 		if dist>.01:
-			if not carrying:m.face=(m.at-m.prev).angle()
+			if not carrying and not m.tracking_step:m.face=(m.at-m.prev).angle()
 			m.gait+=dist*3.36
 	var moving=m.at.distance_squared_to(m.prev)>.001
 	m.energy=clampf(m.energy+(.009 if not moving else -.0029/m.stamina),.17,1.)
 	var kneel=attending or stressed or m.settled or u.dug or u.entrench>0. or (u.shock>tick and m.nerve<1.1) or (u.contact and (m.nerve<1.02 or m.cover or m.seek_after>=0))
 	var working=attending or u.entrench>0.
 	if working:m.work_kind=1 if attending else 2
-	if not moving and not working and not planted and not carrying:
+	if not moving and not working and not planted and not m.tracking_step and not carrying:
 		if m.watching!=-1 and m.aim_at.is_finite() and not stressed and not m.yielding:
 			m.face=(m.aim_at-m.at).angle()
 		elif u.contact or u.shock>tick:m.face=u.look+.11*sin(m.gait+index*5.)
@@ -930,7 +959,7 @@ func follow(u,m,index):
 	var target_rate=clampf(remaining*.72,-.456,.456)
 	m.angular_rate=move_toward(m.angular_rate,target_rate,.208 if moving else .144)
 	if carrying or attending:m.angular_rate=clampf(remaining,-.57,.57)
-	elif (m.mark!=-1 or m.watching!=-1) and not moving:
+	elif m.tracking_step or ((m.mark!=-1 or m.watching!=-1) and not moving):
 		var turn=clampf(remaining*.72,-.465,.465)
 		m.angular_rate=clampf(move_toward(m.angular_rate,turn,.19),minf(0.,remaining),maxf(0.,remaining))
 	if absf(remaining)<.006:m.angular_rate=remaining

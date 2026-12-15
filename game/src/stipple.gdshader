@@ -35,6 +35,10 @@ void fragment(){
 	if(subject.w>.01 && world_pos.y>.12){
 		vec3 rel=(VIEW_MATRIX*vec4(world_pos-subject.xyz,0.)).xyz;
 		float shade=(1.-smoothstep(.68,1.06,length(rel.xy/vec2(6.7,3.8))))*smoothstep(.25,1.2,rel.z);
+		// A narrow post can intersect the tracked actor's plane even
+		// when the ordinary foreground cutaway has already ended.
+		float portrait=1.-smoothstep(.90,1.48,length(rel.xy/vec2(1.14,1.51)));
+		shade=max(shade,portrait*smoothstep(-1.02,-.22,rel.z));
 		if(h2(floor(FRAGCOORD.xy))<shade*subject.w)discard;
 	}
 	vec2 uv=world_pos.xz+world_pos.y*vec2(.65,-.83);

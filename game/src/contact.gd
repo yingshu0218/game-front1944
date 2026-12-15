@@ -68,7 +68,7 @@ func legal(s,a:Vector2,b:Vector2,reach:float)->bool:
 	return gap>=PERSONAL_SPACE*PERSONAL_SPACE and gap<=reach*reach and s.sight.clear(a,b)
 
 func eligible(u,m):
-	return u.kind!=2 and not u.aboard and not u.waiting and u.entrench<=0. and u.retreat<=0. and not m.lost and m.wounded<=0. and m.down<.01 and not m.helping and not m.yielding and m.brace<.1 and (m.seat<0 or m.settled) and m.work_pose<.12 and (u.path.is_empty() or (u.auto and u.order!="撤回" and u.order!="重整"))
+	return u.kind!=2 and not u.aboard and not u.waiting and u.entrench<=0. and u.retreat<=0. and not m.lost and m.wounded<=0. and m.down<.01 and not m.helping and not m.yielding and m.brace<.1 and (m.seat<0 or m.settled) and m.work_pose<.12 and m.job==0 and (u.path.is_empty() or m.on_route or (u.auto and u.order!="撤回" and u.order!="重整"))
 
 # No owning references between opponents. Positive IDs refer to the current
 # roster and negative IDs to a vehicle. Revalidate each before applying effects.
@@ -146,15 +146,15 @@ func update_focus(s,u,m,i,allow,reach):
 	var tag=m.watching if resting else m.mark
 	if tag==NONE:return
 	var p=point(s,u.team,tag)
-	var still=m.stride<.15 and m.at.distance_squared_to(m.prev)<.005
+	var steady=m.tracking_step or (m.stride<.15 and m.at.distance_squared_to(m.prev)<.005)
 	var valid=allow and p.is_finite() and legal(s,m.at,p,reach)
-	if not valid or (resting and not still):
+	if not valid or (resting and not steady):
 		if not resting and s.tick<m.until and m.sequence_left>0:interrupted+=1
 		release(m,maxi(m.rest,s.tick+1+(i%3)))
 		return
 	m.aim_at=p
 	if not resting and s.tick>=m.until:
-		if m.sequence_left>0 or not still:
+		if m.sequence_left>0 or not steady:
 			release(m,maxi(m.rest,s.tick+1+(i%3)))
 			return
 		m.watching=m.mark
@@ -193,7 +193,7 @@ func advance(s,u):
 		var focused=m.mark!=NONE or m.watching!=NONE
 		var drain=.34 if not allow or m.stride>.14 else .146
 		var age=s.tick-m.fired
-		var cycling=m.kit==Roster.LONG and age<=13 and m.lift>.92 and m.stride<.15 and m.hit_tick<m.fired and allow
+		var cycling=m.kit==Roster.LONG and age<=13 and m.lift>.92 and (m.stride<.15 or m.tracking_step) and m.hit_tick<m.fired and allow
 		m.lift=move_toward(m.lift,1. if focused or cycling else 0.,.245 if focused or cycling else drain)
 		m.kick=move_toward(m.kick,0.,1. if TRAIN[m.kit]>1 else .34)
 		if cycling and (age==4 or age==9):
@@ -209,7 +209,7 @@ func advance(s,u):
 			u.range_now=dist
 			u.look=direction
 		if m.mark==NONE or s.tick<m.ready or m.sequence_left<=0:continue
-		if absf(angle_difference(m.heading,direction))>.16 or m.stride>.14 or m.lift<.95:continue
+		if absf(angle_difference(m.heading,direction))>.16 or (m.stride>.14 and not m.tracking_step) or m.lift<.95:continue
 		# Each pulse has its own animation, cue, visibility check and outcome.
 		# A broken lock cancels every pending pulse. No deferred hit timers.
 		if m.sequence_left==TRAIN[m.kit]:

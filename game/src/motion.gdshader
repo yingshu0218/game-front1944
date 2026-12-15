@@ -245,6 +245,11 @@ void vertex(){
 	float style=.84+.26*seed;
 
 	float travel=speed*(1.-prone)*(1.-sit*.93)*(1.-pivot);
+	float gathered=aim*(1.-prone)*(1.-down)*(1.-work);
+	float walk_focus=gathered*travel;
+	float side_base=abs(slide)*gathered;
+	float back_step=max(.0,-forward)*walk_focus;
+	float crossing=side_base*travel;
 	float crawl=speed*prone;
 	float crawl_wave=sin(phase-.03);
 	float twist_crawl=cos(phase-.08);
@@ -252,12 +257,15 @@ void vertex(){
 	float weight=(.057-.022*run)*travel*load+.024*calm*sin(t*.97)+.021*slide-.02*swivel;
 	// Double-support rise in a walk, suspension and landing in a run.
 	float bob=travel*mix(.024*cos(swing_phase*2.+.05),-.043*cos(2.*swing_phase+.23),run);
+	bob*=1.-.49*walk_focus;
 	float landing=travel*exp(-19.*pow(abs(fract(phase/PI+.27)-.5),1.7));
 	float compression=(.023+.027*run)*travel+.023*landing+.023*abs(swivel);
 	weight+=.079*shift+.046*tuck+.052*bank+.055*knee_bend;
 	compression+=.047*squeeze_body+.021*abs(shift)+.068*stop_load+.041*push+.033*trail.w;
 	// Lead with the hips on the way down. On the way up load the planted leg
 	// before the trunk comes upright. The knee stays down through the reach.
+	compression+=.044*walk_focus+.039*crossing+.023*back_step;
+	weight+=.033*load*crossing+.023*slide*walk_focus;
 	float hip_y=.909+breathing*.32+(bob-compression)*(1.-.86*sit)-.396*sit-.126*low*(1.-sit);
 	hip_y-=.034*knee_bend+.025*max(change,.0)*(1.-prone);
 	hip_y=mix(hip_y,.192+.036*crawl*sin(2.*phase-.67),smoothstep(.19,.984,prone_input));
@@ -273,6 +281,7 @@ void vertex(){
 	hip_y-=.047*knee_brake+.026*sitting_load;
 	hip_y+=.034*catch_arm+.019*clutch+.017*effort_lift;
 	float fore=-.044*sit-.043*low-.044*job+.052*push-.072*stop_load;
+	fore+=.047*back_step-.039*walk_focus;
 	fore+=knee_bend*(.028+.115*rising)+.129*gather-.031*crawl*sin(phase*2.);
 	float cross_weight=weight*(1.-prone)+.068*crawl*twist_crawl+.024*sit*(1.-prone)-gather*.041;
 	float coast=travel_in*smoothstep(.0,.681,fall);
@@ -307,8 +316,13 @@ void vertex(){
 	yaw+=.463*tuck+.138*head_turn*upright-.066*shift;
 	yaw+=.049*sin(t*1.12+.87)*calm*(.4+effort);
 	yaw+=align_body*(1.-.84*prone)*(.214+.089*seed+.022*accent)+.006*poise;
+	// A planted sole drives the pelvis. Carry only part of that rotation
+	// through the chest, keeping both wrists on the same animated frame.
+	yaw-=walk_focus*(.086*reach_swing+.097*slide);
+	torso_angle+=walk_focus*(.091*run+.048*landing)+.068*back_step;
 	if(porter)yaw*=.26;
 	float tilt_body=.085*swivel-.061*load*travel+.022*slide+.135*tuck+.05*shift;
+	tilt_body+=walk_focus*(.038*load-.046*slide)+.034*back_step*load;
 	tilt_body+=.175*bank+.152*crawl*crawl_wave-.12*palm+.029*stop_load;
 	yaw+=.431*glance_turn+falling_side*(.167*brace_hit+.081*recoil0)+tend*(.082-.164*assist_change);
 	yaw+=.153*checking-.11*falling_side*favour;
@@ -329,9 +343,11 @@ void vertex(){
 	float cycle_sway=.017*sin(breath_phase-.55)*align_body;
 	float face_advance=.053*swivel*(1.-settled);
 	float axial_sway=cycle_sway*(1.-.61*settled);
+	axial_sway+=walk_focus*(.012*sin(phase-.43)+.019*slide-.011*load);
 	mat3 axis_frame=twist(target_yaw+axial_sway);
 	vec3 anchor_body=center+chest*vec3(.0,.516,.193);
 	vec3 focus_at=anchor_body+axis_frame*vec3(.288+.019*seed-.021*prone,.091+.004*poise-.049*prone,-.076+.008*seed+.026*prone);
+	focus_at+=vec3(-.016*landing,.009*load+.006*echo,-.012*load)*walk_focus;
 	focus_at+=vec3(-.011*accent,.008*echo,-.006*accent);
 	float seat=sin(PI*smoothstep(.48,1.,ready));
 	if(limb>.5 && limb<3.5){
@@ -339,6 +355,7 @@ void vertex(){
 		// root moves forward. Toe-off and heel strike bound a curved swing.
 		float r=fract(phase/TWOPI+(side<0.?.5:0.));
 		float span=mix(1.29,2.26,run)*(1.-.12*layer.z);
+		span*=1.-gathered*(.167+.265*abs(slide)+.096*max(.0,-forward));
 		float swing=clamp((r-support)/(1.-support),0.,1.);
 		float stroke=span*support*.5;
 		// At toe-off the heel folds back behind the knee. Advance the shin
@@ -362,11 +379,13 @@ void vertex(){
 		float heel=(1.-smoothstep(.0,.11,r))+.999*smoothstep(.83,1.,swing);
 		float toe=smoothstep(support*.74,support,r)*(1.-smoothstep(.0,.43,swing));
 		float foot_tilt=((.195-.096*run)*heel-(.51+run*.176)*toe-(.43+.335*run)*lift*(1.-smoothstep(.22,.77,swing))+.136*lift*smoothstep(.32,.73,swing))*settle;
+		raise*=1.-.29*walk_focus-.22*crossing;
+		foot_tilt*=1.-.47*crossing-1.42*back_step;
 		foot_tilt-=.13*hop;
 		vec2 axis=vec2(cos(toe_yaw),sin(toe_yaw));
 		vec2 travel_dir=vec2(forward,slide);
 		travel_dir/=max(1.,length(travel_dir));
-		vec2 place=mix(vec2(-.085*side,side*.138),advance*travel_dir+vec2(.0,side*(.138+.052*low)),settle);
+		vec2 place=mix(vec2(-.085*side,side*.138),advance*travel_dir+vec2(-.069*side*side_base,side*(.138+.052*low+.074*side_base)),settle);
 		place=mix(place,goal,lock);
 		// Rotate the sole *around* the contact edge rather than the ankle.
 		float radius=foot_tilt<0.?.204:-.092;
@@ -415,6 +434,8 @@ void vertex(){
 		foot.y+=.038*trail_leg*sin(PI*slide0);
 		foot_tilt=mix(foot_tilt,mix(1.237,-1.84,forward_fall)+.14*side,slide0);
 		vec3 pelvis=hip+vec3(.053*side*reach_swing-.041*side*crawl*twist_crawl,-.026*side*load*travel,.109*side);
+		pelvis.x-=side*crossing*(.048+.035*reach_swing);
+		pelvis.z+=.023*crossing*load;
 		pelvis.y+=.073*side_roll*(1.-2.*trail_leg);
 		vec3 pole=mix(vec3(1.,.04,.086*side),vec3(.04,-.29,1.21*side),slide_knee);
 		vec3 loose_knee=vec3(.0,mix(.29+.46*trail_leg,-.31,forward_fall),side*(.87+.33*trail_leg));
@@ -422,6 +443,7 @@ void vertex(){
 		loose_knee=mix(loose_knee,vec3(.078,1.33,.31*side),folded*tucked_leg);
 		loose_knee=mix(loose_knee,vec3(.31,.03,-falling_side*1.24),.87*curl);
 		loose_knee.z+=side*(.6*kneefirst+.38*outreach);
+		pole.z+=walk_focus*(.156*side+.28*slide);
 		pole=mix(pole,loose_knee,smoothstep(.15,.80,fall));
 		pole=mix(pole,vec3(1.,-.7,.39*side),knee_brake*(.29+.66*tucked_leg));
 		vec3 knee=joint(pelvis,foot,.444,.398,pole);
@@ -709,6 +731,7 @@ void vertex(){
 			shoulder+=reach*(min(.059,excess)*palm_lock/max(.001,length(reach)));
 			reach=hand-shoulder;
 			hand=shoulder+reach*min(1.,mix(.663,.638,palm_lock)/max(.001,length(reach)));
+			pole+=walk_focus*vec3(.091*reach_swing,-.076*landing,.127*side+.083*slide);
 			vec3 elbow=joint(shoulder,hand,.316,.329,pole);
 			// A planted sleeve follows the floor, without dragging the wrist
 			// with it. Limit the correction to the soft part of the mesh.
