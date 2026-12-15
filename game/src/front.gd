@@ -366,12 +366,19 @@ func set_view(dt):
 			var pose=actor.previous_pose.lerp(actor.motion,saved_alpha)
 			follow_height=lerpf(1.02-.17*pose.x,.54,pose.y)
 			if actor.wounded>0.:follow_height=.61+actor.height*.54
-			if rehearsing:
+			if rehearsing and actor:
 				var level=smoothstep(.04,.91,pose.y)
 				var offset=lerpf(.18,.087,level)+.16*sin(level*PI)
 				at+=Vector2.from_angle(actor.visible_heading(saved_alpha))*offset
 				focus=at
 				follow_height=lerpf(1.05-.204*pose.x,.57,level)
+				var drop=smoothstep(.065,.884,lerpf(actor.old_pose.w,actor.down,saved_alpha))
+				var link=0. if not ranks.companion else smoothstep(.16,1.,ranks.companion.work_pose)
+				focus_height=lerpf(follow_height,.486+.198*link,drop)
+				follow_height=focus_height
+				var forward=Vector2.from_angle(actor.visible_heading(saved_alpha))
+				focus+=forward*(.37*actor.impact_pose.z-offset)*drop
+				if ranks.companion:focus+=(ranks.companion.visible_at(saved_alpha)-at).limit_length(1.55)*.281*drop
 			elif lens:
 				var turn=actor.visible_heading(saved_alpha)
 				target_yaw-=angle_difference(lens_heading,turn)
@@ -402,7 +409,9 @@ func set_view(dt):
 		if zoom<23.:tilt=lerpf(.225,.72,smoothstep(3.,22.,zoom))
 		if street_view and not actor:tilt=.868
 		if test_run:tilt=.222+.68*smoothstep(5.,29.,zoom)
-		if rehearsing:tilt=.181+.184*smoothstep(.085,1.,pose_for_camera())+.128*smoothstep(4.,9.,zoom)
+		if rehearsing and actor:
+			var low=maxf(pose_for_camera(),lerpf(actor.old_pose.w,actor.down,saved_alpha))
+			tilt=.181+.247*smoothstep(.085,1.,low)+.128*smoothstep(4.,9.,zoom)
 		if lens and actor:
 			var cinematic=1.-smoothstep(2.2,3.8,zoom)
 			tilt=lerpf(tilt,(.134+.119*actor.motion.y) if lens==1 else .275,cinematic)

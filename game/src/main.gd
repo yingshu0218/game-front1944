@@ -13,6 +13,7 @@ const Street=preload("res://src/street.gd")
 var street=null
 var street_run=0
 var cast_wait=false
+const Study=preload("res://src/field_study.gd")
 const Drill=preload("res://src/rehearsal.gd")
 var drill=null
 var drill_speed=0
@@ -123,7 +124,9 @@ func _ready():
 	restore()
 	home()
 	get_viewport().size_changed.connect(func():ui.queue_redraw())
-	if "--armor" in OS.get_cmdline_user_args():
+	if "--response" in OS.get_cmdline_user_args():
+		open_study(8 if "--aid" in OS.get_cmdline_user_args() else 0)
+	elif "--armor" in OS.get_cmdline_user_args():
 		open_duel(1 if "--axis" in OS.get_cmdline_user_args() else 0)
 	elif "--street" in OS.get_cmdline_user_args():
 		open_street()
@@ -299,6 +302,7 @@ func home():
 	trial=null
 	f.test_run=false
 	drill=null
+	f.ranks.companion=null
 	f.rehearsing=false
 	menu=true
 	common_reset()
@@ -545,6 +549,19 @@ func show_trial(dt):
 	motor.volume_db=move_toward(motor.volume_db,gain,dt*137.)
 	ui.queue_redraw()
 
+func open_study(n=0):
+	if not menu or pop!="":return
+	cancel_action()
+	music.stop()
+	menu=false
+	drill=Study.new()
+	drill_speed=0
+	paused=audio_gesture
+	drill.waiting=paused
+	clean=false
+	individual=true
+	rewind_drill(n,true)
+
 func open_drill():
 	if not menu or pop!="":return
 	cancel_action()
@@ -565,8 +582,15 @@ func rewind_drill(beat:int,first=false):
 	s=Match.new()
 	s.start(Match.LAB,300,0,194407)
 	ui.s=s
-	drill.setup(s)
-	for i in Drill.BEATS[beat]+1:drill.advance(s)
+	if drill is Study:
+		drill.setup(s,beat)
+		drill.advance(s)
+		angle=Study.ANGLE[beat]
+		size=3.63 if beat==8 else 3.01
+		field_audio.stop()
+	else:
+		drill.setup(s)
+		for i in Drill.BEATS[beat]+1:drill.advance(s)
 	s.events.clear()
 	drill_frame=0.
 	heard_person=null
@@ -574,6 +598,7 @@ func rewind_drill(beat:int,first=false):
 	selected_for_drill()
 	f.reset(s)
 	f.rehearsing=true
+	if drill is Study:f.ranks.companion=drill.friend
 	f.actor=drill.actor
 	f.track_unit=drill.group
 	f.saved_alpha=0.
@@ -589,20 +614,24 @@ func rewind_drill(beat:int,first=false):
 
 func selected_for_drill():
 	chosen=[drill.group]
-	person_no=7
+	person_no=0 if drill is Study else 7
 
 func drill_progress():
-	return clampf((s.tick-1.+drill_frame)/Drill.LENGTH,.0,1.)
+	return clampf((s.tick-1.+drill_frame)/drill_duration(),.0,1.)
+
+func drill_duration():
+	return drill.SPAN[drill.section] if drill is Study else Drill.LENGTH
 
 func show_drill(dt:float,advance:float):
 	if advance>0.:
 		drill_frame+=advance/Match.STEP
 		while drill_frame>=1.-.0000001:
-			if s.tick>=Drill.LENGTH:
-				rewind_drill(0)
+			if s.tick>=drill_duration():
+				rewind_drill((drill.section+1)%drill.PARTS.size() if drill is Study else 0)
 				return
 			drill_frame=maxf(.0,drill_frame-1.)
 			drill.advance(s)
+			if drill is Study:render_events()
 			s.events.clear()
 		f.simulate_fx(advance)
 	f.saved_alpha=drill_frame
@@ -615,6 +644,7 @@ func show_drill(dt:float,advance:float):
 func drill_command(key:String):
 	match key:
 		"drill_exit":home()
+		"drill_again":rewind_drill(drill.section)
 		"drill_play":paused=not paused
 		"drill_slow":drill_speed=(drill_speed+1)%DEMO_SPEED.size()
 		"drill_step":
@@ -624,11 +654,11 @@ func drill_command(key:String):
 		"drill_right":f.target_yaw+=.49
 		"drill_view":
 			f.target_yaw=f.yaw+angle_difference(f.yaw,.335)
-			f.target_zoom=3.56
+			f.target_zoom=(3.63 if drill.section==8 else 3.01) if drill is Study else 3.56
 		"drill_hide":clean=not clean
 		_:
 			if key.begins_with("drill_cut"):
-				rewind_drill(clampi(int(key[-1]),0,4))
+				rewind_drill(clampi(int(key[-1]),0,drill.PARTS.size()-1))
 	ui.queue_redraw()
 
 func _process(delta):
@@ -1122,6 +1152,9 @@ func handle(key):
 	if trial and key not in ["sound","season","weather","quality"]:
 		trial_command(key)
 		return
+	if key=="study" and menu and pop=="":
+		open_study()
+		return
 	if key=="rehearse":
 		open_drill()
 		return
@@ -1342,13 +1375,19 @@ func keyboard(event):
 		if action.has(code):handle(action[code])
 		if code>=KEY_1 and code<=KEY_6:handle("trial_kind"+str(code-KEY_1))
 		return
+	if code==KEY_Y and menu and pop=="":
+		handle("study")
+		return
 	if code==KEY_X and menu and pop=="":
 		handle("rehearse")
 		return
 	if drill:
 		var action={KEY_X:"drill_exit",KEY_ESCAPE:"drill_hide" if clean else "drill_exit",KEY_SPACE:"drill_play",KEY_T:"drill_slow",KEY_F9:"drill_hide",KEY_PERIOD:"drill_step",KEY_HOME:"drill_view",KEY_F6:"season",KEY_F8:"weather",KEY_V:"sound"}
-		if action.has(code):handle(action[code])
-		if code>=KEY_1 and code<=KEY_5:handle("drill_cut"+str(code-KEY_1))
+		if action.has(code):
+			handle(action[code])
+			return
+		if drill is Study and code==KEY_R:handle("drill_again")
+		if code>=KEY_1 and code<KEY_1+drill.PARTS.size():handle("drill_cut"+str(code-KEY_1))
 		return
 	if code in [KEY_0,KEY_KP_0] and pop in ["","roster"]:
 		handle("roster")
@@ -1387,6 +1426,20 @@ func keyboard(event):
 
 func _input(e):
 	if s==null:return
+	if drill is Study and drill.waiting:
+		var start_key=e.keycode if e is InputEventKey and e.pressed and not e.echo else KEY_NONE
+		var begin_click=e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT
+		if start_key==KEY_ESCAPE:
+			home()
+			return
+		if begin_click or (e is InputEventScreenTouch and e.pressed) or start_key in [KEY_ENTER,KEY_SPACE,KEY_KP_ENTER] or (start_key>=KEY_1 and start_key<=KEY_9):
+			audio_gesture=false
+			drill.waiting=false
+			paused=false
+			if start_key>=KEY_1 and start_key<=KEY_9:keyboard(e)
+			if e is InputEventScreenTouch:get_viewport().set_input_as_handled()
+			ui.queue_redraw()
+		return
 	if duel and duel.waiting:
 		var key0=e.keycode if e is InputEventKey and e.pressed and not e.echo else KEY_NONE
 		var touch0=e is InputEventScreenTouch and e.pressed

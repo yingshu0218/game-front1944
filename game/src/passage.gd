@@ -9,7 +9,73 @@ var bins={}
 var nearby=[]
 var people=[]
 
-func begin():
+# Soft, short-lived clearance along the body, not a blocked navigation cell.
+# Register once before steering so squad order cannot affect a crossing.
+var bodies={}
+var diversions=0
+
+func note_body(m):
+	if m.down<.5 or m.on_bed:return
+	var sign0=m.weight_side
+	var v=Vector2.from_angle(m.heading+sign0*(.64 if m.impact_pose.w==.5 else .18))
+	var p=m.at+Vector2(.29*m.impact_pose.z,sign0*.12).rotated(m.heading)
+	var half=v*(.61 if m.collapse==0 else .81)
+	var cell=Vector2i((p/CELL).floor())
+	if not bodies.has(cell):bodies[cell]=[]
+	bodies[cell].append([p-half,p+half])
+
+func step_aside(s,m,walk:Vector2,cell:Vector2i):
+	var speed=walk.length()
+	if speed<.068:return
+	var front=walk/speed
+	var right=front.orthogonal()
+	var reach=minf(1.52,.52+speed*2.37)
+	var sample=m.at+front*reach*.54
+	var closest=INF
+	var spot=Vector2.ZERO
+	var lateral=.0
+	for delta in NEIGHBORS:
+		var group=bodies.get(cell+delta)
+		if group==null:continue
+		for line in group:
+			var near=Geometry2D.get_closest_point_to_segment(sample,line[0],line[1])
+			var offset:Vector2=near-m.at
+			var gap=front.dot(offset)
+			var dev=right.dot(offset)
+			if gap<-.23 or gap>reach or absf(dev)>.82:continue
+			var score=absf(gap)+absf(dev)*.7
+			if score>=closest:continue
+			closest=score
+			spot=near
+			lateral=dev
+	if closest==INF or not s.sight.clear(m.at,spot):return
+	var side=-signf(lateral) if absf(lateral)>.055 else 1.
+	if m.step_around_until>=s.tick and m.step_around_point.distance_squared_to(spot)<2.2:
+		side=m.step_around_side
+	var free=right*side
+	if not s.valid(m.at+free*.47):
+		if absf(lateral)>.27 or not s.valid(m.at-free*.47):return
+		free=-free
+		side=-side
+	m.step_around_until=s.tick+4
+	m.step_around_point=spot
+	m.step_around_side=side
+	# Near an assigned place, let the normal contact solver own the final
+	# steps. Otherwise a shoulder beside the destination causes a loop.
+	var amount=(1.-smoothstep(.22,.82,absf(lateral)))*smoothstep(.43,2.24,m.arrival_gap)
+	if m.seat>=0:amount*=smoothstep(5.76,11.,m.arrival_gap)
+	if amount<.01:return
+	m.avoidance+=(free*1.29-front*.32)*amount
+	diversions+=1
+
+func begin(s):
+	bodies.clear()
+	for record in s.resting:note_body(record.people[0])
+	if s.injuries[0]+s.injuries[1]>0 or s.contact_system.vignette:
+		for u in s.units:
+			if u.aboard or (u.hurt==0 and not s.contact_system.vignette):continue
+			for m in u.people:
+				if m.wounded>0. or (m.lost and s.contact_system.vignette):note_body(m)
 	bins.clear()
 	nearby.clear()
 	people.clear()
@@ -26,6 +92,7 @@ func admit(s,u,m):
 	if v.length_squared()>.64:m.free_step=0.
 	m.gap=.39 if m.motion.y<.46 else .53
 	var cell=Vector2i((m.at/CELL).floor())
+	if m.free_step>.95 and not bodies.is_empty():step_aside(s,m,v,cell)
 	for delta in NEIGHBORS:
 		var list=bins.get(cell+delta)
 		if list==null:continue

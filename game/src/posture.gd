@@ -1,6 +1,7 @@
 extends RefCounted
 ## Animation samples come from the same clock as movement. Camera distance
 ## only changes mesh density, never the pose or position of a character.
+const Response=preload("res://src/reaction_motion.gd")
 const Footing=preload("res://src/footing.gd")
 const Balance=preload("res://src/balance.gd")
 const Inertia=preload("res://src/inertia.gd")
@@ -111,17 +112,20 @@ static func sample(s,u,m,i):
 
 	Balance.sample(m,pace,turn,not dead and m.hand!=2 and prone<.17 and crouch<.42)
 	Balance.expression(s,u,m,i,on_task,ground)
+	Response.sample(s,u,m,i,pace,dead)
 	Inertia.sample(s,u,m,pace,turn,dead)
 	Footing.update(m,pace,turn,movement,span,not dead and prone<.25 and crouch<.67,u.contact or u.alert>s.tick)
 
 static func label(u,m):
-	if m.lost:return "离队"
+	if m.lost:return "阵亡" if m.down>.994 else Response.LABEL[m.collapse]
 	if m.on_bed:return "担架转运"
-	if m.wounded>0.:return "负伤"
+	if m.wounded>0.:return Response.LABEL[m.collapse] if m.down<.994 else ("接受照护" if m.attended else "负伤待援")
 	if m.down>.02:return "起身"
 	if m.hand==2:return "抬送伤员" if m.crouch<.08 else "抬放担架"
 	if m.work_pose>.27:return "构筑" if m.work_kind==2 else "照护同伴"
 	if m.yielding:return "让路"
+	if m.protect>.17 and m.walking.x>.24:return "跛行"
+	if m.protect>.22:return "护住伤处"
 	if m.motion.y>.025 and absf(m.previous_pose.y-m.motion.y)>.01:
 		return "手臂撑地" if m.previous_pose.y>m.motion.y else "屈身卧倒"
 	if m.impulse.y>.48 and m.motion.y<.14:return "收步停稳"

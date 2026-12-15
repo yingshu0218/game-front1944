@@ -73,6 +73,8 @@ func reset_unit(u,t):
 		m.seek_after=-1
 		m.recheck=t+(i*7+u.id)%8
 		m.start_at=t+(i*3+u.id)%5
+		m.check_until=-1
+		m.step_around_until=-1
 		m.detour.clear()
 	u.gather=0
 	u.drift=0.

@@ -1,6 +1,7 @@
 extends Node3D
 ## Two mesh densities per uniform share a single procedural pose layout.
-const ROW_BYTES=56
+const ROW_BYTES=60
+const Response=preload("res://src/reaction_motion.gd")
 const Reactions=preload("res://src/companions.gd")
 var companion=null
 var distant=ShaderMaterial.new()
@@ -43,7 +44,7 @@ func _ready():
 	mat.shader=preload("res://src/motion.gdshader")
 	mat.set_shader_parameter("flecks",preload("res://assets/mottle.png"))
 	pixels.resize(ROW_BYTES*580)
-	poses.set_data(14,580,false,Image.FORMAT_RGBA8,pixels)
+	poses.set_data(ROW_BYTES/4,580,false,Image.FORMAT_RGBA8,pixels)
 	palette.set_image(poses)
 	mat.set_shader_parameter("pose_palette",palette)
 	distant.shader=preload("res://src/distant_motion.gdshader")
@@ -324,6 +325,7 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 			pixels[w+42]=roundi(255.*start.z)
 			pixels[w+43]=roundi(255.*start.w)
 			Reactions.write_pose(pixels,w,m,p,angle,now,down,id,width)
+			Response.write(pixels,w,m,alpha)
 			if idx>=6 and (move.x>.02 or rest>.0) and pose.y<.34:
 				var right=Footing.anchor(m.right_plant,stride,1,move.y,p,angle,width)
 				var left=Footing.anchor(m.left_plant,stride,-1,move.y,p,angle,width)
@@ -365,7 +367,7 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 		props[i].visible_instance_count=equipped[i]
 	if shade>0:
 		contacts.buffer=pads
-		poses.set_data(14,580,false,Image.FORMAT_RGBA8,pixels)
+		poses.set_data(ROW_BYTES/4,580,false,Image.FORMAT_RGBA8,pixels)
 		palette.update(poses)
 	contacts.visible_instance_count=shade
 	vapour.visible_instance_count=vapours

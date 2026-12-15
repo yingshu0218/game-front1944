@@ -1,4 +1,5 @@
 extends Control
+const Study=preload("res://src/field_study.gd")
 const Armor=preload("res://src/armor.gd")
 const Org=preload("res://src/roster.gd")
 const Model=preload("res://src/simulation.gd")
@@ -329,7 +330,7 @@ func main_menu():
 		mid(NAMES[i],c.x+10,c.y-1,17,IV)
 	large_btn(Rect2(x,y+648,mw,61),"launch","开始部署" if app.mode==2 else "进入战场")
 	tx("每方 %d 人，含 20 名后备兵员"%int(app.count/2) if app.mode==0 else "双方各 %d 人    /    单人  ·  本地模拟"%int(app.count/2),x,y+744,14,MUTE)
-	right("V 0.22.0",x+mw,y+744,16,MUTE,TALL)
+	right("V 0.23.0",x+mw,y+744,16,MUTE,TALL)
 	var xx=w-66
 	pixel_button(Rect2(xx-540,39,118,40))
 	btn(Rect2(xx-416,39,136,40),"season",("冬季" if f.season.winter else "夏季")+"    [ F6 ]",false,"切换冬夏景观，保留当前对局和视角")
@@ -337,11 +338,16 @@ func main_menu():
 	square(xx-136,39,"sound","sound" if app.sound else "silent","声音开关  [ V ]",app.sound)
 	square(xx-88,39,"quality","quality","画质  ·  "+("轻量" if f.lite else "标准")+"，点击切换")
 	square(xx-40,39,"help","help","查看玩法与操作  [ F1 ]")
+	var pose_hot=hot(Rect2(xx-256,h-592,256,57),"study","分段查看步兵失衡、倒地、同伴照护和起身。按数字键切换片段。")
+	box(Rect2(xx-256,h-592,256,57),PALE if pose_hot else GOLD)
+	icon("start",xx-226,h-564,INK,.88)
+	tx("受伤与救护",xx-198,h-564,19,INK,BOLD)
+	right("[ Y ]",xx-19,h-564,16,INK,BOLD)
 	var duel_hot=hot(Rect2(xx-256,h-524,256,57),"duel","谢尔曼与四号坦克在村道相遇，按 1、2 切换跟拍。")
-	box(Rect2(xx-256,h-524,256,57),PALE if duel_hot else GOLD)
-	icon("armor4",xx-226,h-496,INK,.98)
-	tx("装甲遭遇战",xx-198,h-496,19,INK,BOLD)
-	right("[ J ]",xx-19,h-496,16,INK,BOLD)
+	box(Rect2(xx-256,h-524,256,57),Color("3d392bfa") if duel_hot else DARK,GOLD)
+	icon("armor4",xx-226,h-496,GOLD,.98)
+	tx("装甲遭遇战",xx-198,h-496,19,IV,BOLD)
+	right("[ J ]",xx-19,h-496,16,GOLD,BOLD)
 	var scene=Rect2(xx-256,h-456,256,57)
 	var join=hot(scene,"street","美军 12 人与德军 9 人在钟楼街口相遇。自动开场，点击装备切换跟拍。")
 	box(scene,Color("3d392bfa") if join else DARK,GOLD)
@@ -516,16 +522,27 @@ func test_run():
 func rehearsal():
 	if app.clean:return
 	var part=app.drill.section
-	var duration=app.drill.LENGTH*.1
+	var study=app.drill is Study
+	var duration=app.drill_duration()*.1
+	if study and app.drill.waiting:
+		var x0=w*.5-310.
+		box(Rect2(x0,h-161,620,116),DARK,LINE)
+		box(Rect2(x0,h-161,4,116),GOLD)
+		tx("步兵动作  /  受伤与救护",x0+27,h-130,16,GOLD,BOLD)
+		tx(app.drill.TITLES[part],x0+27,h-86,25,IV,BOLD)
+		btn(Rect2(x0+331,h-136,266,47),"study_play","点击画面开始",false,"",true)
+		tx("1 至 9 选段    ·    T 慢放    ·    空格暂停",x0+330,h-65,14,IV)
+		hot(Rect2(0,0,w,h),"study_play")
+		return
 	var progress=app.drill_progress()
 	var start=w*.5-464
 	draw_texture_rect(low_fade,Rect2(0,h-166,w,166),false)
 	box(Rect2(36,32,331,60),DARK,LINE)
 	box(Rect2(36,32,4,60),GOLD)
-	tx("动作演练",57,62,20,IV,BOLD)
+	tx("伤员演练" if study else "动作演练",57,62,20,IV,BOLD)
 	line(Vector2(155,46),Vector2(155,78),LINE)
 	tx(Model.Pose.label(app.drill.group,app.drill.actor),175,62,17,GOLD,BOLD)
-	right("0%d / 05"%(part+1),348,62,16,MUTE,TALL)
+	right("0%d / 0%d"%[part+1,app.drill.PARTS.size()],348,62,16,MUTE,TALL)
 	pixel_button(Rect2(w-566,34,118,44))
 	btn(Rect2(w-442,34,112,44),"season",("冬季" if f.season.winter else "夏季")+"  F6",false,"切换季节")
 	btn(Rect2(w-324,34,108,44),"weather",f.skies.title()+"  F8",false,"切换天气")
@@ -533,10 +550,12 @@ func rehearsal():
 	btn(Rect2(w-160,34,124,44),"drill_exit","返回   Esc",false,"返回主菜单  [ X ]")
 	var y=h-123.
 	box(Rect2(start-16,y-10,960,117),Color("0d1719ee"),LINE)
+	if study:
+		btn(Rect2(376,34,142,46),"drill_again","本段重播   R")
 	var names=app.drill.PARTS
 	for i in names.size():
-		var x=start+187*i
-		btn(Rect2(x,y,180,34),"drill_cut"+str(i),str(i+1)+"    "+names[i],i==part,"跳到这段的起点，保留当前速度和暂停状态")
+		var x=start+(104 if study else 187)*i
+		btn(Rect2(x,y,96 if study else 180,34),"drill_cut"+str(i),str(i+1)+"    "+names[i],i==part,"跳到这段的起点，保留当前速度和暂停状态")
 	line(Vector2(start,y+46),Vector2(start+928,y+46),Color("55605d"),3.)
 	line(Vector2(start,y+46),Vector2(start+928*progress,y+46),GOLD,3.)
 	draw_circle(Vector2(start+928*progress,y+46),4.6,GOLD,true,-1,true)

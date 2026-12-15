@@ -31,6 +31,7 @@ const COST = [75,55,65]
 const TROOP_COST = Roster.COST
 const POSITIONS = ["左","中","右"]
 
+const Response=preload("res://src/reaction_motion.gd")
 const Reactions=preload("res://src/companions.gd")
 var resting=[]
 class Trooper:
@@ -138,6 +139,19 @@ class Trooper:
 	# camera or the fading locomotion state.
 	var impact_pose := Vector4.ZERO
 	var fall_ticks := 8
+	var collapse := 0
+	var preview_form := -1
+	var weight_side := 1.
+	var protect := 0.
+	var was_protect := 0.
+	var check_side := 0.
+	var was_check := 0.
+	var step_around_until := -1
+	var step_around_point := Vector2.ZERO
+	var step_around_side := 0.
+	var arrival_gap := 0.
+	var check_until := -1
+	var check_after := -1
 	var seat := -1
 	var settled := false
 	var seat_until := 0
@@ -783,15 +797,12 @@ func follow(u,m,index):
 			m.at=m.job_spot
 			m.heading=rotate_toward(m.heading,m.job_face,.47)
 		if m.down<=0.:
-			var variation=(index*13+u.id*7+maxi(m.hit_tick,0))%11
-			var momentum=clampf(maxf(m.walking.y,m.speed*.207),.0,1.)
-			var style=0. if variation%3==0 else .5
-			if m.motion.y>.23 or (not m.cover and (momentum>.46 or variation%3==1)):style=1.
-			m.impact_pose=Vector4(m.motion.x,m.motion.y,momentum,style)
-			m.fall_ticks=(5 if m.motion.y>.56 else (7 if m.motion.x>.48 else 9))+variation%2
+			Response.begin(self,u,m,index,m.preview_form)
+			m.preview_form=-1
 		m.speed=0.
 		m.brace=0.
 		m.down=move_toward(m.down,1.,1./m.fall_ticks)
+		if m.down>.9999:m.down=1.
 		if m.down>=.66 and m.old_pose.w<.66 and m.hit_tick>=0:
 			events.append(["drop",m.at,u.id*Roster.BLOCK+index,tick,index%2])
 		m.stride=move_toward(m.stride,0.,.48)
@@ -861,7 +872,11 @@ func follow(u,m,index):
 	else:m.yielding=false
 	if not valid(q):q=nearest(q)
 	var speed = (4.92 if u.order=="撤回" else 4.18)*m.stamina*(.76+.24*m.energy)
+	# A brief reaction from one nearby walker, with no break in a player order.
+	if m.check_until>tick and tick>=m.look_at_tick and u.auto and m.hand==0 and not u.waiting and not m.yielding and u.retreat<=0. and u.order not in ["撤回","重整"] and m.at.distance_squared_to(u.pos)<49.:
+		speed*=.41+.59*smoothstep(.0,4.,tick-m.look_at_tick)
 	var to_goal=m.at.distance_squared_to(q)
+	m.arrival_gap=to_goal
 	if to_goal>43.:speed*=1.22
 	speed*=Pose.travel(u,m)
 	if to_goal<.027 and not carrying and not m.slot.is_zero_approx():
@@ -909,7 +924,7 @@ func follow(u,m,index):
 		elif u.contact or u.shock>tick:m.face=u.look+.11*sin(m.gait+index*5.)
 		elif u.waiting:m.face=(fleet.car(u.team,0).body-m.at).angle()
 		elif u.alert>tick:m.face=u.look+.21*sin(m.gait+index*4.3)
-		else:m.face=u.facing+.38*sin(m.gait+index*7.63+age*.64)
+		else:m.face=Response.observe(u,m,index,tick)
 	# Speed up into the turn, then brake before the desired heading.
 	var remaining=angle_difference(m.heading,m.face)
 	var target_rate=clampf(remaining*.72,-.456,.456)
@@ -950,6 +965,7 @@ func recover(u):
 				m.hp+=STEP*(.34 if mobile else (.22 if aided else (.024 if u.contact else .083)))
 				if m.hp>=.78:
 					m.wounded=0.
+					if m.down>.0:m.rise_tick=tick
 					m.hp=.78
 					m.detour.clear()
 					rescued[u.team]+=1
@@ -1039,7 +1055,7 @@ func step():
 	for u in units:
 		if u.total()==0 or u.aboard:continue
 		march(u)
-	traffic.begin()
+	traffic.begin(self)
 	for u in units:
 		if u.aboard:continue
 		var riding=fleet.boarded_count(u)

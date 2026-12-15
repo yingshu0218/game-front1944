@@ -7,7 +7,11 @@ extends RefCounted
 static func sample(s,u,m,pace:float,turn:float,dead:bool):
 	var delta:Vector2=m.at-m.prev
 	m.old_travel=m.travel_sample
-	if dead or m.hand>0 or m.on_bed or delta.length_squared()>.49:
+	if dead and m.down>0. and m.old_pose.w<.001 and not m.on_bed:
+		# Finish interpolating the last planted stride through the first fall
+		# sample. Erasing both samples here jumps forward half a step.
+		m.travel_sample=Vector4.ZERO
+	elif dead or m.hand>0 or m.on_bed or delta.length_squared()>.49:
 		m.old_travel=Vector4.ZERO
 		m.travel_sample=Vector4.ZERO
 	else:

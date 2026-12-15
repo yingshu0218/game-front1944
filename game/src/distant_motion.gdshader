@@ -45,13 +45,23 @@ void vertex(){
 	float drift=0.;
 	float tilt=0.;
 	float lie=0.;
+	float settle_leg=0.;
+	float reach_arm=0.;
+	float load_leg=0.;
 	if(hand.z>.001){
 		vec4 hit=texelFetch(pose_palette,ivec2(10,row),0);
-		float side0=fract(INSTANCE_CUSTOM.y*.3732+.29)<.5?-1.:1.;
+		vec4 detail=texelFetch(pose_palette,ivec2(14,row),0);
+		float side0=mix(-1.,1.,detail.g);
+		float form=round(detail.r*255.);
+		float upper=step(.0,-side*side0);
+		settle_leg=(.355*float(form==0.)+.25*float(form==5.))*upper;
+		reach_arm=.224*float(form==7.)*upper-.091*float(form==1.);
+		load_leg=float(form==5.)*upper;
+		if(form==1.)fall=smoothstep(.09,.845,hand.z);
 		heading=mix(-1.,1.,step(.75,hit.w));
-		drift=.308*hit.z*fall;
+		drift=(.308+.158*float(form==3.))*hit.z*fall;
 		tilt=fall*side0*(.156+.42*step(.24,hit.w)*(1.-step(.76,hit.w)));
-		lie=fall*side0;
+		lie=fall*side0*(1.+.49*float(form==4.));
 	}
 	vec3 hip=vec3(drift-.044*sit,mix(.905-.395*sit-.126*crouch-.032*slide*slide,.185,max(ground,fall)),.14*lie);
 	light=0.;
@@ -63,8 +73,8 @@ void vertex(){
 		knee=mix(knee,vec3(mix(.393,.0,rear),mix(.497,.099,rear),side*.15),sit);
 		foot=mix(foot,vec3(mix(.393,-.478,rear),.105+.163*rear,side*.159),sit);
 		float laid=max(ground,fall);
-		foot=mix(foot,vec3(drift-heading*.80+.15*wave,.137,side*.214+.05*lie),laid);
-		knee=mix(knee,vec3(drift-heading*.411+.1*wave,.156,.246*side+.078*lie),laid);
+		foot=mix(foot,vec3(drift-heading*(.80-settle_leg)+.15*wave,.137,side*.214+.05*lie),laid);
+		knee=mix(knee,vec3(drift-heading*(.411-.58*settle_leg)+.1*wave,.156+.224*load_leg,(.246+.33*settle_leg)*side+.078*lie),laid);
 		if(part<1.5){
 			mat3 boot=lean(mix(-1.145*rear*sit,-1.47*heading,laid));
 			p=foot+boot*(p-vec3(0.,.107,.111*side));
@@ -97,7 +107,7 @@ void vertex(){
 				vec3 b=holder+orient*mix(vec3(.29,-.048,-.02),vec3(-.017,-.032,.05),right);
 				if(UV.x>15.5)b=a+vec3(-side*.315*slide,-.52,.04*side);
 				b=mix(b,hip+vec3(.459,-.233,.21*side),work);
-				b=mix(b,hip+vec3(.44*heading,-.083,.371*side),fall);
+				b=mix(b,hip+vec3((.44+reach_arm)*heading,-.083,.371*side),fall);
 				vec3 joint0=(a+b)*.5+vec3(-.111,-.197,.084*side);
 				joint0.y=max(.082,joint0.y);
 				if(part<4.5)segment(p,n,vec3(.0,1.433,.232*side),a,joint0,.298);

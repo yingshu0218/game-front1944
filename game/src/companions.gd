@@ -64,6 +64,9 @@ static func notice(s,other,subject,last,rank):
 	var initial=angle_difference(other.heading,(subject.at-other.at).angle())
 	other.glance_side=1. if initial>=.0 else -1.
 	other.glance_size=1. if rank==0 else .63
+	if rank==0 and not last and other.check_after<=s.tick and other.job==0 and other.speed>.72:
+		other.check_until=other.look_at_tick+4
+		other.check_after=s.tick+39
 
 static func together(s,medic,patient):
 	if medic.touch_tick<s.tick-1 or medic.touch_id!=medic.job:
