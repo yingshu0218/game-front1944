@@ -72,7 +72,7 @@ func notice(s,a:Vector2,b:Vector2,team:int,wall:bool):
 			m.near_load=minf(1.6,m.near_load+amount*.63)
 
 static func available(u,m) -> bool:
-	return not m.lost and m.hp>0. and m.wounded<=0. and m.down<.01 and not m.on_bed and m.hand==0 and m.job==0 and not m.helping and not m.yielding and m.work_pose<.1 and not u.aboard and not u.waiting and u.entrench<=0.
+	return not m.vault and not m.lost and m.hp>0. and m.wounded<=0. and m.down<.01 and not m.on_bed and m.hand==0 and m.job==0 and not m.helping and not m.yielding and m.work_pose<.1 and not u.aboard and not u.waiting and u.entrench<=0.
 
 static func cancel(behavior,m):
 	if m.evade==SEEK or m.evade==HIDE:behavior.release(m)
@@ -93,9 +93,9 @@ func respond(s,u,m,i:int):
 	var t=s.tick
 	var variation=(u.id*13+i*7+int(m.stamina*25.))%5
 	var moving=m.walking.x>.3 or m.stride>.18 or m.relay_role==Relay.TRAVEL
-	# A reserved and reachable place is already the best response:
-	# retain it and approach low instead of abandoning it in the open.
-	var committed=m.seat>=0 and m.at.distance_squared_to(s.behavior.spots[m.seat])<39.
+	# Only count a reserved place when it is a few steps away.
+	# Retain it and approach low instead of abandoning it in the open.
+	var committed=m.seat>=0 and m.at.distance_squared_to(s.behavior.spots[m.seat])<9.
 	var sheltered=m.settled or committed or m.motion.y>.43 or u.dug or u.stance==s.Pose.GROUND
 	var strong=m.near_peak>.83*m.nerve or m.near_load>.89*m.nerve
 	var light=sheltered or (not moving and not strong) or u.retreat>0. or u.order in ["撤回","重整"]

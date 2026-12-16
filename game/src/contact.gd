@@ -66,7 +66,7 @@ func legal(s,a:Vector2,b:Vector2,reach:float)->bool:
 	return gap>.000001 and gap<=reach*reach and s.sight.clear(a,b)
 
 func eligible(u,m):
-	return Corner.can_show(m) and not m.avoiding() and m.relay_role not in [Relay.WAIT,Relay.TRAVEL] and u.kind!=2 and not u.aboard and not u.waiting and u.entrench<=0. and u.retreat<=0. and not m.lost and m.wounded<=0. and m.down<.01 and not m.helping and not m.yielding and m.brace<.1 and (m.seat<0 or m.settled) and m.work_pose<.12 and m.job==0 and (u.path.is_empty() or m.on_route or (u.auto and u.order!="撤回" and u.order!="重整"))
+	return not m.vault and Corner.can_show(m) and not m.avoiding() and m.relay_role not in [Relay.WAIT,Relay.TRAVEL] and u.kind!=2 and not u.aboard and not u.waiting and u.entrench<=0. and u.retreat<=0. and not m.lost and m.wounded<=0. and m.down<.01 and not m.helping and not m.yielding and m.brace<.1 and (m.seat<0 or m.settled) and m.work_pose<.12 and m.job==0 and (u.path.is_empty() or m.on_route or (u.auto and u.order!="撤回" and u.order!="重整"))
 
 # Opponents refer to stable roster indices, never to owning references.
 func find_infantry(s,team:int,at:Vector2,reach:float,salt:int)->int:
@@ -170,7 +170,7 @@ func advance(s,u):
 		var m=u.people[i]
 		var origin=Corner.origin(s,m)
 		var mobile=not u.path.is_empty() and not u.link.hold and not m.settled
-		var allow=eligible(u,m) and s.tick>=m.hit_tick+6 and s.tick>=m.stagger_until and (not mobile or m.at.distance_squared_to(u.pos)<82.)
+		var allow=m.spread_until<=s.tick and eligible(u,m) and s.tick>=m.hit_tick+6 and s.tick>=m.stagger_until and (not mobile or m.at.distance_squared_to(u.pos)<82.)
 		var nearby=m.rival!=NONE and m.at.distance_squared_to(m.rival_pos)<CLOSE*CLOSE
 		if nearby and m.watching!=NONE and m.aim_at.distance_squared_to(m.at)>CLOSE*CLOSE:
 			release(m,maxi(s.tick,m.rest))

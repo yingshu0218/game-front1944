@@ -66,6 +66,6 @@ static func build():
 			for i in 5:
 				piece(tool,box,pt+Vector3(.0,1.153,(i-2)*.839),Vector3(1.059,.09,.826),Color("a09c8b"))
 	var mesh=MeshInstance3D.new()
-	mesh.name="Masonry"
+	mesh.name="GardenWalls"
 	mesh.mesh=tool.commit()
 	return mesh

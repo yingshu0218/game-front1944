@@ -7,6 +7,7 @@ uniform float leaves=0.0;
 uniform bool meadow=false;
 uniform bool herb=false;
 uniform bool village=false;
+uniform bool low_wall=false;
 uniform vec3 skies=vec3(1.,0.,0.);
 uniform vec4 subject=vec4(0.0);
 uniform vec4 glow=vec4(0.);
@@ -39,6 +40,9 @@ void fragment(){
 		// when the ordinary foreground cutaway has already ended.
 		float portrait=1.-smoothstep(.90,1.48,length(rel.xy/vec2(1.14,1.51)));
 		shade=max(shade,portrait*smoothstep(-1.02,-.22,rel.z));
+		// Keep the cap visible at the point of contact. Distant foreground
+		// obstacles can still fade to reveal the tracked actor.
+		if(low_wall && world_pos.y<1.62)shade*=smoothstep(2.08,3.15,rel.z);
 		if(h2(floor(FRAGCOORD.xy))<shade*subject.w)discard;
 	}
 	vec2 uv=world_pos.xz+world_pos.y*vec2(.65,-.83);

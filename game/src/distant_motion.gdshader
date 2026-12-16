@@ -70,6 +70,20 @@ void vertex(){
 	vec3 hip=vec3(drift-.044*sit,mix(.905-.395*sit-.126*crouch-.032*slide*slide,.185,max(ground,fall)),.14*lie);
 	hip.y-=.043*walk_focus+.033*cross_weight;
 	hip.z+=.052*walk_focus*lateral;
+	// Use the same pose weights as the close rig. Only the fine-grained
+	// contact solve is omitted for tiny projected silhouettes.
+	vec4 legs=texelFetch(pose_palette,ivec2(17,row),0)*(1.-ground)*(1.-fall);
+	vec4 other=texelFetch(pose_palette,ivec2(18,row),0)*(1.-fall);
+	vec4 cap=texelFetch(pose_palette,ivec2(19,row),0);
+	float jump=smoothstep(.0,.22,cap.g)*(1.-smoothstep(.74,1.,cap.g));
+	float sideways=other.z*ground;
+	hip=mix(hip,vec3(.107,.735,.057),legs.y);
+	hip=mix(hip,vec3(-.133,.405,.016),legs.z);
+	hip=mix(hip,vec3(-.076,.489,.006),legs.w);
+	hip=mix(hip,vec3(-.104,.43,-.055),other.y);
+	hip=mix(hip,vec3(.016,.467,.091),jump);
+	hip+=vec3(.042,.045,.112)*sideways;
+	hip.y=mix(hip.y,(cap.r*(255./127.)+.033)/max(.9,length(MODEL_MATRIX[1].xyz))-.56,other.x);
 	light=0.;
 	if(part>.5 && part<3.5){
 		float rear=step(side,0.);
@@ -82,11 +96,27 @@ void vertex(){
 		knee.x=mix(knee.x,.207+.142*wave*forward,walk_focus);
 		knee=mix(knee,vec3(mix(.393,.0,rear),mix(.497,.099,rear),side*.15),sit);
 		foot=mix(foot,vec3(mix(.393,-.478,rear),.105+.163*rear,side*.159),sit);
+		foot=mix(foot,vec3(-.15*side,.108,.195*side),legs.x);
+		foot=mix(foot,vec3(.419*side+.056,.108,.227*side),legs.y);
+		knee=mix(knee,vec3(.182+.271*side,.446,.193*side),legs.y);
+		foot=mix(foot,vec3(.078-.067*side,.108,.31*side),legs.z);
+		knee=mix(knee,vec3(.233,.479,.324*side),legs.z);
+		foot=mix(foot,vec3(-.422,.223,.212*side),legs.w);
+		knee=mix(knee,vec3(.0,.099,.183*side),legs.w);
+		foot=mix(foot,vec3(mix(-.467,.383,rear),mix(.229,.108,rear),.215*side),other.y);
+		knee=mix(knee,vec3(mix(-.042,.316,rear),mix(.096,.495,rear),.192*side),other.y);
+		foot=mix(foot,vec3(.023+.226*side,.108,.246*side),other.x);
+		knee=mix(knee,vec3(.19+.12*side,.395,.23*side),other.x);
+		foot=mix(foot,vec3(.35*side,.342,.35*side),jump);
+		knee=mix(knee,vec3(.24+.22*side,.412,.294*side),jump);
 		float laid=max(ground,fall);
 		foot=mix(foot,vec3(drift-heading*(.80-settle_leg)+.15*wave,.137,side*.214+.05*lie),laid);
 		knee=mix(knee,vec3(drift-heading*(.411-.58*settle_leg)+.1*wave,.156+.224*load_leg,(.246+.33*settle_leg)*side+.078*lie),laid);
+		foot=mix(foot,mix(vec3(-.733,.122,.485),vec3(-.843,.209,-.123),rear),sideways);
+		knee=mix(knee,mix(vec3(-.217,.274,.464),vec3(-.443,.111,-.12),rear),sideways);
 		if(part<1.5){
-			mat3 boot=lean(mix(-1.145*rear*sit,-1.47*heading,laid));
+			float tuck=rear*sit*(1.-legs.z-legs.w-other.y-other.x)+legs.w+(1.-rear)*other.y;
+			mat3 boot=lean(mix(-1.145*tuck,-1.47*heading,laid));
 			p=foot+boot*(p-vec3(0.,.107,.111*side));
 			n=boot*n;
 		}else if(part<2.5){
@@ -101,8 +131,12 @@ void vertex(){
 		turn+=walk_focus*(.065*lateral-.073*slide);
 		bow+=.088*walk_focus;
 		float edge=(texelFetch(pose_palette,ivec2(15,row),0).r*255.-127.)/127.*(1.-fall);
-		float cs=cos(.44*edge),sn=sin(.44*edge);
-		mat3 chest=spin(turn)*mat3(vec3(1.,0.,0.),vec3(0.,cs,sn),vec3(0.,-sn,cs))*lean(bow);
+		turn+=.148*legs.x-.248*legs.y+.24*other.y-.13*legs.w;
+		bow+=.26*sideways-.103*other.w+.074*legs.x-.271*legs.y-.135*legs.z+.208*legs.w-.18*other.y;
+		bow=mix(bow,-.76,jump);
+		float roll=.44*edge-.344*jump+.107*legs.y-.171*other.y;
+		float cs=cos(roll),sn=sin(roll);
+		mat3 chest=spin(turn)*mat3(vec3(1.,0.,0.),vec3(0.,cs,sn),vec3(0.,-sn,cs))*lean(bow)*spin(.98*sideways);
 		if(part<.5){
 			p=hip+chest*(p-vec3(.0,.917,0.));
 			n=chest*n;
@@ -115,6 +149,7 @@ void vertex(){
 			holder=mix(holder,vec3(.84,.165,.312),ground);
 			holder=mix(holder,hip+chest*vec3(.0,.516,.193)+vec3(.294-.024*hand.y,.091-.05*ground,-.076),focus);
 			mat3 orient=spin(mix(-.679+.42*turn,.0,max(focus,ground)))*lean(mix(-.405+.245*sit,.031*hand.y,max(focus,ground)));
+			orient=orient*lean(1.03*jump);
 			if(part<5.5){
 				float right=step(.0,side);
 				vec3 a=hip+chest*vec3(.0,.516,.227*side);

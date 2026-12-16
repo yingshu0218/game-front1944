@@ -78,6 +78,7 @@ static func sample(s,u,m,i):
 		m.dip_until=maxi(m.dip_until,s.tick+6)
 	var ground=not on_task and (m.preference==GROUND or (free and s.tick<m.dip_until and not moving))
 	var low=not on_task and (m.preference==LOW or leaning or (free and not moving and m.settled and (u.shock>s.tick or m.strain>.2)))
+	if free and m.spread_until>s.tick:low=true
 	var leaving=m.relay_role==Relay.TRAVEL and not on_task
 	if leaving:
 		# Unfold before shifting the next foot. Keep a manual posture.
@@ -192,7 +193,10 @@ static func label(u,m):
 	if m.hand==2:return "抬送伤员" if m.crouch<.08 else "抬放担架"
 	if m.work_pose>.27:return "构筑" if m.work_kind==2 else "照护同伴"
 	if m.yielding:return "让路"
+	if m.vault:return "翻越围墙"
 	if m.evade!=Reflex.CLEAR:return Reflex.LABEL[m.evade]
+	if m.action.mode and m.lift>.67 and (m.mark>=0 or m.watching>=0 or m.kick>.0):return m.action.label()
+	if m.spread_until>0 and m.walking.x>.28:return "散开找掩体"
 	if m.cue.y>.22:return "示意交接"
 	if m.cue.z>.12:return "点头接应"
 	if m.edge==Corner.LOOK and m.lift>.76:

@@ -65,8 +65,9 @@ func _ready():
 		detail.shader=preload("res://src/stipple.gdshader")
 		detail.set_shader_parameter("flecks",preload("res://assets/mottle.png"))
 		detail.set_shader_parameter("meadow",component.name=="Meadow")
+		detail.set_shader_parameter("low_wall",component.name=="Rail" or component.name=="GardenWalls")
 		detail.set_shader_parameter("herb",component.name=="Verge")
-		detail.set_shader_parameter("village",component.name in ["Masonry","Rail","Debris","Trim"])
+		detail.set_shader_parameter("village",component.name in ["Masonry","GardenWalls","Rail","Debris","Trim"])
 		detail.set_shader_parameter("leaves",1. if component.name in ["Bocage","Orchard","Meadow","Verge"] else 0.)
 		component.material_override=detail
 		cutaways.append(detail)
@@ -286,11 +287,17 @@ func portrait_height(pose):
 	rise-=.068*leverage.y+.041*leverage.x+.033*lag.w+.034*sin(PI*seated)
 	var bending=.052+(.209*walk.y+.085)*speed*(1.-seated*.93)+.139*leverage.x-.079*leverage.y+.065*lag.x+.161*seated+.288*low*(1.-.86*seated)+.13*sin(PI*seated)
 	bending+=actor.brace*.26+.24*actor.work_pose
+	var shape=actor.action.old_high.lerp(actor.action.high,saved_alpha)
+	var alt=actor.action.old_low.lerp(actor.action.low,saved_alpha)
+	rise=lerpf(rise,.405,shape.z)
+	rise=lerpf(rise,.735,shape.y)
+	bending=lerpf(bending,.50,shape.z+shape.y)
 	var prone=smoothstep(.19,.984,pose.y)
 	bending=lerpf(bending,1.322,smoothstep(.0,.72,pose.y))
 	var gather=sin(PI*smoothstep(.055,.972,pose.y))
 	var x=-.044*seated-.043*low+.052*leverage.x-.072*leverage.y+sin(bending)*.62+.129*gather
 	var y=lerpf(rise,.192,prone)+.068*gather+cos(bending)*.605-.034
+	y=lerpf(y,(lerpf(actor.action.old_level,actor.action.level,saved_alpha)+.101)/1.14,alt.x)
 	if actor.wounded>0.:
 		y=lerpf(y,.29+.75*actor.height,actor.down)
 		x=lerpf(x,-.61,actor.down)
@@ -315,7 +322,7 @@ func set_view(dt):
 		var follow_height=.94
 		if actor:
 			var at=actor.visible_at(saved_alpha)
-			var pose=actor.previous_pose.lerp(actor.motion,saved_alpha)
+			var pose=actor.action.pose(actor,saved_alpha)
 			follow_height=lerpf(1.02-.17*pose.x,.54,pose.y)
 			if actor.wounded>0.:follow_height=.61+actor.height*.54
 			if lens:
@@ -333,6 +340,7 @@ func set_view(dt):
 				focus=focus.lerp(at,1.-exp(-dt*52.))
 			else:
 				focus=focus.lerp(at,1.-exp(-dt*17.))
+			follow_height+=lerpf(actor.was_arc.y,actor.arc.y,saved_alpha)*.77
 		elif track_patient!=null:
 			focus=focus.lerp(track_patient.at,1.-exp(-dt*11.))
 		elif track_unit!=null:

@@ -1,0 +1,80 @@
+extends SceneTree
+const Sim=preload("res://src/simulation.gd")
+const Pose=Sim.ShotPose
+
+# Check actual displacements after the last neighbour correction.
+func check_crossing(s,m):
+	if m.at==m.prev or m.lost or m.wounded>0. or m.down>.1 or m.arc.w>.0 or m.on_bed:return
+	var walls=s.walls.nearby.get(Vector2i((m.prev/s.walls.CELL).floor()))
+	if walls==null:return
+	for wall in walls:
+		var a=(m.prev-wall.at).dot(wall.normal)
+		var b=(m.at-wall.at).dot(wall.normal)
+		if a*b<.0:assert(absf((m.at-wall.at).dot(wall.along))>wall.half)
+
+# No injected cues, camera, orders or actor placements in this match.
+func _initialize():
+	var s=Sim.new()
+	s.start()
+	var modes={}
+	var carriers={}
+	var scattered={}
+	var squads=0
+	var arrived=0
+	var crossing=[0,0]
+	var stride=0
+	var air=0
+	var braced=0
+	var wide=0
+	var stable=0
+	for j in 2400:
+		s.step()
+		s.events.clear()
+		for u in s.units:
+			if u.kind!=Sim.Roster.INF:continue
+			for m in u.people:
+				var a=m.action
+				check_crossing(s,m)
+				if m.spread_until>s.tick:
+					scattered[m]=true
+					assert(m.spread_goal.is_finite() and m.fired!=s.tick)
+				if m.vault!=null:
+					assert(m.fired!=s.tick and a.mode==Pose.NONE and m.vault in s.walls.lanes)
+					assert(s.valid(m.vault.end) and m.job==0)
+					if s.tick==m.vault.since:crossing[u.team]+=1
+					if m.arc.y>.66:air+=1
+				if m.lost or m.wounded>0.:continue
+				var weight=a.high+a.low
+				assert(weight.x+weight.y+weight.z+weight.w<1.001)
+				if m.fired!=s.tick:continue
+				var mode=a.mode
+				assert(mode!=Pose.NONE and m.relay_role not in [Sim.Relay.TRAVEL,Sim.Relay.WAIT])
+				assert(a.pose(m,.5).is_finite() and is_finite(a.depth(m)))
+				modes[mode]=modes.get(mode,0)+1
+				if not carriers.has(m):carriers[m]={}
+				carriers[m][mode]=true
+				if mode in [Pose.WALK,Pose.CROSS]:
+					assert(m.at.distance_squared_to(m.prev)>.002)
+					stride+=1
+				if mode==Pose.MANTLE:
+					assert(m.barrier==1 and s.walls.by_slot.has(m.seat))
+					assert(is_equal_approx(a.level,s.walls.support(m)) and m.rise>=.74)
+					if a.low.x>.9:braced+=1
+				if mode==Pose.CORNER:assert(absf(m.peek)>.74 and m.edge==s.behavior.Corner.LOOK)
+				if mode==Pose.SQUAT and a.high.z>.9:wide+=1
+				if mode==Pose.STAND and a.high.x>.9:stable+=1
+		if s.winner>=0:break
+	for u in s.units:
+		if u.spread.starts:squads+=1
+		arrived+=u.spread.arrivals
+	var varied=0
+	for person in carriers:
+		if carriers[person].size()>=3:varied+=1
+	assert(s.winner>=0 and squads==6 and scattered.size()>20 and arrived>6)
+	assert(s.walls.landed>2 and crossing.min()>0 and air>10)
+	assert(s.walls.began==s.walls.landed+s.walls.interrupted+s.walls.lanes.size())
+	assert(braced>0 and wide>0 and stable>0 and stride>0 and varied>12)
+	for mode in range(1,Pose.LABEL.size()):assert(modes.get(mode,0)>0,Pose.LABEL[mode])
+	print("Dispersal ",scattered.size()," soldiers in ",squads," squads. Arrivals ",arrived,". Crossings ",crossing," landed ",s.walls.landed," interrupted ",s.walls.interrupted)
+	print("Shots by pose ",modes,". Three or more poses ",varied," actors. Full wall contact ",braced,", moving ",stride," PASS")
+	quit()

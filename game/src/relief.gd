@@ -42,7 +42,7 @@ var relays=[0,0]
 var broken=[0,0]
 
 func available(m):
-	return not m.lost and m.wounded<=0. and m.down<.05
+	return not m.vault and not m.lost and m.wounded<=0. and m.down<.05
 
 func free_member(m):
 	m.job=0

@@ -47,7 +47,7 @@ func reset(u,t:int,delay:int=0):
 	rolling_until=-1
 
 static func available(m,t:int) -> bool:
-	return not m.avoiding() and not m.lost and m.hp>.0 and m.wounded<=.0 and m.down<=.01 and m.job==0 and m.hand==0 and not m.on_bed and not m.helping and not m.yielding and m.work_pose<.12 and m.farewell_until<=t and m.stagger_until<=t and m.hesitate<=t
+	return not m.vault and m.spread_until<=t and not m.avoiding() and not m.lost and m.hp>.0 and m.wounded<=.0 and m.down<=.01 and m.job==0 and m.hand==0 and not m.on_bed and not m.helping and not m.yielding and m.work_pose<.12 and m.farewell_until<=t and m.stagger_until<=t and m.hesitate<=t
 
 static func ready(m) -> bool:
 	if (m.seat>=0 and not m.settled) or m.relay_stop<2 or m.lift<.8 or m.brace>=.1 or not m.aim_at.is_finite():return false

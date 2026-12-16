@@ -12,6 +12,13 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 - `main.gd` 和 `hud.gd` 处理输入、视角及对局读数。重开会创建新模拟，同一开局与同一输入可重现结果。新一局使用下一个随机种子。
 - `make_map.py` 和 `make_winter.py` 生成村庄与冬季场景数据，导入工程时无需运行。保留的独立车辆素材和制作工具没有接入遭遇战。
 
+## 射击、散开和翻墙
+
+- `shot_pose.gd` 根据已经发生的接触、位移、姿态和掩体选取全身动作。用同一时钟混合骨架、特写镜头和视觉起点。Z 和 C 只切换观察对象。
+- `contact_spread.gd` 处理行进中的新接触，结合现有掩体预约和相邻队员的去向调整个人目的地。原始目标在分散期间保留。
+- `low_wall.gd` 管理围墙位置、顶面和翻越通道。原有石墙的高度表 `wall_caps.gd` 跟随 `make_map.py` 生成，路边石墙和柴垛使用 `roadside.gd` 的位置。柴垛可依托，翻越只适用于落点可用的低墙。
+- `infantry_action_test.gd` 在无玩家输入的完整对局中核对六个班的分散、各姿势实际开火、翻越时禁火、墙顶高度、移动和穿墙。原有避弹、救护和占领测试保留。
+
 ## 从源码验证
 
 在工程根目录执行以下命令。完整对局检查包含开局编制、班组轮换、实际占领、医疗组转运、重开一致性和胜负结算。
@@ -19,7 +26,7 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 ```sh
 godot --headless --path game --import
 godot --headless --path game --script res://src/verify.gd
-for name in encounter_ui_test cover_test coordination_test objective_test near_miss_test landing_test balance_test footing_test passage_test
+for name in encounter_ui_test infantry_action_test cover_test coordination_test objective_test near_miss_test landing_test balance_test footing_test passage_test
 do
     godot --headless --path game --script "$PWD/$name.gd"
 done

@@ -383,14 +383,22 @@ for x in range(-162,163,18):
     rod(p(j),p(j+1),.027,.027,(53,53,46),3)
   box(x,6.15,z,.14,.34,.15,(181,177,142))
  box(x,5.98,4,.17,.19,2.3,(71,56,44));rod((x,0,4),(x,6.66,4),.15,.095,(104,82,60))
+caps={}
 for x,z,l,side in walls:
+ caps[(x,z)]=[]
  for i in range(l):
   a=i-l/2+.5
   X=x if side else x+a;Z=z+a if side else z
   h=R(.85,1.21) if i not in (0,l-1) else 1.43
   box(X,0,Z,.57 if side else 1.01,h,1.01 if side else .57,tone('a89979',R(.8,1.04)))
+  caps[(x,z)].append(round(float(np.float32(h+.15)),4))
   box(X,h,Z,.68 if side else 1.03,.15,1.03 if side else .68,(163,159,134))
 flush('Rail')
+# Keep exported cap heights aligned with the actual model at every rebuild.
+(out.parent/'src'/'wall_caps.gd').write_text(
+ 'extends RefCounted\n# Heights of the individual cap stones in the Rail mesh, in map order.\nconst TOP={\n'
+ + ''.join(f'\tVector2i({x},{z}):{v},\n' for (x,z),v in caps.items()) + '}\n')
+
 
 # The encounter keeps the village roads open for the infantry.
 for s in [-1,1]:

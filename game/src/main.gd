@@ -23,6 +23,7 @@ var view=WIDE
 var team=0
 var squad=1
 var person=0
+var seen_shots={}
 var current_job=null
 var last_job_at=-100
 var accumulator=.0
@@ -179,6 +180,7 @@ func prepare():
 	team=0
 	squad=1
 	person=0
+	seen_shots.clear()
 	speed=2
 	clean=false
 	current_job=null
@@ -272,7 +274,8 @@ func follow_member(u,index,lens):
 
 # Only inspect the current side. Camera changes never query the RNG,
 # move an actor or issue orders. Repeat to pick another active member.
-func watch_cover():
+func watch_action(shooting=false):
+	var last_mode=f.actor.action.mode if f.actor!=null else Match.ShotPose.NONE
 	var best=-1
 	var selected=null
 	var index=-1
@@ -282,9 +285,21 @@ func watch_cover():
 			var m=u.people[i]
 			if m.lost or m.wounded>0. or m.job or m.down>.01 or m.avoiding() or m==f.actor:continue
 			var score=0
-			if m.edge in [s.behavior.Corner.OUT,s.behavior.Corner.LOOK]:score=9
+			if shooting:
+				var mode=m.action.mode
+				if not mode or m.lift<.67 or not (m.mark>=0 or m.watching>=0):continue
+				# Prefer another silhouette, then a current action over a pause.
+				var last=seen_shots.get(mode,-1)
+				score=50+int(mode!=last_mode)*64+int(m.action.firing)*26
+				if mode in [Match.ShotPose.MANTLE,Match.ShotPose.CORNER,Match.ShotPose.CROSS,Match.ShotPose.SIDE]:score+=8
+				if last<0:score+=110
+				else:score+=mini(47,s.tick-last)
+			elif m.edge in [s.behavior.Corner.OUT,s.behavior.Corner.LOOK]:score=11
+			elif m.vault:score=10
+			elif m.action.mode==Match.ShotPose.MANTLE:score=9
 			elif m.edge:score=8
-			elif m.cue.y>.2 or m.cue.z>.15:score=7
+			elif m.spread_until>s.tick:score=7
+			elif m.cue.y>.2 or m.cue.z>.15:score=6
 			elif m.barrier:score=5 if m.lift>.65 or m.rise!=m.was_rise else 4
 			elif m.seat>=0 and not m.settled:score=2
 			elif m.settled:score=1
@@ -294,9 +309,15 @@ func watch_cover():
 			selected=u
 			index=i
 	if selected==null:
-		notify_user("当前阵营暂无其他掩体动作")
+		notify_user("本方暂无其他射击动作" if shooting else "当前阵营暂无其他掩体动作")
 		return
 	follow_member(selected,index,0)
+	if shooting:seen_shots[f.actor.action.mode]=s.tick
+	# A side view keeps the whole body and the actual wall in frame.
+	if shooting or f.actor.vault or f.actor.action.mode==Match.ShotPose.MANTLE:
+		var angle=-f.actor.visible_heading(f.saved_alpha)-.28
+		f.target_yaw=f.yaw+angle_difference(f.yaw,angle)
+		f.target_zoom=4.22
 
 func watch_person(dir):
 	var u=unit()
@@ -403,7 +424,8 @@ func handle(key):
 		"person":
 			if view==PERSON:overview()
 			else:watch_person(0)
-		"cover":watch_cover()
+		"cover":watch_action()
+		"shots":watch_action(true)
 		"prev":watch_person(-1)
 		"next":watch_person(1)
 		"lens":
@@ -482,7 +504,7 @@ func keyboard(code):
 		return "home"
 	if code>=KEY_1 and code<=KEY_4:return "slot"+str(code-KEY_1)
 	return {KEY_SPACE:"pause",KEY_T:"speed",KEY_PERIOD:"step",KEY_R:"restart",
-		KEY_F3:"squad",KEY_F4:"care",KEY_F9:"hide",KEY_X:"person",KEY_C:"cover",KEY_TAB:"team",
+		KEY_F3:"squad",KEY_F4:"care",KEY_F9:"hide",KEY_X:"person",KEY_C:"cover",KEY_Z:"shots",KEY_TAB:"team",
 		KEY_BRACKETLEFT:"prev",KEY_BRACKETRIGHT:"next",KEY_HOME:"wide",
 		KEY_ENTER:"lens",KEY_B:"objective",KEY_F10:"pixel"}.get(code,"")
 

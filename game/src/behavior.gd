@@ -82,6 +82,7 @@ func reset_unit(u,t,keep_reaction=false):
 		if keep_reaction and m.avoiding():continue
 		release(m)
 		if not keep_reaction:Reflex.cancel(self,m)
+		m.spread_until=-1
 		Stride.reset(m,t)
 		m.hesitate=0
 		m.farewell_until=-1
@@ -164,7 +165,7 @@ func allow_space(s,u):
 	u.contact_hold=not axis.is_zero_approx()
 	return u.contact_hold
 
-func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF):
+func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false):
 	var c=Vector2i((m.at/BIN).floor())
 	var best=92.
 	var direction=Vector2.from_angle(u.look)
@@ -199,6 +200,11 @@ func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF):
 				var gain=(p-m.at).dot(forward)
 				if arrival and (offset>42. or d<1. or gain<.36 or d>q.distance_squared_to(m.at)+43.):continue
 				var score=(.2*d+.76*offset-.84*gain) if arrival else (.56*d+.32*offset)
+				if spreading:
+					score+=maxf(.0,3.-absf((p-u.pos).cross(direction)))*2.2
+					for j in taken:
+						var room=p.distance_squared_to(spots[j])
+						if room<12.:score+=(12.-room)*.95
 				if edge:score-=32.
 				elif bounds.has(i) and normals[i].dot(direction)<-.3:score-=9.
 				elif normals[i]!=Vector2.ZERO:
@@ -303,6 +309,7 @@ func finish(s,u):
 		if m.energy<.34:u.resting+=1
 	if u.aboard or u.waiting or u.entrench>0 or u.alive<=0 or u.retreat>0:return
 	if u.medwork>0:u.state="救护中"
+	elif u.spread.until>s.tick:u.state="遇敌散开"
 	elif u.gather>s.tick:u.state="等候队友"
 	elif u.relay.active:
 		u.state=("掩护就位" if not u.relay.started else ("接替掩护" if u.relay.remaining<.025 else "交替前进"))

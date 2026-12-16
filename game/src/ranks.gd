@@ -1,6 +1,6 @@
 extends Node3D
 ## Two mesh densities per uniform share a single procedural pose layout.
-const ROW_BYTES=68
+const ROW_BYTES=80
 const Response=preload("res://src/reaction_motion.gd")
 const Reactions=preload("res://src/companions.gd")
 var companion=null
@@ -253,7 +253,7 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 			data[j+2]=-width*sn
 			data[j+3]=p.x
 			data[j+5]=1.14+float(id%9-4)*.009
-			data[j+7]=(.205 if m.on_bed else 0.)+.752*lerpf(m.old_height,m.height,alpha)
+			data[j+7]=lerpf(m.was_arc.y,m.arc.y,alpha)+(.205 if m.on_bed else 0.)+.752*lerpf(m.old_height,m.height,alpha)
 			data[j+8]=width*sn
 			data[j+10]=width*c
 			data[j+11]=p.y
@@ -273,7 +273,7 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 			var stride=lerpf(m.previous_step,m.step_cycle,alpha)-lag_sample.z
 			var phase=fposmod(stride,TAU)
 			var move=m.previous_walk.lerp(m.walking,alpha)
-			var pose=m.previous_pose.lerp(m.motion,alpha)
+			var pose=m.action.pose(m,alpha)
 			data[j+16]=phase
 			data[j+17]=id
 			data[j+18]=type+8*m.kit+.5*wrist_phase(m,sim.tick,alpha)
@@ -285,6 +285,7 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 				for k in 20:dest[offset+k]=data[j+k]
 				equipped[slot]+=1
 			var w=shade*ROW_BYTES
+			m.action.write(pixels,w,m,alpha)
 			pixels[w+60]=127+roundi(127.*lerpf(m.was_peek,m.peek,alpha))
 			pixels[w+61]=roundi(255.*lerpf(m.was_rise,m.rise,alpha))
 			var shelter=m.was_shelter.lerp(m.shelter_pose,alpha)

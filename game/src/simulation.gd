@@ -5,6 +5,10 @@ const Coordination=preload("res://src/coordination.gd")
 const AidFollow=preload("res://src/aid_follow.gd")
 var coordination=[Coordination.new(),Coordination.new()]
 const AreaOrder=preload("res://src/area_order.gd")
+const Walls=preload("res://src/low_wall.gd")
+const ShotPose=preload("res://src/shot_pose.gd")
+const Spread=preload("res://src/contact_spread.gd")
+var walls=Walls.new()
 const Relay=preload("res://src/squad_relay.gd")
 ## Simulation time is independent of the display rate. Coordinates are map X/Z.
 const Roster=preload("res://src/roster.gd")
@@ -37,6 +41,14 @@ const Response=preload("res://src/reaction_motion.gd")
 const Reactions=preload("res://src/companions.gd")
 var resting=[]
 class Trooper:
+	var action=ShotPose.new()
+	var vault=null
+	var vault_next=-1
+	var arc=Vector4.ZERO
+	var was_arc=Vector4.ZERO
+	var spread_at=-1
+	var spread_until=-1
+	var spread_goal=Vector2.INF
 	var edge := 0
 	var edge_tick := 0
 	var edge_deadline := 0
@@ -259,6 +271,7 @@ class Unit:
 	var link=Coordination.Link.new()
 	var mission=null
 	var relay=Relay.new()
+	var spread=Spread.new()
 	var id := 0
 	var team := 0
 	var kind := 0
@@ -382,6 +395,7 @@ func _init():
 
 	preload("res://src/roadside.gd").index_scene(self)
 	behavior.index_scene(self)
+	walls.index_scene(self)
 
 func _mark(rect,solid):
 	var a = cell(rect.position)
@@ -585,6 +599,8 @@ func march(u):
 		tempo*=maxf(.0,2.*(u.alive-paused)/maxi(1,u.alive))
 	if u.gather==tick+13:Pose.signal_stop(u,tick)
 	var braking=behavior.allow_space(self,u)
+	u.spread.begin(self,u)
+	if tick<u.spread.until:tempo*=.19
 	u.relay.update(self,u,braking)
 	if not u.path.is_empty() and u.medwork==0 and not braking:
 		var speed = 3.6 * tempo * (1.22 if u.order=="撤回" else (.65 if u.aiming>0 else (.86 if u.contact else 1.)))
@@ -640,6 +656,11 @@ func follow(u,m,index):
 	m.old_lift=m.lift
 	m.old_kick=m.kick
 	m.old_pose=Vector4(m.stride,m.crouch,m.work_pose,m.down)
+	m.was_arc=m.arc
+	m.arc=Vector4.ZERO
+	if m.vault:
+		walls.advance(self,m)
+		return
 	if m.lost and m.fall<=tick:return
 	if m.wounded>0. or m.lost:
 		m.was_peek=m.peek
@@ -676,6 +697,7 @@ func follow(u,m,index):
 		m.speed=0.
 		return
 	var evading=m.evade>=Reflex.DUCK
+	var spreading=u.spread.moving(self,u,m)
 	var q = formation_point(u,m,index)
 	# A handover also releases the previous formation destinations. Keep
 	# local reactions and normal cover selection, without dragging the
@@ -684,6 +706,10 @@ func follow(u,m,index):
 		q=m.at
 		if m.seat<0:m.detour.clear()
 	if evading:q=Reflex.destination(self,m)
+	elif spreading:
+		m.tracking_step=false
+		m.on_route=false
+		q=m.at if tick<m.spread_at else m.spread_goal
 	elif m.relay_role!=Relay.FREE:
 		q=Relay.point(self,m)
 	else:q=m.at if farewell else behavior.adjust(self,u,m,q,index)
@@ -692,7 +718,7 @@ func follow(u,m,index):
 		if extra>0. and m.seat<0:q-=u.line_dir*extra
 	var stressed=m.hesitate>tick or m.stagger_until>tick
 	m.brace=move_toward(m.brace,1. if stressed else 0.,.38 if stressed else .24)
-	if m.relay_role==Relay.FREE and not evading:q=Stride.adjust(self,u,m,q,index)
+	if not spreading and m.relay_role==Relay.FREE and not evading:q=Stride.adjust(self,u,m,q,index)
 	q=behavior.corner.pose(self,u,m,index,q)
 	behavior.corner.low_pose(self,u,m,index)
 	var watching_position=m.relay_role in [Relay.SUPPORT,Relay.SETTLE] and m.aim_at.is_finite()
@@ -745,11 +771,16 @@ func follow(u,m,index):
 	if m.check_until>tick and tick>=m.look_at_tick and u.auto and m.hand==0 and not u.waiting and not m.yielding and u.retreat<=0. and u.order not in ["撤回","重整"] and m.at.distance_squared_to(u.pos)<49.:
 		speed*=.41+.59*smoothstep(.0,4.,tick-m.look_at_tick)
 	var personal_route=not evading and u.mission!=null and not carrying and not attending and not m.helping and not m.yielding and u.retreat<=0.
-	if personal_route and q!=m.at:q=u.mission.waypoint(self,m,q)
+	if personal_route and q!=m.at:
+		if walls.try_cross(self,u,m,q):
+			walls.advance(self,m)
+			return
+		q=u.mission.waypoint(self,m,q)
 	var to_goal=m.at.distance_squared_to(q)
 	m.arrival_gap=to_goal
 	if to_goal>43.:speed*=1.22
 	speed*=Pose.travel(u,m)
+	if spreading:speed*=1.19
 	if m.edge!=0:speed=minf(speed,2.34 if m.edge==behavior.Corner.OUT else 2.87)
 	if evading:
 		if m.evade==Reflex.SEEK:
@@ -886,6 +917,7 @@ func apply_pressure(other,person,points,force,strain=.47,heavy_stagger=false):
 	other.morale=maxf(0.,other.morale-loss*4.5*relative/person.nerve)
 	if force:events.append(["impact",person.at,true])
 	if person.hp<=0:
+		walls.cancel(person)
 		Reflex.cancel(behavior,person)
 		Relay.clear_member(person)
 		behavior.release(person)
@@ -954,6 +986,7 @@ func step():
 			follow(u,member,j)
 			traffic.admit(self,u,member)
 	traffic.solve(self)
+	for m in traffic.people:walls.constrain(self,m)
 	for u in units:
 		if u.aboard:continue
 		for j in u.people.size():
@@ -967,6 +1000,16 @@ func step():
 		if u.total()>0 and not u.aboard:
 			contact_system.advance(self,u)
 			behavior.finish(self,u)
+	for u in units:
+		if u.kind!=Roster.INF or u.aboard:continue
+		for j in u.people.size():
+			var m=u.people[j]
+			if not m.lost or m.fall>tick:m.action.sample(self,u,m,j)
+	for j in range(first_event,events.size()):
+		var event=events[j]
+		if event[0]!="shot":continue
+		var m=contact_system.by_id[event[9]/Roster.BLOCK].people[event[9]%Roster.BLOCK]
+		event[4]=m.action.depth(m)
 	reflex.collect(self,first_event)
 	refresh_numbers()
 	capture()
