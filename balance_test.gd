@@ -54,7 +54,8 @@ func reply_test(s,u):
 	u.people[1].at+=Vector2(36.,0.)
 	u.people[1].prev=u.people[1].at
 	u.people[2].hand=1
-	s.command([u],"hold")
+	u.path.clear()
+	Pose.signal_stop(u,s.tick)
 	assert(u.speaker==3)
 	var responses={}
 	var moments={}
@@ -75,7 +76,7 @@ func reply_test(s,u):
 
 func _initialize():
 	var s=Match.new()
-	s.start(1,300,0,194407)
+	s.start(194407)
 	turn_test(s.units[5].people[3])
 	reply_test(s,s.units[1])
 	quit()

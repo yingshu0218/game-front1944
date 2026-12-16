@@ -7,13 +7,9 @@ const L=R.Landing
 # unless the test explicitly adds an indexed slot.
 func fixture():
 	var s=Sim.new()
-	s.start(Sim.FIELD,300,0,777)
-	s.units.clear()
-	for v in s.fleet.cars:
-		v.auto=false
-		if v.kind>=2:s.fleet.armor.take_out(s,v,true)
+	s.rng.seed=777
 	var u=s.spawn(0,0,Vector2(-40.,-96.),0)
-	var other=s.spawn(1,2,Vector2(110.,92.),0)
+	var other=s.spawn(1,0,Vector2(110.,92.),0)
 	other.auto=false
 	for i in u.people.size():u.people[i].lost=i>0
 	var m=u.people[0]
@@ -164,17 +160,17 @@ func choices():
 	print("Committed slot, repeated nearby cues, priority of aid PASS")
 
 # Production event stream, real match. No injected landings, input or
-# pose overrides after assigning one objective to three squads.
+# pose overrides throughout the encounter.
 func field():
 	var s=Sim.new()
-	s.start(Sim.FIELD,500,0,194407)
-	var group=[s.units[1],s.units[10],s.units[13]]
-	assert(s.set_objective(group,Sim.POSTS[1])==3)
+	s.start(194407)
+	var group=s.groups[0].slice(0,3)
+	assert(s.set_objective(group,Sim.POSTS[0])==3)
 	var resumed={}
 	var moving={}
 	var split=0
 	var prone_frames=0
-	for i in 350:
+	for i in 600:
 		advance(s,1)
 		for u in s.units:
 			if u.aboard or u.alive==0:continue
@@ -191,11 +187,11 @@ func field():
 					walking+=1
 					if moving.has(m):resumed[m]=true
 			if interrupted>0 and walking>0:split+=1
-		for u in group:assert(u.mission!=null and u.mission.center==Sim.POSTS[1])
+		for u in group:assert(u.mission!=null and u.mission.center==Sim.POSTS[0])
 	for kind in [R.TUCK,R.DUCK,R.DROP,R.SEEK,R.HIDE,R.RISE]:assert(s.reflex.counts[kind]>0)
 	assert(s.reflex.close_passes>0 and s.reflex.landings>0)
 	assert(resumed.size()>30 and split>50 and prone_frames>50)
-	print("500 actors. Local responses ",s.reflex.counts,". Resumed movement ",resumed.size()," shared squad steps ",split," PASS")
+	print("67 actors. Local responses ",s.reflex.counts,". Resumed movement ",resumed.size()," shared squad steps ",split," PASS")
 
 func _initialize():
 	locality()

@@ -24,10 +24,6 @@ const ROLE=[
 	["班长","副班长","侦察员","侦察员","自动步枪手","副射手","弹药手","步枪手","步枪手","步枪手","步枪手","步枪手"],
 	["班长","副班长","机枪手","副射手","弹药手","步枪手","步枪手","步枪手","步枪手"]
 ]
-const COST=[[38,26,10],[29,26,10]]
-const TEAMS=3
-const MEDICS=TEAMS*2
-
 static func size_of(team:int,kind:int)->int:
 	if kind==AID:return 2
 	if kind==ENG:return 8
@@ -46,19 +42,6 @@ static func outfit(team:int,kind:int,i:int)->int:
 	if i%4==3:return LIGHT
 	return SEMI if team==US else LONG
 
-static func layout(team:int,capacity:int)->Array:
-	# Leave three pairs for care, keep every line squad intact and distribute
-	# the remaining construction detail evenly. Base reserves are external.
-	var full=size_of(team,INF)
-	var line_count=roundi(float(capacity-MEDICS-26)/full)
-	var engineers=capacity-MEDICS-line_count*full
-	var list=[]
-	for i in line_count+6:
-		if i<3 or i>=9:list.append(Vector2i(INF,full))
-		elif i<6:list.append(Vector2i(ENG,engineers/3+int(i-3<engineers%3)))
-		else:list.append(Vector2i(AID,2))
-	return list
-
 static func condition(m)->String:
 	if m.lost:return "离队"
 	if m.on_bed:return "转运中"
@@ -73,11 +56,3 @@ static func fitness(u)->int:
 	for m in u.people:
 		if not m.lost and m.wounded<=0. and m.hp<.88:count+=1
 	return count
-
-# Temporary attachment in the short match. Also available as an opt-in
-# before the first tick of a large match. Stable person and roster indices.
-static func assign_support(u,enabled:bool):
-	if u.team!=US or u.kind!=INF or u.people.size()!=LINE[US].size():return
-	var m=u.people[8]
-	m.kit=US_SUPPORT if enabled else LINE[US][8]
-	m.duty="增配机枪手" if enabled else ROLE[US][8]

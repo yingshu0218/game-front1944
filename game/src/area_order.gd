@@ -67,7 +67,7 @@ func choose_slot(s,u) -> Vector2:
 	return result
 
 func plan(s,u):
-	if s.editing or u.aboard or u.waiting or u.medwork>0 or u.retreat>0.:return
+	if u.aboard or u.waiting or u.medwork>0 or u.retreat>0.:return
 	if s.tick<next_check:return
 	next_check=s.tick+8
 	var d=u.pos.distance_to(center)
@@ -136,8 +136,6 @@ func enemy_present(s,u) -> bool:
 		for j in range(other.front,other.people.size()):
 			var m=other.people[j]
 			if not m.lost and m.wounded<=0. and not m.on_bed and contains(m.at):return true
-	for v in s.fleet.armor.roster:
-		if v.team!=u.team and v.active and contains(v.body):return true
 	return false
 
 # Called after movement, casualties, relief and the normal post capture pass.

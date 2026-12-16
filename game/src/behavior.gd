@@ -13,18 +13,6 @@ var count_arrived=0
 var count_waits=0
 var count_ducks=0
 var count_reforms=0
-var street_start=-1
-var limits=[[],[]]
-
-func clamp_street(p:Vector2,team:int)->Vector2:
-	var dir=team*2.-1.
-	var x=p.x*dir
-	for block0 in limits[team]:
-		var outside=maxf(0.,absf(p.y-block0.y)-block0.z-.19)
-		x=maxf(x,block0.x+.81-outside*1.55)
-	return Vector2(dir*x,p.y)
-
-
 func add(s,p:Vector2,label:String,unique,normal=Vector2.ZERO):
 	if not s.valid(p):return
 	var key=Vector2i((p/1.36).round())
@@ -159,7 +147,7 @@ func allow_space(s,u):
 
 func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF):
 	var c=Vector2i((m.at/BIN).floor())
-	var best=86. if u.edge>0. else 67.
+	var best=67.
 	var selected=-1
 	for dx in range(-1,2):
 		for dy in range(-1,2):
@@ -169,12 +157,9 @@ func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF):
 				if taken.has(i):continue
 				var p=spots[i]
 				if u.mission and u.mission.contains(u.pos) and not u.mission.contains(p):continue
-				if u.edge>0.:
-					if (p.x if u.team==1 else -p.x)<u.edge:continue
-					if not clamp_street(p,u.team).is_equal_approx(p):continue
 				if u.contact_hold and (p-u.pos).dot(u.line_dir)>3.5:continue
 				var d=m.at.distance_squared_to(p)
-				if d>(66. if u.edge>0. else 49.) or p.distance_squared_to(u.pos)>70.:continue
+				if d>49. or p.distance_squared_to(u.pos)>70.:continue
 				if from_point.is_finite():
 					# A free slot beside scenery may be on the exposed side.
 					# Only short, reachable detours count as a reaction.
@@ -186,19 +171,12 @@ func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF):
 				var offset=q.distance_squared_to(p)
 				if arrival and (offset>3.5 or d<1. or d>q.distance_squared_to(m.at)+8.):continue
 				var score=(.23*d+offset) if arrival else (.75*d+.31*offset)
-				if u.edge>0. and i<street_start:score+=17.
-				elif source[i]=="建筑旁":score+=2.9
+				if source[i]=="建筑旁":score+=2.9
 				if selected>=0 and score>=best:continue
 				# Do not reserve an apparently close slot behind a map corner.
 				if not s.valid(m.at.lerp(p,.5)):continue
 				if score>=best or not s.sight.clear(m.at,p):continue
 				if s.occupied.has(Vector2i((p/.97).round())) and d>1.:continue
-				var blocked=false
-				for v in s.fleet.mobile:
-					if v.body.distance_squared_to(p)<19.:
-						blocked=true
-						break
-				if blocked:continue
 				selected=i
 				best=score
 	if selected>=0:
@@ -262,7 +240,7 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 	# Looking at a character cannot lock the actor on the spot indefinitely.
 	# Stagger responses and preserve explicit movement, aid and work orders.
 	if m.seek_after<0:
-		m.seek_after=s.tick+((index*7+u.id*5+int(m.nerve*20.))%8 if s.contact_system.vignette else index%4)
+		m.seek_after=s.tick+index%4
 	var searching=not advancing or u.contact_hold or u.gather>s.tick or m.strain>.18 or (index+u.id)%3==0
 	if s.tick>=maxi(m.recheck,m.seek_after) and searching:
 		m.recheck=s.tick+6+(u.id+index)%6

@@ -72,11 +72,11 @@ func step_aside(s,m,walk:Vector2,cell:Vector2i):
 func begin(s):
 	bodies.clear()
 	for record in s.resting:note_body(record.people[0])
-	if s.injuries[0]+s.injuries[1]>0 or s.contact_system.vignette:
+	if s.injuries[0]+s.injuries[1]>0:
 		for u in s.units:
-			if u.aboard or (u.hurt==0 and not s.contact_system.vignette):continue
+			if u.aboard or u.hurt==0:continue
 			for m in u.people:
-				if m.wounded>0. or (m.lost and s.contact_system.vignette):note_body(m)
+				if m.wounded>0.:note_body(m)
 	bins.clear()
 	nearby.clear()
 	people.clear()

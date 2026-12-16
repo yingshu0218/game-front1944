@@ -115,8 +115,6 @@ func open_span(s,first:Vector2,last:Vector2,dir:Vector2)->bool:
 	for i in count+1:
 		var p=a.lerp(b,float(i)/maxi(1,count))
 		if not s.valid(p):return false
-	for v in s.fleet.mobile:
-		if Geometry2D.get_closest_point_to_segment(v.body,a,b).distance_squared_to(v.body)<16.:return false
 	return true
 
 func pick(s,u,host,patient):
@@ -202,9 +200,6 @@ func position_pair(j):
 	j.patient.on_bed=true
 
 func blocked(s,j,next:Vector2):
-	for v in s.fleet.mobile:
-		if v.body.distance_squared_to(next)>40.:continue
-		if Geometry2D.get_closest_point_to_segment(v.body,next-j.axis*END,next+j.axis*END).distance_squared_to(v.body)<15.8:return true
 	return not s.sight.clear(j.center,next+j.axis*END)
 
 func update(s,j):

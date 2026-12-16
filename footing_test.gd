@@ -11,7 +11,7 @@ var locked=0
 var worst=0.
 func setup():
 	s=Match.new()
-	s.start(1,300,0,8141)
+	s.start(8141)
 	u=s.units[0]
 	person=u.people[4]
 	person.at=Vector2(-30.,-20.)

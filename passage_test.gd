@@ -12,12 +12,7 @@ var complete=0
 var cut=0
 func crossed(axis,sep):
 	s=Match.new()
-	s.start(2,300,0,7493)
-	s.units.clear()
-	for v in s.fleet.cars:
-		if v.kind>=2:s.fleet.armor.take_out(s,v,true)
-		else:v.auto=false
-	s.editing=false
+	s.rng.seed=7493
 	members.clear()
 	var origin=Vector2(-67.,31.)
 	for j in 2:
@@ -40,7 +35,7 @@ func crossed(axis,sep):
 			m.heading=u.facing
 			m.face=u.facing
 			assert(s.valid(m.at))
-	var remote=s.spawn(1,2,Vector2(87,-66),1)
+	var remote=s.spawn(1,0,Vector2(87,-66),1)
 	remote.auto=false
 	s.refresh_numbers()
 	for step in 103:

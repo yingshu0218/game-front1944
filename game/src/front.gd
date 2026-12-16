@@ -9,12 +9,10 @@ var ranks=Ranks.new()
 var bursts=preload("res://src/battle_fx.gd").new()
 var cutaways=[]
 var closeup=false
-var scenic=[]
 var last_draw=Vector2.INF
 var last_radius=0.
 var camera_last_size=0.
 var saved_alpha=1.
-var fleet_view=preload("res://src/vehicles.gd").new()
 var med_signs=[]
 var breezes=[]
 var flags=[]
@@ -31,15 +29,8 @@ var lens=0
 var lens_heading=0.
 var pin_yaw=0.
 var actor=null
-var pair_shift=Vector2.ZERO
-var street_view=false
-var street_cover=MeshInstance3D.new()
-var street_snow=MeshInstance3D.new()
-var rehearsing=false
-var test_run=false
 var focus_height=.94
 var detailed=false
-var marchers=Ranks.new()
 var focus=Vector2.ZERO
 var zoom=85.
 var yaw=.37
@@ -48,7 +39,6 @@ var target_zoom=85.
 var target_yaw=.37
 var flag_cloth=[]
 var moving=Node3D.new()
-var build_count=0
 var puffs=[]
 var stains=[]
 var texture
@@ -61,8 +51,6 @@ var aftermath=preload("res://src/aftermath.gd").new()
 var lite=false
 var pixel_view=false
 var direct=Vector2.ZERO
-var column=[]
-var tents=[]
 var vfx_rng=RandomNumberGenerator.new()
 func _ready():
 	vfx_rng.seed=1944
@@ -137,27 +125,14 @@ func _ready():
 	sun.shadow_blur=1.16
 	sun.shadow_opacity=.82
 	add_child(sun)
-	street_cover.mesh=preload("res://assets/company/cover.res")
-	var patina=ShaderMaterial.new()
-	patina.shader=preload("res://src/street_surface.gdshader")
-	street_cover.material_override=patina
-	street_cover.add_child(preload("res://src/street_props.gd").ground_shade())
-	street_snow.mesh=preload("res://assets/company/snow_caps.res")
-	street_cover.visible=false
-	street_snow.visible=false
-	add_child(street_cover)
-	add_child(street_snow)
 	add_child(moving)
 	add_child(ranks)
 	add_child(bursts)
-	add_child(marchers)
-	add_child(fleet_view)
 	add_child(skies)
 	add_child(aftermath)
 	add_child(season)
 	season.prepare(self)
-	for actors in [ranks,marchers]:cutaways.append(actors.shadow)
-	for rig in fleet_view.rigs:cutaways.append(rig.base_shadow)
+	cutaways.append(ranks.shadow)
 	season.apply(self,true)
 	camera.projection=Camera3D.PROJECTION_ORTHOGONAL
 	camera.near=1.
@@ -167,14 +142,10 @@ func _ready():
 	texture=smoke_texture()
 	fx_mesh=quad_mat(true)
 	earth_mesh=quad_mat(false)
-	for i in 3:
+	for i in Model.POSTS.size():
 		var pole=make_box(self,point(Model.POSTS[i],2.65),Vector3(.1,5.3,.1),"4a3f34")
 		var flag=cloth(pole,Vector3(.98,1.9,0),Vector2(1.95,1.22),Color("dfd6ba"))
 		flag_cloth.append(flag)
-	for team in 2:
-		var p=point(Model.HOMES[team],0)
-		make_box(self,p+Vector3.UP*3.1,Vector3(.12,6.2,.12),"544138")
-		cloth(self,p+Vector3(1.34,5.2,0),Vector2(2.6,1.59),TEAM[team])
 
 func cloth(parent,pos,sz,col):
 	var node=MeshInstance3D.new()
@@ -227,11 +198,10 @@ func update_silhouettes():
 	# the two render paths from toggling when zoom hovers near the boundary.
 	var budget=16.5 if ranks.compact else 14.5
 	var height=get_window().size.y*1.11/maxf(1.,zoom)
-	ranks.set_compact(pixel_view and zoom>=36. and height<budget and not menu and not street_view and not rehearsing and not test_run)
+	ranks.set_compact(pixel_view and zoom>=36. and height<budget and not menu)
 
 func set_season(winter:bool):
 	season.apply(self,winter)
-	street_snow.visible=street_view and winter
 
 func set_weather(i,immediate=false):
 	skies.choose(i,immediate)
@@ -265,14 +235,12 @@ func make_box(parent,pos,sz,hex):
 	parent.add_child(inst)
 	return inst
 
-func reset(s,showcase=false):
+func reset(s):
 	for c in moving.get_children():c.queue_free()
 	stains.clear()
 	med_signs.clear()
 	ranks.subject=null
 	ranks.companion=null
-	pair_shift=Vector2.ZERO
-	fleet_view.reset()
 	tracks.reset()
 	bursts.reset()
 	track_unit=null
@@ -282,39 +250,18 @@ func reset(s,showcase=false):
 	focus_height=.94
 	effect_time=0.
 	skies.reset()
-	scenic=[]
 	movie_time=0.
 	aftermath.reset()
 	dust_clock=0.
 	puffs.clear()
-	tents.clear()
-	build_count=0
-	menu=showcase
-	street_cover.visible=street_view
-	street_snow.visible=street_view and season.winter
-	flag_cloth[1].get_parent().visible=not street_view
-	marchers.visible=menu
-	ranks.visible=not menu
+	menu=false
 	model=s
-	target_zoom=84. if not s.editing else 213.
-	target_yaw=.41 if not s.editing else 0.
+	target_zoom=64.
+	target_yaw=.0
 	zoom=target_zoom
 	yaw=target_yaw
-	focus=Vector2(0.,14.) if s.editing else Vector2(-60 if s.side==0 else 60,0)
-	tilt=.9
-	column.clear()
-	if menu:
-		for i in 3:
-			var group=s.spawn(0,i,Vector2(-30,0),1)
-			column.append(group)
-		s.units=column.duplicate()
-		for i in 7:
-			for j in 3:
-				var p=Vector2(-12,10)+Vector2(i*1.1,j*1.65)
-				if i%2==0:soot(p)
-		for p in [Vector2(-24,4),Vector2(-36,9),Vector2(-1,4),Vector2(19,5),Vector2(32,-12)]:
-			soot(p)
-	if s.mode==Model.BASE and not menu:focus.x= -85 if s.side==0 else 85
+	focus=Vector2.ZERO
+	tilt=.86
 	set_view(0.)
 	sync(1.)
 
@@ -350,10 +297,14 @@ func portrait_height(pose):
 
 func set_view(dt):
 	if menu:
-		yaw=-.53+sin(movie_time*.072)*.079
-		tilt=.59+sin(movie_time*.05)*.018
-		focus=Vector2(-8.2,-16.3)+Vector2(2.2*sin(movie_time*.068),1.2*cos(movie_time*.068))
-		zoom=45.4
+		# Use a close view of the initial roster, without running a second
+		# simulation or advancing anyone before the start button.
+		var subject=model.groups[0][1].people[2]
+		yaw=.91+sin(movie_time*.134)*.052
+		tilt=.17+sin(movie_time*.11)*.012
+		zoom=2.65
+		focus=subject.at-Vector2.from_angle(-yaw)*(zoom*get_viewport().get_visible_rect().size.aspect()*.19)
+		focus_height=.99
 		env.fog_depth_begin=172
 		env.fog_depth_end=254.
 	else:
@@ -366,20 +317,7 @@ func set_view(dt):
 			var pose=actor.previous_pose.lerp(actor.motion,saved_alpha)
 			follow_height=lerpf(1.02-.17*pose.x,.54,pose.y)
 			if actor.wounded>0.:follow_height=.61+actor.height*.54
-			if rehearsing and actor:
-				var level=smoothstep(.04,.91,pose.y)
-				var offset=lerpf(.18,.087,level)+.16*sin(level*PI)
-				at+=Vector2.from_angle(actor.visible_heading(saved_alpha))*offset
-				focus=at
-				follow_height=lerpf(1.05-.204*pose.x,.57,level)
-				var drop=smoothstep(.065,.884,lerpf(actor.old_pose.w,actor.down,saved_alpha))
-				var link=0. if not ranks.companion else smoothstep(.16,1.,ranks.companion.work_pose)
-				focus_height=lerpf(follow_height,.486+.198*link,drop)
-				follow_height=focus_height
-				var forward=Vector2.from_angle(actor.visible_heading(saved_alpha))
-				focus+=forward*(.37*actor.impact_pose.z-offset)*drop
-				if ranks.companion:focus+=(ranks.companion.visible_at(saved_alpha)-at).limit_length(1.55)*.281*drop
-			elif lens:
+			if lens:
 				var turn=actor.visible_heading(saved_alpha)
 				target_yaw-=angle_difference(lens_heading,turn)
 				lens_heading=turn
@@ -396,51 +334,19 @@ func set_view(dt):
 		elif track_patient!=null:
 			focus=focus.lerp(track_patient.at,1.-exp(-dt*11.))
 		elif track_unit!=null:
-			var tracked=track_unit.pos if track_unit is Model.Unit else track_unit.visible_at(saved_alpha)
-			if test_run:
-				focus=tracked
-				follow_height=1.31 if track_unit.kind!=2 else 1.16
-			elif track_unit is Model.Unit:focus=focus.lerp(tracked,1.-exp(-dt*6.6))
-			else:focus=focus.lerp(tracked,1.-exp(-dt*18.))
-		focus_height=follow_height if rehearsing else lerpf(focus_height,follow_height,1.-exp(-dt*25.) if lens else speed)
+			focus=focus.lerp(track_unit.visible_center(saved_alpha),1.-exp(-dt*6.6))
+		focus_height=lerpf(focus_height,follow_height,1.-exp(-dt*25.) if lens else speed)
 		zoom=lerpf(zoom,target_zoom,speed)
 		yaw=lerpf(yaw,target_yaw,speed)
 		tilt=lerpf(.72,1.19,clampf((zoom-28.)/152.,0.,1.))
 		if zoom<23.:tilt=lerpf(.225,.72,smoothstep(3.,22.,zoom))
-		if street_view and not actor:tilt=.868
-		if test_run:tilt=.222+.68*smoothstep(5.,29.,zoom)
-		if rehearsing and actor:
-			var low=maxf(pose_for_camera(),lerpf(actor.old_pose.w,actor.down,saved_alpha))
-			tilt=.181+.247*smoothstep(.085,1.,low)+.128*smoothstep(4.,9.,zoom)
 		if lens and actor:
 			var cinematic=1.-smoothstep(2.2,3.8,zoom)
 			tilt=lerpf(tilt,(.134+.119*actor.motion.y) if lens==1 else .275,cinematic)
 			env.fog_depth_begin=lerpf(195.,186.25,cinematic)
 			env.fog_depth_end=lerpf(340.,204.,cinematic)
-		if street_view and actor:
-			var head=Vector2.from_angle(actor.visible_heading(saved_alpha))
-			var down=smoothstep(.04,.87,lerpf(actor.old_pose.w,actor.down,saved_alpha))
-			var pose0=actor.previous_pose.lerp(actor.motion,saved_alpha)
-			focus+=head*lerpf(.245,-.11,down)
-			follow_height=lerpf(1.13-.22*pose0.x,.51,pose0.y)
-			focus_height=lerpf(follow_height-.225*smoothstep(1.78,4.1,zoom),.414,down)
-			tilt=lerpf(tilt,.358,down)
-			if ranks.companion:
-				var dv=ranks.companion.visible_at(saved_alpha)-actor.visible_at(saved_alpha)
-				var intended=dv.limit_length(1.83)*.405
-				pair_shift=intended if dt<=.0 else pair_shift.lerp(intended,1.-exp(-dt*5.2))
-				focus+=pair_shift
-				focus_height=lerpf(focus_height,.674,down)
-				tilt=lerpf(tilt,.298,down)
-			else:pair_shift=Vector2.ZERO
-			env.fog_depth_begin=188.4
-			env.fog_depth_end=209.
 		focus+=direct.rotated(-yaw)*dt*zoom*.88
-		focus=focus.clamp(Vector2(-143,-106),Vector2(143,106))
-		if not scenic.is_empty():
-			if focus!=scenic[0] or target_zoom!=scenic[1] or actor or track_patient or track_unit:
-				scenic=[]
-			else:tilt=scenic[3]
+		focus=focus.clamp(Vector2(-78,-48),Vector2(78,48))
 	if zoom<21. or closeup:
 		closeup=zoom<21.
 		for mat in cutaways:
@@ -452,13 +358,12 @@ func set_view(dt):
 	camera.near=lerpf(1.,161.,intimate)
 	if lens and actor:camera.near=lerpf(camera.near,177.05,1.-smoothstep(2.1,3.7,zoom))
 	var was_subject=ranks.subject
-	ranks.subject=actor if actor and ((lens and zoom<3.6) or (rehearsing and zoom<6.) or (not lens and zoom<4.96)) else null
+	ranks.subject=actor if actor and ((lens and zoom<3.6) or (not lens and zoom<4.96)) else null
 	var reframe=was_subject!=ranks.subject
 	if ranks.subject:
 		ranks.subject_at=actor.visible_at(saved_alpha)
 		ranks.towards=Vector2(sin(yaw),cos(yaw))
 		reframe=reframe or absf(angle_difference(pin_yaw,yaw))>.014
-	if was_subject or ranks.subject:fleet_view.foreground(self)
 	camera.far=lerpf(480.,212.,intimate)
 	sun.directional_shadow_max_distance=lerpf(348.,211.,intimate)
 	sun.shadow_normal_bias=lerpf(.5,.32,intimate)
@@ -468,7 +373,7 @@ func set_view(dt):
 	camera.size=zoom
 	update_silhouettes()
 	var n=Vector3(sin(yaw)*cos(tilt),sin(tilt),cos(yaw)*cos(tilt))
-	var at_height=scenic[4] if not scenic.is_empty() else focus_height*(1.-smoothstep(7.,20.,zoom))
+	var at_height=focus_height*(1.-smoothstep(7.,20.,zoom))
 	camera.position=point(focus,at_height)+n*185.
 	camera.rotation=Vector3(-tilt,yaw,0.)
 	# Camera motion is also available on pause. Keep the visible instance set
@@ -549,24 +454,6 @@ func puff(p,vel,sz,dur,col,offset=0.):
 	n.scale=Vector3.ONE*sz
 	puffs.append([n,p,vel,sz,dur,col,offset])
 
-func armor_effect(p,wreck):
-	if wreck:soot(p)
-	skies.flash(p,.84 if wreck else .47)
-	if p.distance_to(focus)>zoom*1.25:return
-	aftermath.scatter(point(p,1.2),wreck,false,lite)
-	var q=point(p,2.1)
-	if wreck:
-		puff(q,Vector3.UP*2.35,6.7,.45,Color("ffb564"))
-		for i in 5:
-			var a=i*TAU/5.
-			puff(q,Vector3(cos(a)*1.8-1.,2.+.17*i,sin(a)*1.87),3.7,3.8,Color(.18,.15,.13,.61))
-	else:
-		puff(q,Vector3(.34,1.56,.14),2.93,.17,Color("fff1a7"))
-		puff(q,Vector3(-1.,1.24,.94),1.69,1.33,Color(.63,.55,.44,.49))
-	for j in 4:
-		var a=vfx_rng.randf_range(0.,TAU)
-		puff(q,Vector3(cos(a)*4.88,2.+j*.3,sin(a)*4.88),.275,.49,Color("f6c471"))
-
 func ground_contact(p):
 	if zoom>27. or p.distance_squared_to(focus)>88.:return
 	var c=Color(.87,.899,.918,.29) if season.winter else Color(.663,.584,.469,.19)
@@ -620,22 +507,6 @@ func simulate_fx(dt):
 				puff(point(p,.13),Vector3(-.61,.39,.2),.93,1.15,Color(.795,.843,.917,.153) if season.winter else Color(.72,.63,.49,.21).lerp(Color(.56,.64,.71,.077),skies.weights.y))
 				amount+=1
 				if amount>7:break
-	if menu:
-		for j in column.size():
-			var u=column[j]
-			for i in u.people.size():
-				var m=u.people[i]
-				var dx=fposmod(movie_time*2.68+j*34.0+(i/2)*2.19+23,102.)-52.
-				m.prev=m.at
-				m.at=Vector2(dx,sin(dx*.045)*1.6+(i%2-.5)*1.7+.26*sin(i*7.61))
-				m.face=0.
-				m.heading=0.
-				m.stride=.81
-				m.gait=dx*3.77
-				m.walking=Vector3(1.,.32,0.)
-				m.step_cycle=dx*3.56+i*1.81
-		marchers.sync(model,1.,movie_time)
-		fleet_view.showcase(movie_time)
 	for i in range(puffs.size()-1,-1,-1):
 		var f=puffs[i]
 		f[6]+=dt
@@ -647,7 +518,7 @@ func simulate_fx(dt):
 			f[0].position=f[1]+f[2]*f[6]*(1.-.49*t)+Vector3(-.43,.07,.17)*f[6]*f[6]
 			f[0].scale=Vector3.ONE*(f[3]*(.81+t*2.7))
 			f[0].material_override.albedo_color=Color(f[5],f[5].a*(1.-t))
-	for i in 3:
+	for i in flag_cloth.size():
 		flag_cloth[i].rotation.y=.13*sin(movie_time*2+i)-.29
 
 func healed(pos):
@@ -661,41 +532,9 @@ func healed(pos):
 		b.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	med_signs.append([cross,0.])
 
-func trench(pos):
-	var base=Node3D.new()
-	moving.add_child(base)
-	base.position=point(pos)
-	for i in 9:
-		var k=i-4
-		var x=abs(k)*.35
-		make_box(base,Vector3(x,.043,k*1.25),Vector3(2.5,.074,1.39),"4c3926")
-		for s in [-1,1]:
-			var h=vfx_rng.randf_range(.42,.78)
-			make_box(base,Vector3(x+s*1.32,h*.5,k*1.25),Vector3(.67,h,1.27),"745b39")
-			make_box(base,Vector3(x+s*1.32,h,k*1.25),Vector3(.79,.18,1.23),"a59167")
-
-func facility(s):
-	var base=Node3D.new()
-	base.position=point(s.pos)
-	moving.add_child(base)
-	make_box(base,Vector3(0,1.1,0),Vector3(7,2.2,5.8),["73674a","635843","aaa27f"][s.kind])
-	for j in [-1,1]:
-		var tile=make_box(base,Vector3(0,2.86,j*1.51),Vector3(7.46,.21,3.5),"6c694c")
-		tile.rotation.x=j*.42
-	make_box(base,Vector3(0,1,2.92),Vector3(1.55,2.01,.08),"343934")
-	make_box(base,Vector3(0,3.6,0),Vector3(1.43,.22,.93),TEAM[s.team])
-	tents.append(base)
-
 func sync(alpha):
-	if not menu:
-		sync_infantry(alpha)
-		bursts.sync(self,model,alpha)
-		fleet_view.sync(self,model,alpha)
-		if ranks.subject:fleet_view.foreground(self)
-	for i in 3:
+	sync_infantry(alpha)
+	bursts.sync(self,model,alpha)
+	for i in flag_cloth.size():
 		var o=model.owner[i]
 		flag_cloth[i].material_override.set_shader_parameter("dye",TEAM[o] if o>=0 else Color("e2d4b6"))
-	while tents.size()<model.structures.size():facility(model.structures[tents.size()])
-	for i in tents.size():
-		tents[i].scale.y=1.-.91*(model.structures[i].timer/8.)
-

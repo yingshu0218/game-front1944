@@ -43,9 +43,8 @@ func apply(view,snow:bool):
 	margin.albedo_color=Color("bac6cc") if snow else Color("80804d")
 	var amount=1. if snow else 0.
 	for mat in view.cutaways:mat.set_shader_parameter("winter",amount)
-	for mat in [view.soil_mat,view.aftermath.flash_mat,view.meadow.shader,view.tracks.material,view.skies.storm,view.ranks.mat,view.marchers.mat,view.ranks.distant,view.marchers.distant]:
+	for mat in [view.soil_mat,view.aftermath.flash_mat,view.meadow.shader,view.tracks.material,view.skies.storm,view.ranks.mat,view.ranks.distant]:
 		mat.set_shader_parameter("winter",amount)
-	view.fleet_view.set_season(snow)
 	view.skies.winter=snow
 	view.skies.last=Vector3.ZERO
 	if view.model:view.skies.apply(view,0.)

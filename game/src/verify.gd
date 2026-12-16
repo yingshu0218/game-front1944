@@ -1,32 +1,56 @@
 extends SceneTree
-const Match = preload("res://src/simulation.gd")
-func _initialize():
-	for mode in 3:
-		var s=Match.new()
-		s.start(mode,500,0)
-		assert(s.troops==([230,230] if mode==0 else [250,250]))
-		if mode==0:
-			assert(s.build(0,0,Vector2(-118,28))=="")
-			assert(s.build(0,1,Vector2(-131,28))=="")
-			assert(not s.recruit(0,0).is_empty())
-		if mode==2:
-			s.move([s.units[0]],Vector2(-18,-45))
-			assert(s.units[0].pos.is_equal_approx(Vector2(-18,-45)))
-		s.editing=false
-		s.command(s.units,"auto")
-		var t=Time.get_ticks_msec()
-		for j in 6200:
-			if j==90 and mode==0:assert(s.recruit(0,0)=="")
-			if j==40 and mode==1:assert(s.boost([s.units[1]])=="")
-			s.step()
-			s.events.clear()
-			if j%500==0:
-				print("t=",s.age," ms=",Time.get_ticks_msec()-t," living=",s.troops," points=",s.score," med=",s.rescued," lost=",s.fallen)
-				for u in s.units:
-					for m in u.people:
-						assert(s.valid(m.at))
-			if s.winner>=0:break
-		print("MODE ",mode," winner=",s.winner," time=",s.age," duration_ms=",Time.get_ticks_msec()-t)
-		assert(s.winner>=0)
-	quit()
+const Match=preload("res://src/simulation.gd")
 
+# A full match, including the default opener, with no manual interventions.
+func run(seed_value:int):
+	var s=Match.new()
+	s.start(seed_value)
+	assert(s.units.size()==8 and s.initial==[38,29] and s.POSTS.size()==1)
+	var members={}
+	for t in 2:
+		assert(s.groups[t].size()==4)
+		for i in 4:
+			var u=s.groups[t][i]
+			assert(u.team==t and u.lane==i)
+			assert(u.people.size()==(2 if i==3 else (12 if t==0 else 9)))
+			assert(u.kind==(Match.Roster.AID if i==3 else Match.Roster.INF))
+			if i==3:assert(u.mission==null)
+			else:assert(u.mission.center==Vector2.ZERO and u.auto)
+			for m in u.people:
+				assert(not members.has(m))
+				members[m]=true
+	var entries={}
+	var care=[false,false]
+	var relays=0
+	var history=[]
+	for i in 2401:
+		s.step()
+		s.events.clear()
+		assert(s.units.size()==8)
+		for t in 2:
+			assert(s.troops[t]+s.injuries[t]+s.fallen[t]==s.initial[t])
+			assert(s.groups[t][3].mission==null)
+		for job in s.relief.jobs:
+			assert(job.host.team==job.squad.team)
+			if job.squad.kind==Match.Roster.AID:care[job.squad.team]=true
+		for u in s.units:
+			if u.mission and u.mission.entered:entries[u.id]=true
+		if i%50==0:history.append([s.troops.duplicate(),s.injuries.duplicate(),s.heads[0][0],s.heads[1][0],s.reflex.counts.duplicate()])
+		if s.winner>=0:break
+	for u in s.units:relays+=u.relay.handoffs
+	assert(s.winner>=0 and s.tick<=2400)
+	assert(care==[true,true] and s.relief.deliveries.min()>0)
+	assert(entries.size()>=4 and relays>0 and s.reflex.counts[Match.Reflex.DROP]>0)
+	print("Seed ",seed_value," ticks ",s.tick," squads entered ",entries.size()," aid deliveries ",s.relief.deliveries," rescued ",s.rescued," handoffs ",relays," winner ",s.winner)
+	var cutoff=s.tick
+	s.step()
+	assert(s.tick==cutoff)
+	return history
+
+func _initialize():
+	var initial=run(194407)
+	assert(initial==run(194407))
+	assert(initial!=run(194408))
+	run(194409)
+	print("Encounter roster, independent decisions, repeatability and finish PASS")
+	quit()

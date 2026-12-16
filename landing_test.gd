@@ -4,7 +4,7 @@ const Landing=preload("res://src/shot_landing.gd")
 
 func _initialize():
 	var s=Sim.new()
-	s.start(Sim.FIELD,300,0,8721)
+	s.start(8721)
 	var start=Vector2(-44.,-96.)
 	var aim=Vector2(35.,-96.)
 	var where=[]
@@ -37,13 +37,10 @@ func _initialize():
 	var points={}
 	for seed0 in range(701,711):
 		s=Sim.new()
-		s.start(Sim.FIELD,300,0,seed0)
-		for v in s.fleet.cars:
-			if v.kind>=2:s.fleet.armor.take_out(s,v,true)
-			v.auto=false
-		s.units.clear()
+		s.rng.seed=seed0
 		var a=s.spawn(0,0,start,0)
-		var b=s.spawn(1,2,aim,0)
+		var b=s.spawn(1,0,aim,0)
+		b.entrench=999.
 		for u in s.units:
 			u.auto=false
 			for i in u.people.size():

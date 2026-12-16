@@ -17,11 +17,7 @@ const PERSONAL_SPACE=10.
 const TRAIN=[1,1,1,10,5,16,8,13,0]
 const CYCLE=[11,24,14,17,16,22,15,20,0]
 const JITTER=[2,3,2,2,2,2,2,2,0]
-# The one-minute vignette has unequal teams and no reserves. Keep its
-# balancing weights separate from full matches with equal population caps.
-var vignette=false
 const FIELD_WEIGHT=[.00122,.00122,.00122,.00039,.00048,.00036,.00039,.00036,0.]
-const STREET_WEIGHT=[.00109,.00216,.00099,.00048,.00034,.00055,.00036,.00035,0.]
 static func spacing(k:int)->int:
 	return 2 if k==Roster.AUTO else 1
 
@@ -35,8 +31,8 @@ var endured=[.0,.0]
 static func recovery(kit:int)->int:
 	return CYCLE[kit]
 
-static func chance(kit:int,quality:float,street=false)->float:
-	var scale=STREET_WEIGHT[kit] if street else FIELD_WEIGHT[kit]
+static func chance(kit:int,quality:float)->float:
+	var scale=FIELD_WEIGHT[kit]
 	return scale*PRECISION[kit]*clampf(quality,.0,1.)
 
 static func effect(kit:int,quality:float,variance:float)->float:
@@ -44,18 +40,15 @@ static func effect(kit:int,quality:float,variance:float)->float:
 	return result*(1.12 if is_rifle(kit) else 1.)
 
 const REACH=[96.,68.,0.]
-const DRIVE_REACH=[0.,0.,68.,55.,preload("res://src/tank.gd").MAIN_SPAN,94.]
 const NONE=-1
 var by_id={}
 var rounds=[0,0]
 var hits=[0,0]
-var car_rounds=[0,0]
 var interrupted=0
 
 func prepare(s):
 	by_id.clear()
 	for u in s.units:
-		u.front=s.fleet.boarded_count(u)
 		if u.aboard:continue
 		by_id[u.id]=u
 		var furthest=0.
@@ -72,8 +65,7 @@ func legal(s,a:Vector2,b:Vector2,reach:float)->bool:
 func eligible(u,m):
 	return not m.avoiding() and m.relay_role not in [Relay.WAIT,Relay.TRAVEL] and u.kind!=2 and not u.aboard and not u.waiting and u.entrench<=0. and u.retreat<=0. and not m.lost and m.wounded<=0. and m.down<.01 and not m.helping and not m.yielding and m.brace<.1 and (m.seat<0 or m.settled) and m.work_pose<.12 and m.job==0 and (u.path.is_empty() or m.on_route or (u.auto and u.order!="撤回" and u.order!="重整"))
 
-# No owning references between opponents. Positive IDs refer to the current
-# roster and negative IDs to a vehicle. Revalidate each before applying effects.
+# Opponents refer to stable roster indices, never to owning references.
 func find_infantry(s,team:int,at:Vector2,reach:float,salt:int)->int:
 	var pool=[]
 	var best=INF
@@ -102,23 +94,8 @@ func find_infantry(s,team:int,at:Vector2,reach:float,salt:int)->int:
 		choice=pool.size()-1
 	return NONE
 
-func find_car(s,team:int,at:Vector2,reach:float)->int:
-	var result=NONE
-	var best=reach*reach
-	for v in s.fleet.armor.roster:
-		if v.team==team or not v.active or v.hp<=0.:continue
-		var d=at.distance_squared_to(v.body)
-		if d>=PERSONAL_SPACE*PERSONAL_SPACE and d<=best and s.sight.clear(at,v.body):
-			best=d
-			result=-v.kind
-	return result
-
 func point(s,team:int,tag:int)->Vector2:
-	if tag==NONE:return Vector2.INF
-	if tag<0:
-		var vehicle=s.fleet.car(1-team,-tag)
-		if vehicle.active and vehicle.hp>0.:return vehicle.body
-	else:
+	if tag>=0:
 		var u=by_id.get(tag/BLOCK)
 		if u!=null and u.team!=team and not u.aboard and tag%BLOCK>=u.front and tag%BLOCK<u.people.size():
 			var m=u.people[tag%BLOCK]
@@ -189,7 +166,6 @@ func advance(s,u):
 		if allow and m.mark==NONE and m.watching==NONE and s.tick>=maxi(m.next_scan,m.rest):
 			var salt=s.rng.randi_range(0,39)
 			m.mark=find_infantry(s,u.team,m.at,reach,salt)
-			if m.mark==NONE:m.mark=find_car(s,u.team,m.at,reach)
 			if m.mark==NONE:
 				m.next_scan=s.tick+5+(i+u.id+s.tick)%6
 			else:
@@ -252,22 +228,17 @@ func advance(s,u):
 		rounds[u.team]+=1
 		actions[u.team][m.kit]+=1
 		var bias=(.56+.0044*u.morale)*falloff(dist,reach)
-		var landing=Landing.sample(s,m.at,m.aim_at,chance(m.kit,bias,vignette),s.rng.randf(),u.id*BLOCK+i,target_height(m.mark),m.mark<0)
+		var landing=Landing.sample(s,m.at,m.aim_at,chance(m.kit,bias),s.rng.randf(),u.id*BLOCK+i,target_height(m.mark))
 		var success=landing.w==Landing.ACTOR
 		s.events.append(["shot",m.at,m.aim_at,u.team,lerpf(m.motion.x,2.58,m.motion.y),success,s.tick,m.kit,m.series_step,u.id*BLOCK+i,m.mark,landing])
 		if not success:continue
 		m.successes+=1
 		hits[u.team]+=1
-		if m.mark<0:
-			var v=s.fleet.car(1-u.team,-m.mark)
-			v.hp=maxf(0.,v.hp-s.rng.randf_range(.11,.33))
-			v.flash=maxf(v.flash,.18)
-		else:
-			var unit=by_id[m.mark/BLOCK]
-			var person=unit.people[m.mark%BLOCK]
-			var loss=effect(m.kit,falloff(dist,reach),s.rng.randf())
-			var before=person.hp
-			s.apply_pressure(unit,person,loss,false,STRESS[m.kit],is_rifle(m.kit))
-			endured[unit.team]+=before-person.hp
+		var unit=by_id[m.mark/BLOCK]
+		var person=unit.people[m.mark%BLOCK]
+		var loss=effect(m.kit,falloff(dist,reach),s.rng.randf())
+		var before=person.hp
+		s.apply_pressure(unit,person,loss,false,STRESS[m.kit],is_rifle(m.kit))
+		endured[unit.team]+=before-person.hp
 	if u.aiming>0 and u.entrench<=0 and not u.waiting:
 		u.state="交火中" if u.last_shot+5>=s.tick else "瞄准中"

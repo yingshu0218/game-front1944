@@ -392,25 +392,7 @@ for x,z,l,side in walls:
   box(X,h,Z,.68 if side else 1.03,.15,1.03 if side else .68,(163,159,134))
 flush('Rail')
 
-def truck(x,z,flip):
- k=flip;paint=C(['616349','676749','4e5441','6c7052']);tire=tone('262522')
- box(x,.59,z,5.55,.46,2.1,tone(paint))
- box(x+.97*k,1.05,z,3.54,.6,2.12,tone(paint,.82))
- box(x+.98*k,1.64,z,3.47,1.04,2.02,tone('85805f'))
- box(x+.98*k,2.67,z,3.31,.15,1.87,tone('98936e'))
- box(x-1.42*k,1.05,z,1.17,1.45,2,tone(paint))
- box(x-1.42*k,2.48,z,1.36,.16,2.15,tone(paint,1.16))
- box(x-2.37*k,1,z,1.05,.68,1.61,tone(paint))
- box(x-2.91*k,1,z,.05,.6,1.12,tone('383b2d'));box(x-2*k,1.81,z,.1,.49,1.74,tone('37454a'))
- for j in [-1,1]:
-  box(x-1.42*k,1.82,z+.99*j,.84,.48,.08,tone('33444a'))
-  box(x-2.91*k,1.4,z+.81*j,.16,.23,.22,tone('ebd6a1'))
-  for i in [2,1,-1.92]:
-   rod((x+i*k,.57,z+j*.82),(x+i*k,.57,z+j*1.24),.56,.56,tire,10)
-   rod((x+i*k,.57,z+j*1.235),(x+i*k,.57,z+j*1.29),.3,.3,tone(paint),9)
-  for i in range(5):box(x+(.03+.61*i)*k,1.64,z+1.014*j,.066,1,.04,tone('625f49'))
- block(x,z,5.7,2.36)
-for x,z,k in [(-14,-3,1),(32,6,-1),(15,76,-1),(-32,-61,1),(78,-15,1),(-94,17,1),(116,5,-1),(-116,-6,1)]:truck(x,z,k)
+# The encounter keeps the village roads open for the infantry.
 for s in [-1,1]:
  x=121*s
  for j in [-1,1]:
@@ -430,7 +412,7 @@ for x,z in [(7,-5),(31,68),(-39,-62),(-23,6),(26,74),(-98,16),(-12,-19),(-120,-8
 for x,z in [(-46,51),(-52,57),(-58,45),(66,-62),(76,-72),(74,-61),(93,43),(-82,-57),(-14,50),(88,-31)]:
  rod((x,0,z),(x,2.1,z),1.85,1.61,tone('b49854'),11)
  rod((x,2.1,z),(x,3.6,z),1.91,.31,tone('ceac60'),11)
-flush("Convoy")
+flush("Farmstead")
 # Hedges & split rail fences
 for a,b,X,Z in hedges:
  l=int(math.hypot(X-a,Z-b));ang=math.atan2(Z-b,X-a)

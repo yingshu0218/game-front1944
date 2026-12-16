@@ -94,7 +94,7 @@ func apply(view,dt:float):
 	var z=view.zoom
 	var intimacy=1.-smoothstep(6.,26.,z)
 	var weather_changed=last!=weights or before_low!=view.lite
-	var filming=view.actor and ((view.lens and z<3.65) or view.rehearsing)
+	var filming=view.actor and (view.lens and z<3.65)
 	var zoom_factor=1.-smoothstep(4.,101.,z)
 	var fog=weights.z
 	var rain=weights.y
@@ -112,7 +112,7 @@ func apply(view,dt:float):
 		view.soil_mat.set_shader_parameter("skies",weights)
 		view.meadow.shader.set_shader_parameter("rain",rain)
 		for batch in view.cutaways:batch.set_shader_parameter("skies",weights)
-		for actors in [view.ranks,view.marchers]:
+		for actors in [view.ranks]:
 			actors.mat.set_shader_parameter("weather",weights)
 			actors.distant.set_shader_parameter("weather",weights)
 	light.light_energy=weights.dot(Vector3(.723,.423,.498) if winter else Vector3(.753,.412,.532))+.027*intimacy

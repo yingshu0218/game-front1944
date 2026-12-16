@@ -22,11 +22,10 @@ class Resting:
 static func event(s,u,m,final_loss=false):
 	if final_loss:
 		m.lost_at=s.tick
-		if not s.contact_system.vignette:
-			# Retain a finished pose separately from the roster, including when
-			# the original group leaves play. Active people get buffer priority.
-			if s.resting.size()>=STILL_LIMIT:s.resting.pop_front()
-			s.resting.append(Resting.new(u,m,u.people.find(m),s.tick))
+		# Retain a finished pose separately from the roster, including when
+		# the original group leaves play. Active people get buffer priority.
+		if s.resting.size()>=STILL_LIMIT:s.resting.pop_front()
+		s.resting.append(Resting.new(u,m,u.people.find(m),s.tick))
 	var first=null
 	var second=null
 	var nearest=24.

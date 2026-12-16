@@ -6,8 +6,6 @@ const Relay=preload("res://src/squad_relay.gd")
 ## Simulation time is independent of the display rate. Coordinates are map X/Z.
 const Roster=preload("res://src/roster.gd")
 const Pose=preload("res://src/posture.gd")
-const Fleet=preload("res://src/fleet.gd")
-var fleet=Fleet.new()
 const Relief=preload("res://src/relief.gd")
 var relief=Relief.new()
 var traffic=preload("res://src/passage.gd").new()
@@ -15,25 +13,21 @@ var behavior=preload("res://src/behavior.gd").new()
 const Contact=preload("res://src/contact.gd")
 var contact_system=Contact.new()
 var sight=preload("res://src/sight.gd").new()
-var heads=[[0,0,0],[0,0,0]]
-var planned=[[0,0,0],[0,0,0]]
-var demand=[[0.,0.,0.],[0.,0.,0.]]
-var shifts=[0,0]
-const BASE = 0
-const FIELD = 1
-const LAB = 2
-const STEP = 0.1
-const LIMIT = 600.0
-const HALF = Vector2(144,108)
-const POSTS = [Vector2(-20,-62),Vector2.ZERO,Vector2(20,62)]
-const LOCATIONS = ["苹果园","圣弥村","货运站"]
-const KEYS = ["A","B","C"]
-const HOMES = [Vector2(-118,0), Vector2(118,0)]
-const TYPES = ["步兵班","工兵班","救护组"]
-const KINDS = ["营房","仓库","救护站"]
-const COST = [75,55,65]
-const TROOP_COST = Roster.COST
-const POSITIONS = ["左","中","右"]
+# The encounter has a single village square. The 4 stable entries per
+# side double as camera targets even if a whole squad is incapacitated.
+const STEP=.1
+const HALF=Vector2(144,108)
+const POSTS=[Vector2.ZERO]
+const LOCATIONS=["圣弥村"]
+const KEYS=["村口"]
+const HOMES=[Vector2(-56,0),Vector2(56,0)]
+const STARTS=[Vector2(48,-16),Vector2(45,0),Vector2(48,16),Vector2(55,0)]
+const FIGHT_TIME=240.
+const HOLD_TIME=60.
+var heads=[[0],[0]]
+var groups=[[],[]]
+var initial=[0,0]
+var ended_by=""
 
 const Stride=preload("res://src/stride_action.gd")
 const Response=preload("res://src/reaction_motion.gd")
@@ -253,11 +247,9 @@ class Unit:
 	var front := 0
 	var extent := 0.
 	var range_now := -1.
-	var edge := .0
 	var check_space := 0
 	var contact_hold := false
 	var arriving := false
-	var cross_scene := false
 	var shift_after := 0
 	var beat_after := 0
 	var line_dir := Vector2.ZERO
@@ -308,9 +300,18 @@ class Unit:
 	func total():
 		return alive+hurt
 
-var mode := FIELD
-var side := 0
-var max_people := 200
+	# Rescue crews can be away from the formation anchor for the
+	# entire carry. The map and follow camera use actual actor positions.
+	func visible_center(alpha:float)->Vector2:
+		var center=Vector2.ZERO
+		var count=0
+		for m in people:
+			if m.lost or (alive>0 and m.wounded>0.):continue
+			center+=m.visible_at(alpha)
+			count+=1
+		return center/count if count>0 else pos
+
+var side:=0
 var tick := 0
 var age := 0.0
 var units := []
@@ -319,16 +320,11 @@ var injuries := [0,0]
 var rescued := [0,0]
 var fallen := [0,0]
 var score := [0.0,0.0]
-var supplies := [165.0,165.0]
-var cooldown := [0.,0.]
-var control := [0.,0.,0.]
-var owner := [-1,-1,-1]
-var structures := []
-var queues := [[],[]]
+var control=[0.]
+var owner=[-1]
 var events := []
 var dispatch := []
 var winner := -1
-var editing := false
 var rng := RandomNumberGenerator.new()
 var grid := AStarGrid2D.new()
 var cover_tiles := {}
@@ -393,31 +389,22 @@ func nearest(p):
 		if best.is_finite(): return best
 	return Vector2.ZERO
 
-func start(chosen,count,player,seed_value=441):
-	resting.clear()
-	rng.seed = seed_value
-	mode = chosen
-	max_people = int(count/2)
-	side = player
-	editing = mode==LAB
-	fleet.init(self,land)
+func start(seed_value:int=194407):
+	assert(units.is_empty())
+	rng.seed=seed_value
 	for team in 2:
-		var layout=Roster.layout(team,max_people-(20 if mode==BASE else 0))
-		for j in layout.size():
-			var lane = j%3
-			var idx = int(j/3)
-			var spread = (idx%3-1)*13.2
-			var center = 59 if mode==LAB else (91 if mode==BASE else 69)
-			var p = Vector2((center+int(idx/3)*14)*(-1 if team==0 else 1), (lane-1)*59+spread)
-			p += Vector2(rng.randf_range(-2.2,2.2),rng.randf_range(-1,1))
-			var u = spawn(team,layout[j].x,p,lane,layout[j].y)
-			u.auto = true
-	for u in units:
-		for member in u.people:
-			steer_around_cars(member)
-			member.prev=member.at
+		for slot in STARTS.size():
+			var pos=STARTS[slot]
+			if team==0:pos.x=-pos.x
+			var u=spawn(team,Roster.AID if slot==3 else Roster.INF,pos,slot)
+			groups[team].append(u)
+			initial[team]+=u.people.size()
 	refresh_numbers()
-	dispatch.append(["已部署 • "+str(troops[0]+troops[1])+" 人",age])
+	for team in 2:
+		set_objective(groups[team],POSTS[0],team)
+		groups[team][3].decision=0
+	contact_system.prepare(self)
+	events.clear()
 
 func spawn(team,kind,p,lane,amount=0):
 	if amount<=0:amount=Roster.size_of(team,kind)
@@ -511,18 +498,17 @@ func clear_objective(u):
 	u.check_space=0
 	u.decision=tick
 
-func set_objective(group,p:Vector2) -> int:
+func set_objective(group,p:Vector2,issuer:int=0) -> int:
 	if not p.is_finite() or absf(p.x)>HALF.x or absf(p.y)>HALF.y:return 0
 	var count=0
 	for u in group:
-		if u.team!=side or u.aboard or u.alive<=0 or not units.has(u):continue
+		if u.team!=issuer or u.aboard or u.alive<=0 or not units.has(u):continue
 		if u.kind==Roster.AID:continue
 		var task=AreaOrder.new()
 		task.setup(self,p)
 		if u.mission and u.mission.center.is_equal_approx(task.center):
 			count+=1
 			continue
-		if u.waiting:fleet.cancel(self,fleet.car(u.team,0))
 		clear_objective(u)
 		u.mission=task
 		u.auto=true
@@ -548,278 +534,48 @@ func set_objective(group,p:Vector2) -> int:
 		count+=1
 	return count
 
-func move(group,p):
-	var columns = maxi(1,ceili(sqrt(group.size())))
-	for i in group.size():
-		var u = group[i]
-		if u.aboard:continue
-		clear_objective(u)
-		if u.waiting:fleet.cancel(self,fleet.car(u.team,0))
-		relief.cancel(self,u)
-		contact_system.stop(u,tick)
-		u.arriving=false
-		u.relay.reset(u,tick,5)
-		u.goal=-1
-		var row = int(i/columns)
-		var count = mini(columns,group.size()-row*columns)
-		var offset = Vector2((row-floorf((group.size()-1.)/columns)*.5)*9.,(i%columns-(count-1)*.5)*10.5)
-		var q = nearest(p+offset)
-		if editing:
-			u.pos = q
-			u.dest = q
-			u.path.clear()
-			for m in u.people:
-				m.at = nearest(q+m.slot)
-				m.prev = m.at
-		else:
-			u.auto = false
-			route(u,q,"前往")
-
-func command(group,key):
-	for u in group:
-		if u.aboard:continue
-		if u.waiting:
-			if key=="auto":continue
-			fleet.cancel(self,fleet.car(u.team,0))
-		clear_objective(u)
-		u.relay.reset(u,tick,4)
-		for member in u.people:Reflex.cancel(behavior,member)
-		if key in ["dig","back"]:
-			relief.cancel(self,u)
-			behavior.reset_unit(u,tick)
-			contact_system.stop(u,tick)
-		u.goal=-1
-		u.assigned=-1
-		u.auto = key=="auto"
-		if key=="hold" and not editing:Pose.signal_stop(u,tick)
-		if key=="auto": u.decision=tick
-		elif key=="back":
-			route(u,HOMES[u.team]+Vector2(0,clampf(u.pos.y*.5,-45,45)),"撤回")
-			u.morale = maxf(u.morale,32.)
-		else:
-			u.dest = u.pos
-			u.path.clear()
-			u.retreat = 0.
-			u.order = "驻守"
-			u.state = "驻守"
-			if key=="dig" and not u.dug:
-				u.entrench = 3. if u.kind==1 else 7.
-				u.state = "构筑中"
-			else: u.entrench=0.
-
-func coordinate():
-	# Update quotas from the current three objectives. Keep a minimum team presence
-	# and assign the closest available group when another point needs help.
-	for t in 2:
-		var free=[]
-		var count=0
-		planned[t]=[0,0,0]
-		for u in units:
-			if u.team!=t or u.alive<=0:continue
-			if u.kind==Roster.AID:
-				u.assigned=u.lane
-				continue
-			if u.mission:
-				if u.mission.post>=0:
-					count+=1
-					planned[t][u.mission.post]+=1
-				continue
-			count+=1
-			var n=u.goal if u.goal>=0 else u.lane
-			if u.aboard or u.waiting or u.medwork>0 or not u.auto or u.retreat>0 or u.until>tick:
-				if u.auto:planned[t][n]+=1
-				else:
-					for k in 3:
-						if u.dest.distance_to(POSTS[k])<20:planned[t][k]+=1
-				continue
-			free.append(u)
-		var total=0.
-		for j in 3:
-			var own=owner[j]==t
-			var enemy=heads[1-t][j]
-			var percent=control[j]*(1 if t==0 else -1)
-			var need=1.+minf(.6,enemy*.009)+(.38 if percent<-.3 else 0.)
-			if own:need=.60+minf(.95,enemy*.018)
-			if own and enemy>heads[t][j]:need+=.37
-			if enemy>0 and heads[t][j]==0:need+=.17
-			demand[t][j]=need
-			total+=need
-		for j in 3:demand[t][j]*=count/total
-		while not free.is_empty():
-			var pick=0
-			for j in range(1,3):
-				if demand[t][j]-planned[t][j]>demand[t][pick]-planned[t][pick]:pick=j
-			var first
-			var best=INF
-			for u in free:
-				var c=u.pos.distance_to(POSTS[pick])
-				if u.goal==pick:c-=21.
-				if u.lane==pick:c-=7.
-				if u.contact and u.goal!=pick:c+=33.
-				if u.dug and u.goal!=pick:c+=20.
-				if u.kind==2 and u.lane!=pick:c+=12.
-				if c<best:
-					best=c
-					first=u
-			free.erase(first)
-			first.assigned=pick
-			planned[t][pick]+=1
-			if first.goal>=0 and first.goal!=pick:
-				first.decision=tick+rng.randi_range(0,12)
-				first.until=tick+155
-
-func auto_plan(u):
-	u.decision=tick+rng.randi_range(31,58)
-	if u.retreat>0. or u.aboard or u.waiting:return
-	var n=u.assigned if u.assigned>=0 else u.lane
-	u.care=false
-	if u.kind==2:
-		var best=-INF
-		var place
-		for friend in units:
-			if friend.team!=u.team or friend.hurt==0 or friend.aboard or friend==u:continue
-			for m in friend.people:
-				if m.wounded<=0. or m.lost or m.job!=0:continue
-				var distance=u.pos.distance_to(m.at)
-				if distance>40:continue
-				var value=friend.hurt*2.+(3. if friend.alive==0 else 0.)-distance*.116
-				if value>best:
-					best=value
-					place=m.at
-		if place!=null:
-			u.care=true
-			if u.pos.distance_to(place)>10:
-				route(u,place.lerp(u.pos,.17),"赶往救护")
-			else:
-				u.dest=u.pos
-				u.path.clear()
-				u.order="就地救护"
-			return
-	var settled=u.pos.distance_to(POSTS[n])<20
-	if u.goal==n and (not u.path.is_empty() or settled):
-		var inside=u.pos.distance_to(POSTS[n])<14.7
-		if inside or owner[n]==u.team or not u.path.is_empty():
-			if u.path.is_empty() and not u.dug and u.entrench<=0 and u.kind==1:u.entrench=3.
-			if u.path.is_empty() and not u.dug:u.order="驻守"
-			return
-	if u.goal>=0 and u.goal!=n:shifts[u.team]+=1
-	u.goal=n
-	# Spread automatic goals across unoccupied map cells, preserving both team colours.
-	var sign_x=-1. if u.team==0 else 1.
-	var best=-INF
-	var offset=Vector2.ZERO
-	for i in 20:
-		var col=i/7
-		var row=i%7
-		var local=Vector2(sign_x*(9.6+col*4.6), (row-3)*5.9+(col%2)*2.1)
-		var to=POSTS[n]+local
-		if not valid(to): continue
-		var space=12.0
-		for other in units:
-			if other==u or other.alive<=0 or other.team!=u.team:continue
-			space=minf(space,other.dest.distance_to(to))
-		var weight=space-.29*local.length()+rng.randf_range(-.8,.8)
-		if local.length()>14.6 and owner[n]!=u.team:weight-=6.
-		if u.kind==1 and owner[n]==u.team:weight+=1.2*col
-		if u.kind==2:weight+=col*1.35
-		if weight>best:
-			best=weight
-			offset=local
-	offset+=Vector2(rng.randf_range(-.35,.35),rng.randf_range(-.35,.35))
-	route(u,POSTS[n]+offset,"争夺 "+KEYS[n])
-
-func existing(team,kind,ready=true):
-	for s in structures:
-		if s.team==team and s.kind==kind and (not ready or s.timer<=0):return true
-	return false
-
-func site_error(team,p):
-	if p.distance_to(HOMES[team])>42: return "请在己方营地 42 米内选址"
-	if abs(p.x)>139 or abs(p.y)>103: return "位置超出地图"
-	for r in blockers:
-		if r.grow(4.5).has_point(p): return "此处已有建筑"
-	for s in structures:
-		if p.distance_to(s.pos)<9.99: return "离已有设施太近"
-	if p.distance_to(HOMES[team])<6:return "此处是指挥所"
-	return ""
-
-func build(team,kind,p):
-	if existing(team,kind,false):return "该设施已建或正在建设"
-	if supplies[team]<COST[kind]:return "物资不足"
-	var reason=site_error(team,p)
-	if reason!="":return reason
-	supplies[team]-=COST[kind]
-	structures.append({"pos":p,"team":team,"kind":kind,"timer":8.0})
-	return ""
-
-func reserve(team):
-	var places=max_people-troops[team]-injuries[team]
-	for delivery in queues[team]:places-=delivery.count
-	return places
-
-func aid_count(team):
+# The aid group has no capture order. Follow the actual available
+# squads, not the village marker. A relief job owns movement until done.
+func plan_aid(u):
+	u.decision=tick+10
+	if u.retreat>0. or u.medwork>0 or u.kind!=Roster.AID:return
+	var center=Vector2.ZERO
 	var count=0
-	for u in units:
-		if u.team==team and u.kind==Roster.AID:count+=u.total()
-	for delivery in queues[team]:
-		if delivery.kind==Roster.AID:count+=delivery.count
-	return count
-
-func recruit(team,kind):
-	var size=Roster.size_of(team,kind)
-	var cost=TROOP_COST[team][kind]
-	if mode==BASE:
-		if not existing(team,0): return "请先建好营房"
-		if reserve(team)<size:return "编制不足，需要 %d 个名额"%size
-		if kind==Roster.AID and aid_count(team)+size>Roster.MEDICS:return "救护编制已满，每方最多 6 人"
-		if supplies[team]<cost:return "物资不足"
-		supplies[team]-=cost
-		queues[team].append({"kind":kind,"count":size,"timer":6.0})
-	elif editing:
-		if reserve(team)<size:return "需要 %d 个空位，可先移除班组"%size
-		spawn(team,kind,HOMES[team]+Vector2(0,rng.randf_range(-10,10)),serial%3)
-		refresh_numbers()
-	return ""
-
-func boost(group):
-	if cooldown[side]>0:return "整备尚未就绪"
-	if group.is_empty():return "请先选择班组"
-	for u in group:
-		u.morale=100.
-		u.aid=12.
-	cooldown[side]=55.
-	return ""
-
-func logistics():
-	for s in structures:
-		if s.timer>0:
-			s.timer=maxf(0.,snappedf(s.timer-STEP,.01))
-			if s.timer<=0:
-				sight.add(Rect2(s.pos-Vector2(3.5,2.9),Vector2(7.,5.8)))
-				if s.team==side:dispatch.append([KINDS[s.kind]+" 已就绪",age])
-	for team in 2:
-		var gain = .78 + (.68 if existing(team,1) else 0.)
-		for o in owner:
-			if o==team:gain+=.46
-		supplies[team]=minf(999.,supplies[team]+gain*STEP)
-		if not queues[team].is_empty():
-			var job=queues[team][0]
-			job.timer=maxf(0.,snappedf(job.timer-STEP,.01))
-			if job.timer<=0:
-				queues[team].pop_front()
-				var u=spawn(team,job.kind,HOMES[team]+Vector2(0,rng.randf_range(-8,8)),serial%3)
-				u.auto = true
-				if u.team==side:dispatch.append([TYPES[u.kind]+" 已抵达营地",age])
-		if team!=side and tick%60==0:
-			for i in 3:
-				if not existing(team,i,false):
-					build(team,i,HOMES[team]+Vector2((i-1)*13,26.))
-					break
-			var prioritize=fleet.armor.ready_count(team)<=2 and existing(team,1) and supplies[team]<108. and troops[team]>30
-			if tick%120==0 and not prioritize:
-				var recruit_kind=0 if reserve(team)>=Roster.size_of(team,0) else 1
-				if aid_count(team)<=Roster.MEDICS-2 and (injuries[team]>1 or reserve(team)<8):recruit_kind=2
-				recruit(team,recruit_kind)
+	var patient=null
+	var best=INF
+	for friend in groups[u.team]:
+		if friend.kind==Roster.INF and friend.alive>0:
+			count+=1
+			center+=friend.pos
+		for m in friend.people:
+			if m.lost or m.wounded<=0. or m.job!=0:continue
+			var cost=u.pos.distance_to(m.at)+m.wounded*.46
+			if cost<best:
+				patient=m
+				best=cost
+	var dest=u.pos
+	u.care=patient!=null
+	if patient:
+		dest=patient.at
+		if u.pos.distance_to(dest)<11. and sight.clear(u.pos,dest):
+			u.path.clear()
+			u.dest=u.pos
+			u.order="就地救护"
+			return
+	elif count>0:
+		dest=center/count+Vector2(-9. if u.team==0 else 9.,0.)
+		if u.pos.distance_to(dest)<3.8:
+			u.path.clear()
+			u.dest=u.pos
+			u.order="随队待命"
+			return
+	else:
+		u.path.clear()
+		u.order="待命"
+		return
+	dest=nearest(dest)
+	if u.path.is_empty() or u.dest.distance_to(dest)>3. or u.order=="重整":
+		route(u,dest,"赶往救护" if patient else "跟随步兵",true)
 
 func march(u):
 	if u.alive<=0: return
@@ -827,7 +583,7 @@ func march(u):
 		u.last=u.pos
 		return
 	if u.mission:u.mission.plan(self,u)
-	elif u.auto and u.medwork==0 and u.decision<=tick:auto_plan(u)
+	elif u.auto and u.kind==Roster.AID and u.medwork==0 and u.decision<=tick:plan_aid(u)
 	var paused=reflex.prepare(self,u)
 	u.last = u.pos
 	u.retreat=maxf(0.,u.retreat-STEP)
@@ -881,22 +637,8 @@ func march(u):
 	if u.retreat>0:u.state="重整队伍"
 
 var occupied={}
-func steer_around_cars(person):
-	for v in fleet.mobile:
-		if not v.active or person.at.distance_squared_to(v.body)>25.:continue
-		var tangent=Vector2.from_angle(v.angle)
-		var d=person.at-v.body
-		var side=Vector2(-tangent.y,tangent.x)
-		var x=d.dot(tangent)
-		var y=d.dot(side)
-		var radius=2.37 if v.kind==5 else (2.16 if v.kind==4 else 1.98)
-		if absf(x)>3.92 or absf(y)>radius:continue
-		var sign_y=1. if y>=0 else -1.
-		var q=person.at+side*sign_y*(radius+.05-absf(y))
-		if valid(q):person.at=q
-
 func formation_point(u,m,index) -> Vector2:
-	var q = u.pos+(m.slot if u.cross_scene else m.slot.rotated(u.facing-u.team*PI))
+	var q = u.pos+m.slot.rotated(u.facing-u.team*PI)
 	if u.formation==1:
 		q=u.pos+Vector2((index%2-.5)*2.02,(index/2-(ceili(u.people.size()*.5)-1)*.5)*2.13).rotated(u.facing-PI*.5)
 	elif u.formation==2:
@@ -948,18 +690,11 @@ func follow(u,m,index):
 		return
 	var evading=m.evade>=Reflex.DUCK
 	var q = formation_point(u,m,index)
-	if u.waiting:
-		var v=fleet.car(u.team,0)
-		if v.phase==Fleet.BOARD:
-			q=v.body+Vector2(-3.4-(index%4)*.38,(index-(u.people.size()-1)*.5)*.46).rotated(v.angle)
 	if evading:q=Reflex.destination(self,m)
 	elif m.relay_role!=Relay.FREE:
 		q=Relay.point(self,m)
 	else:q=m.at if farewell else behavior.adjust(self,u,m,q,index)
-	if u.edge>0.:
-		q.x=minf(q.x,-u.edge) if u.team==0 else maxf(q.x,u.edge)
-		q=behavior.clamp_street(q,u.team)
-	elif u.contact_hold:
+	if u.contact_hold:
 		var extra=(q-u.pos).dot(u.line_dir)-3.5
 		if extra>0. and m.seat<0:q-=u.line_dir*extra
 	var stressed=m.hesitate>tick or m.stagger_until>tick
@@ -1059,9 +794,6 @@ func follow(u,m,index):
 			return
 		next=m.at.move_toward(m.detour[0],m.speed*STEP)
 		if next==m.detour[0]:m.detour.remove_at(0)
-	if u.edge>0. and not carrying:
-		next.x=minf(next.x,-u.edge) if u.team==0 else maxf(next.x,u.edge)
-	if u.edge>0. and not carrying:next=behavior.clamp_street(next,u.team)
 	if valid(next):
 		m.at=next
 		var dist=m.at.distance_to(m.prev)
@@ -1077,7 +809,6 @@ func follow(u,m,index):
 		if m.watching!=-1 and m.aim_at.is_finite() and not stressed and not m.yielding:
 			m.face=(m.aim_at-m.at).angle()
 		elif u.contact or u.shock>tick:m.face=u.look+.11*sin(m.gait+index*5.)
-		elif u.waiting:m.face=(fleet.car(u.team,0).body-m.at).angle()
 		elif u.alert>tick:m.face=u.look+.21*sin(m.gait+index*4.3)
 		else:m.face=Response.observe(u,m,index,tick)
 	# Speed up into the turn, then brake before the desired heading.
@@ -1099,32 +830,26 @@ func follow(u,m,index):
 		m.work_kind=3
 	elif m.work_kind==3:m.work_kind=1
 	if not carrying:
-		steer_around_cars(m)
 		if not attending:occupied[Vector2i((m.at/.97).round())]=m.at
 	m.cover = m.settled or cover_tiles.has(cell(m.at))
 
 func recover(u):
 	var med=u.aid>0. or (u.kind==2 and u.alive>0)
 	if u.hurt>0:
-		var car=fleet.car(u.team,1)
 		for m in u.people:
 			if m.wounded<=0. or m.lost:continue
 			if m.on_bed:continue
-			var mobile=not m.assigned_medic and car.speed<1. and m.at.distance_squared_to(car.body)<=Fleet.TREAT_RADIUS*Fleet.TREAT_RADIUS
-			var aided=u.aid>0. and not m.assigned_medic
-			aided=aided or m.treated
-			if not m.assigned_medic and mode==BASE and existing(u.team,2) and m.at.distance_to(HOMES[u.team])<50:aided=true
-			med=med or mobile or aided
+			var aided=m.treated or (u.aid>0. and not m.assigned_medic)
+			med=med or aided
 			m.wounded-=STEP
-			if mobile or aided or m.attended:
-				m.hp+=STEP*(.34 if mobile else (.22 if aided else (.024 if u.contact else .083)))
+			if aided or m.attended:
+				m.hp+=STEP*(.22 if aided else (.024 if u.contact else .083))
 				if m.hp>=.78:
 					m.wounded=0.
 					if m.down>.0:m.rise_tick=tick
 					m.hp=.78
 					m.detour.clear()
 					rescued[u.team]+=1
-					if mobile:fleet.treated[u.team]+=1
 					events.append(["aid",m.at,u.team])
 					continue
 			if m.wounded<=0:
@@ -1173,17 +898,14 @@ func apply_pressure(other,person,points,force,strain=.47,heavy_stagger=false):
 		Reactions.event(self,other,person,person.lost)
 
 func capture():
-	for n in 3:
+	for n in POSTS.size():
 		var head=[0,0]
 		for u in units:
-			if u.aboard or u.alive<=0 or u.pos.distance_squared_to(POSTS[n])>pow(15.+u.extent,2):continue
+			if u.kind==Roster.AID or u.alive<=0 or u.pos.distance_squared_to(POSTS[n])>pow(15.+u.extent,2):continue
 			for i in range(u.front,u.people.size()):
 				var m=u.people[i]
 				if not m.lost and m.wounded<=0. and m.at.distance_squared_to(POSTS[n])<=225.:
 					head[u.team]+=1
-		for v in fleet.armor.roster:
-			if v.active and v.body.distance_squared_to(POSTS[n])<225:
-				head[v.team]+=Fleet.Armor.WEIGHT[v.kind]
 		for t in 2:heads[t][n]=head[t]
 		var gap = head[0]-head[1]
 		var before = owner[n]
@@ -1199,15 +921,11 @@ func capture():
 		if owner[n]>=0:score[owner[n]]+=STEP
 
 func step():
-	if winner>=0 or editing:return
+	if winner>=0:return
 	tick+=1
 	while not resting.is_empty() and resting[0].until<=tick:resting.pop_front()
 	age=tick*STEP
-	for i in 2:cooldown[i]=maxf(0,cooldown[i]-STEP)
-	if mode==BASE:logistics()
 	occupied.clear()
-	if tick%56==1:coordinate()
-	fleet.step(self)
 	relief.step(self)
 	reflex.begin(self)
 	for u in units:
@@ -1218,20 +936,11 @@ func step():
 	traffic.begin(self)
 	for u in units:
 		if u.aboard:continue
-		var riding=fleet.boarded_count(u)
 		for j in u.people.size():
 			var member=u.people[j]
 			follow(u,member,j)
-			if j>=riding:traffic.admit(self,u,member)
+			traffic.admit(self,u,member)
 	traffic.solve(self)
-	# Crowd corrections cannot push the two sides over a scenario boundary.
-	for u in units:
-		if u.edge<=0.:continue
-		for m in u.people:
-			m.at.x=minf(m.at.x,-u.edge) if u.team==0 else maxf(m.at.x,u.edge)
-			if not m.on_bed and not m.lost and m.wounded<=0.:
-				var clear=behavior.clamp_street(m.at,u.team)
-				if valid(clear):m.at=clear
 	for u in units:
 		if u.aboard:continue
 		for j in u.people.size():
@@ -1245,19 +954,23 @@ func step():
 		if u.total()>0 and not u.aboard:
 			contact_system.advance(self,u)
 			behavior.finish(self,u)
-	fleet.armor.step(self)
 	reflex.collect(self,first_event)
 	refresh_numbers()
-	if tick%30==0:
-		units=units.filter(func(u):return u.total()>0 or u.people.any(func(m):return m.fall>tick))
 	capture()
 	for u in units:
 		if u.mission:u.mission.observe(self,u)
 	while dispatch.size()>3 or not dispatch.is_empty() and age-dispatch[0][1]>7.:dispatch.pop_front()
-	var done=[false,false]
-	for i in 2:
-		done[i]=troops[i]==0 and queues[i].is_empty() and fleet.armor.ready_count(i)==0
-	if done[0]!=done[1]:winner=1 if done[0] else 0
-	if (age>=600. or done[0] or score.max()>=LIMIT) and winner<0:
-		winner = 0 if score[0]>score[1] else (1 if score[1]>score[0] else 2)
+	finish_if_ready()
 
+func finish_if_ready():
+	var remaining=[0,0]
+	for u in units:
+		if u.kind==Roster.INF:remaining[u.team]+=u.total()
+	# Downed members are still part of their squad while they can be
+	# rescued. Two medics left alone cannot occupy the square or stall a win.
+	if remaining.min()==0:
+		winner=2 if remaining.max()==0 else int(remaining[0]==0)
+		ended_by="步兵退出战斗"
+	elif score.max()>=HOLD_TIME or age>=FIGHT_TIME:
+		winner=2 if is_equal_approx(score[0],score[1]) else int(score[1]>score[0])
+		ended_by="累计控制达标" if age<FIGHT_TIME else "遭遇战结束"

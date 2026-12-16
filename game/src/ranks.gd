@@ -226,12 +226,11 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 	for u in visible_groups:
 		var still=u is Reactions.Resting
 		if not still and u.aboard:continue
-		var boarding=0 if still else sim.fleet.boarded_count(u)
 		for index in u.people.size():
 			var m=u.people[index]
 			if still:
 				if sim.tick<m.fall or m.down<.999:continue
-			elif (m.lost and m.fall<=sim.tick) or index<boarding:continue
+			elif (m.lost and m.fall<=sim.tick):continue
 			if shade>=580:continue
 			var d=focus.distance_squared_to(m.at)
 			if d>radius*radius:continue
