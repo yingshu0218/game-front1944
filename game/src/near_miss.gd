@@ -68,6 +68,9 @@ func notice(s,a:Vector2,b:Vector2,team:int,wall:bool):
 			if amount>m.near_peak:
 				m.near_peak=amount
 				m.near_from=a
+				m.notice_origin=a
+				m.notice_until=s.tick+14
+				if u.auto and u.kind==s.Roster.INF:u.alert=maxi(u.alert,m.notice_until)
 				m.near_point=source
 			m.near_load=minf(1.6,m.near_load+amount*.63)
 
@@ -96,7 +99,8 @@ func respond(s,u,m,i:int):
 	# Only count a reserved place when it is a few steps away.
 	# Retain it and approach low instead of abandoning it in the open.
 	var committed=m.seat>=0 and m.at.distance_squared_to(s.behavior.spots[m.seat])<9.
-	var sheltered=m.settled or committed or m.motion.y>.43 or u.dug or u.stance==s.Pose.GROUND
+	var screened=(m.settled or committed) and (m.notice_until<=t or s.behavior.faces(m,m.near_from))
+	var sheltered=screened or m.motion.y>.43 or u.dug or u.stance==s.Pose.GROUND
 	var strong=m.near_peak>.83*m.nerve or m.near_load>.89*m.nerve
 	var light=sheltered or (not moving and not strong) or u.retreat>0. or u.order in ["撤回","重整"]
 	m.evade_side=-1. if Vector2.from_angle(m.heading).cross(m.near_point-m.at)>0. else 1.
@@ -119,7 +123,7 @@ func respond(s,u,m,i:int):
 	m.detour.clear()
 	s.contact_system.release(m,t+3)
 	m.evade_stop=Relay.stop_point(s,m)
-	if m.seat>=0 and not m.settled:s.behavior.release(m)
+	if m.seat>=0:s.behavior.release(m)
 	if strong and u.auto and u.stance==s.Pose.FREE:
 		s.behavior.choose(s,u,m,m.at,false,m.near_from)
 		if m.seat>=0:

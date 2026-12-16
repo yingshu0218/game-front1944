@@ -23,7 +23,7 @@ func add_edges(s,b,rect:Rect2,unique):
 					if not s.valid(root) or not s.valid(tip) or not s.valid(root.lerp(tip,.5)):continue
 					if not s.sight.clear(root,tip+slide*EYE_SHIFT):continue
 					var index=b.spots.size()
-					b.add(s,root,"建筑墙角",unique,wall)
+					b.add(s,root,"建筑墙角",unique,wall,rect,true)
 					if b.spots.size()>index:exits[index]=tip
 					break
 
@@ -45,7 +45,8 @@ func index_slots(b):
 					var a=b.spots[j]
 					if a.distance_squared_to(p)>56.25:continue
 					var z=exits.get(j,a)
-					if segment_gap(p,q,a,z)<3.29:
+					var same_tree=b.source[i]=="树旁" and b.source[j]=="树旁" and b.bounds.has(i) and b.bounds[i]==b.bounds.get(j)
+					if same_tree or segment_gap(p,q,a,z)<3.29:
 						conflicts[i].append(j)
 						conflicts[j].append(i)
 

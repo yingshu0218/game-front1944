@@ -10,13 +10,16 @@ var spots=PackedVector2Array()
 var normals=PackedVector2Array()
 var source=PackedStringArray()
 var taken={}
+# All kinds of shelter have a finite footprint. Keep low props in
+# bounds separately so a building never triggers a low-wall animation.
+var footprint={}
 var bounds={}
 var count_claimed=0
 var count_arrived=0
 var count_waits=0
 var count_ducks=0
 var count_reforms=0
-func add(s,p:Vector2,label:String,unique,normal=Vector2.ZERO,boundary=Rect2()):
+func add(s,p:Vector2,label:String,unique,normal=Vector2.ZERO,boundary=Rect2(),building=false):
 	if not s.valid(p):return
 	var key=Vector2i((p/1.36).round())
 	if unique.has(key):return
@@ -24,7 +27,10 @@ func add(s,p:Vector2,label:String,unique,normal=Vector2.ZERO,boundary=Rect2()):
 	var b=Vector2i((p/BIN).floor())
 	if not bins.has(b):bins[b]=[]
 	bins[b].append(spots.size())
-	if boundary.has_area():bounds[spots.size()]=AABB(Vector3(boundary.position.x,-1.,boundary.position.y),Vector3(boundary.size.x,2.,boundary.size.y))
+	if boundary.has_area():
+		var box=AABB(Vector3(boundary.position.x,-1.,boundary.position.y),Vector3(boundary.size.x,2.,boundary.size.y))
+		footprint[spots.size()]=box
+		if not building:bounds[spots.size()]=box
 	spots.append(p)
 	normals.append(normal)
 	source.append(label)
@@ -37,9 +43,9 @@ func index_scene(s):
 		var mid=r.get_center()
 		for sign0 in [-1,1]:
 			for i in maxi(1,int(r.size.x/2.1)):
-				add(s,Vector2(r.position.x+1.15+2.1*i,mid.y+sign0*(r.size.y*.5+1.89)),"建筑旁",unique)
+				add(s,Vector2(r.position.x+1.15+2.1*i,mid.y+sign0*(r.size.y*.5+1.89)),"建筑旁",unique,Vector2(0.,sign0),r,true)
 			for i in maxi(1,int(r.size.y/2.1)):
-				add(s,Vector2(mid.x+sign0*(r.size.x*.5+1.89),r.position.y+1.15+2.1*i),"建筑旁",unique)
+				add(s,Vector2(mid.x+sign0*(r.size.x*.5+1.89),r.position.y+1.15+2.1*i),"建筑旁",unique,Vector2(sign0,0.),r,true)
 	for piece in s.land.shelter:
 		var center=Vector2(piece[0],piece[1])
 		var length=maxf(piece[2],piece[3])
@@ -51,14 +57,51 @@ func index_scene(s):
 			for side in [-1,1]:
 				var p=center+dir*((i+.5)*length/amount-length*.5)+dir.orthogonal()*side*(1.9 if hedge else 1.24)
 				add(s,p,"树篱边" if hedge else "矮墙旁",unique,dir.orthogonal()*side,boundary)
+		# A long wall parallel to the view offers no protection along
+		# its flank. Its actual end may still screen one person.
+		for side in [-1.,1.]:
+			var p=center+dir*side*(length*.5+1.09)
+			add(s,p,"树篱边" if hedge else "矮墙旁",unique,dir*side,boundary)
 	for t in s.land.trees:
-		for side in [-1,1]:
-			var p=Vector2(t[0],t[1])
-			add(s,p+Vector2(side*1.12,0.),"树旁",unique,Vector2(side,0.),Rect2(p-Vector2.ONE*.4,Vector2.ONE*.8))
+		var p=Vector2(t[0],t[1])
+		for k in 8:
+			var normal=Vector2.from_angle(k*PI*.25)
+			add(s,p+normal*1.12,"树旁",unique,normal,Rect2(p-Vector2.ONE*.4,Vector2.ONE*.8))
 
 	corner.index_slots(self)
 
+# Project from the position being considered, not the actor's old
+# location. A side wall, a parallel wall and a point past its end fail
+# even when the map cell is marked as being close to scenery.
+const FRONT=.46
+func screens(i:int,p:Vector2,focus:Vector2)->bool:
+	if i<0 or not focus.is_finite() or normals[i].dot(p.direction_to(focus))>-FRONT:return false
+	if not footprint.has(i):return false
+	var box:AABB=footprint[i]
+	var eye=Vector3(p.x,0.,p.y)
+	return not box.has_point(eye) and box.intersects_segment(eye,Vector3(focus.x,0.,focus.y))!=null
+
+# Only use observed game positions. A recent nearby event also supplies
+# a direction when a character has lost sight during the transition.
+static func cover_focus(s,u,m)->Vector2:
+	if s.tick<m.notice_until:return m.notice_origin
+	if m.aim_at.is_finite():return m.aim_at
+	if m.rival_pos.is_finite():return m.rival_pos
+	if s.tick<m.shelter_until:return m.shelter_focus
+	if u.link.other.is_finite():return u.link.other
+	if u.alert>s.tick or u.contact:
+		if u.last_focus.is_finite():return u.last_focus
+		# A squad may only have a shared direction for its first frame.
+		return u.pos+Vector2.from_angle(u.look)*s.Contact.REACH[u.kind]
+	return Vector2.INF
+
+func faces(m,focus:Vector2)->bool:
+	if m.seat<0:return false
+	var p=spots[m.seat] if not m.settled or corner.exits.has(m.seat) else m.at
+	return screens(m.seat,p,focus)
+
 func release(m):
+	m.exposed_since=-1
 	Corner.clear(m)
 	m.barrier=0
 	m.rest_until=0
@@ -166,17 +209,20 @@ func allow_space(s,u):
 	return u.contact_hold
 
 func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false):
-	var c=Vector2i((m.at/BIN).floor())
-	var best=92.
-	var direction=Vector2.from_angle(u.look)
-	if m.aim_at.is_finite():direction=m.at.direction_to(m.aim_at)
-	elif u.link.other.is_finite():direction=m.at.direction_to(u.link.other)
+	var reach=5. if from_point.is_finite() else sqrt(85.)
+	var first=Vector2i(((m.at-Vector2.ONE*reach)/BIN).floor())
+	var last=Vector2i(((m.at+Vector2.ONE*reach)/BIN).floor())
+	var best=INF
+	var focus=from_point if from_point.is_finite() else cover_focus(s,u,m)
+	var direction=m.at.direction_to(focus) if focus.is_finite() else Vector2.from_angle(u.look)
 	var organized=u.kind==0 and u.auto
 	var forward=(u.dest-u.pos).normalized()
+	# Assess a handoff relative to where this step ends.
+	var anchor=u.relay.destination if arrival and u.relay.active and u.relay.started else u.pos
 	var selected=-1
-	for dx in range(-1,2):
-		for dy in range(-1,2):
-			var cell=c+Vector2i(dx,dy)
+	for x in range(first.x,last.x+1):
+		for y in range(first.y,last.y+1):
+			var cell=Vector2i(x,y)
 			if not bins.has(cell):continue
 			for i in bins[cell]:
 				if taken.has(i) or corner.reserved.has(i):continue
@@ -186,20 +232,19 @@ func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false
 				if u.contact_hold and (p-u.pos).dot(u.line_dir)>3.5:continue
 				if m.rival_pos.is_finite() and not u.link.breach and p.distance_squared_to(m.rival_pos)<minf(s.Coordination.BUFFER*s.Coordination.BUFFER,m.at.distance_squared_to(m.rival_pos)):continue
 				var d=m.at.distance_squared_to(p)
-				if d>85. or p.distance_squared_to(u.pos)>89.:continue
+				if d>85. or p.distance_squared_to(anchor)>89.:continue
 				var edge=corner.exits.has(i)
-				if edge and (not organized or not corner.usable(s,self,i,direction)):continue
+				var front=p.direction_to(focus) if focus.is_finite() else direction
+				if (organized or from_point.is_finite()) and focus.is_finite() and not screens(i,p,focus):continue
+				if edge and (not organized or not corner.usable(s,self,i,front)):continue
 				if from_point.is_finite():
 					# A free slot beside scenery may be on the exposed side.
 					# Only short, reachable detours count as a reaction.
 					if d>25. or not s.valid(p):continue
-					if normals[i]!=Vector2.ZERO:
-						if normals[i].dot((p-from_point).normalized())<.15:continue
-					elif s.sight.clear(from_point,p):continue
 					if not s.valid(m.at.lerp(p,.25)) or not s.valid(m.at.lerp(p,.75)):continue
 				var offset=q.distance_squared_to(p)
 				var gain=(p-m.at).dot(forward)
-				if arrival and (offset>42. or d<1. or gain<.36 or d>q.distance_squared_to(m.at)+43.):continue
+				if arrival and (offset>54. or d<.8 or gain<.0 or d>q.distance_squared_to(m.at)+52.):continue
 				var score=(.2*d+.76*offset-.84*gain) if arrival else (.56*d+.32*offset)
 				if spreading:score+=maxf(.0,3.-absf((p-u.pos).cross(direction)))*2.2
 				if organized and not from_point.is_finite():
@@ -212,10 +257,11 @@ func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false
 							break
 						if room<10.:score+=(10.-room)*.92
 					if crowded:continue
-				if edge:score-=32.
-				elif bounds.has(i) and normals[i].dot(direction)<-.3:score-=9.
-				elif normals[i]!=Vector2.ZERO:
-					score+=normals[i].dot(direction)*4.2
+				if edge:score-=30.
+				elif bounds.has(i):score-=14.
+				# Prefer a broad view over a grazing one. Distance and
+				# spacing break ties only among usable positions.
+				score+=normals[i].dot(front)*14.
 				if selected>=0 and score>=best:continue
 				# Do not reserve an apparently close slot behind a map corner.
 				if not s.valid(m.at.lerp(p,.5)):continue
@@ -233,6 +279,10 @@ func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false
 				selected=i
 				best=score
 	if selected>=0:
+		if focus.is_finite() and (focus!=m.shelter_focus or m.aim_at.is_finite() or from_point.is_finite()):
+			m.shelter_focus=focus
+			m.shelter_until=s.tick+23
+		m.exposed_since=-1
 		m.seat=selected
 		taken[selected]=true
 		corner.reserve(selected,1)
@@ -242,6 +292,37 @@ func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false
 		s.contact_system.release(m,s.tick+1)
 		m.detour.clear()
 		count_claimed+=1
+
+# Recheck the assignment during travel, handoffs and guard duty. Give
+# momentary changes a few frames to settle. Keep the current order.
+func reconsider(s,u):
+	if u.kind!=s.Roster.INF or not u.auto or u.aboard or u.waiting or u.retreat>0.:return
+	for j in u.people.size():
+		var m=u.people[j]
+		if m.seat<0 or m.lost or m.wounded>0. or m.job or m.vault or m.avoiding() or m.yielding:continue
+		var focus=cover_focus(s,u,m)
+		if not focus.is_finite() or faces(m,focus):
+			m.exposed_since=-1
+			continue
+		if m.exposed_since<0:m.exposed_since=s.tick
+		if s.tick-m.exposed_since<3:continue
+		if m.edge in [Corner.LOOK,Corner.OUT]:
+			m.edge=Corner.BACK
+			m.edge_deadline=s.tick+24
+		if m.edge==Corner.BACK:continue
+		release(m)
+		m.spread_until=-1
+		m.detour.clear()
+		m.recheck=s.tick
+		m.seek_after=s.tick
+		m.shelter_focus=focus
+		m.shelter_until=s.tick+23
+		if m.relay_role in [s.Relay.SUPPORT,s.Relay.SETTLE,s.Relay.TRAVEL]:
+			var advancing=m.relay_role==s.Relay.TRAVEL
+			m.relay_point=s.formation_point(u,m,j) if advancing else m.at
+			if not s.valid(m.relay_point):m.relay_point=s.nearest(m.relay_point)
+			choose(s,u,m,m.relay_point,advancing)
+			if m.seat>=0:m.relay_point=spots[m.seat]
 
 func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 	m.strain=maxf(0.,m.strain-(.032 if m.cover else .021))
@@ -312,8 +393,11 @@ func finish(s,u):
 	u.resting=0
 	for m in u.people:
 		if m.lost or m.wounded>0. or m.job!=0:continue
-		if (m.settled and m.edge in [Corner.FREE,Corner.TUCKED] and m.rise<.53) or (u.dug and m.stride<.1):u.sheltered+=1
-		elif m.seat>=0:u.hurrying+=1
+		if m.settled and m.edge in [Corner.FREE,Corner.TUCKED] and m.rise<.53:
+			var focus=cover_focus(s,u,m)
+			if not focus.is_finite() or faces(m,focus):u.sheltered+=1
+		elif u.dug and m.stride<.1:u.sheltered+=1
+		elif m.seat>=0 and not m.settled:u.hurrying+=1
 		if m.hesitate>s.tick:u.regaining+=1
 		if m.energy<.34:u.resting+=1
 	if u.aboard or u.waiting or u.entrench>0 or u.alive<=0 or u.retreat>0:return

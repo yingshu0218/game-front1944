@@ -95,6 +95,7 @@ func match_log():
 	var s=Sim.new()
 	s.start()
 	var sheltered=0
+	var types={}
 	var ground=0
 	var moving=0
 	var arrivals=0
@@ -119,6 +120,14 @@ func match_log():
 					var point=s.behavior.spots[m.seat]
 					if m.edge==s.behavior.Corner.LOOK:point=s.behavior.corner.exits[m.seat]
 					assert(m.at.distance_squared_to(point)<1.18)
+					# Independently verify the exact obstacle between the actor
+					# and the current focus. A corner uses its tucked position.
+					var origin=s.behavior.spots[m.seat] if m.edge==s.behavior.Corner.LOOK else m.at
+					var box=s.behavior.footprint[m.seat]
+					assert(m.aim_at.is_finite())
+					assert(box.intersects_segment(Vector3(origin.x,0.,origin.y),Vector3(m.aim_at.x,0.,m.aim_at.y))!=null)
+					assert(s.behavior.normals[m.seat].dot(origin.direction_to(m.aim_at))<=-s.behavior.FRONT)
+					types[s.behavior.source[m.seat]]=true
 					sheltered+=1
 				elif m.motion.y>=.76:ground+=1
 				else:
@@ -128,7 +137,9 @@ func match_log():
 		if s.winner>=0:break
 	for u in s.units:arrivals+=u.spread.arrivals
 	assert(s.winner>=0 and progress.size()>0 and reactions.size()>=4 and arrivals>0)
-	assert(sheltered>ground and ground>0 and moving<sheltered and s.behavior.taken.size()<=67)
+	# Availability depends on orientation. Check every claimed location
+	# instead of requiring more claims than prone events on this map.
+	assert(types.size()>=4 and ground>0 and moving<sheltered and s.behavior.taken.size()<=67)
 	print("Complete match, cover ",sheltered," prone ",ground," moving ",moving," open stationary 0, scatter arrivals ",arrivals," squads entered ",progress.size()," PASS")
 
 func _initialize():

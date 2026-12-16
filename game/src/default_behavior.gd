@@ -13,6 +13,7 @@ static func engaged(s,u)->bool:
 
 static func covered(s,m)->bool:
 	if m.seat<0 or not m.settled or not s.behavior.taken.has(m.seat):return false
+	if m.aim_at.is_finite() and not s.behavior.faces(m,m.aim_at):return false
 	if m.edge==s.behavior.Corner.LOOK:return true
 	return m.at.distance_squared_to(s.behavior.spots[m.seat])<=MAX_GAP_SQ
 

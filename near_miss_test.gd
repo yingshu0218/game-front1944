@@ -102,6 +102,10 @@ func prone():
 	assert(u.mission==mission)
 	print("Delayed landing, single fall, rise, replan and objective recovery PASS")
 
+func add_tree(s,p,away):
+	var trunk=Rect2(p-away*1.12-Vector2.ONE*.4,Vector2.ONE*.8)
+	s.behavior.add(s,p,"树旁",{},away,trunk)
+
 func shelter():
 	var f=fixture()
 	var s=f[0]
@@ -110,11 +114,11 @@ func shelter():
 	var at=m.at
 	var goal=at+Vector2(.0,2.4)
 	var b=s.behavior
-	b.add(s,at+Vector2(.0,1.),"树旁",{},Vector2.RIGHT)
-	b.add(s,at-Vector2(.0,1.),"树旁",{},Vector2.LEFT)
+	add_tree(s,at+Vector2(.0,1.),Vector2.RIGHT)
+	add_tree(s,at-Vector2(.0,1.),Vector2.LEFT)
 	var occupied=b.spots.size()-1
 	b.taken[occupied]=true
-	b.add(s,goal,"树旁",{},Vector2.LEFT)
+	add_tree(s,goal,Vector2.LEFT)
 	var slot=b.spots.size()-1
 	cue(s,m,Vector2(.28,.0))
 	advance(s,1)
@@ -137,7 +141,7 @@ func choices():
 	var u=f[1]
 	var m=f[2]
 	var goal=m.at+Vector2(.0,2.1)
-	s.behavior.add(s,goal,"树旁",{},Vector2.LEFT)
+	add_tree(s,goal,Vector2.LEFT)
 	var seat=s.behavior.spots.size()-1
 	s.behavior.choose(s,u,m,m.at)
 	assert(m.seat==seat)

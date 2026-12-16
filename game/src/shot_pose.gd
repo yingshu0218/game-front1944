@@ -56,8 +56,9 @@ func resolve(s,u,m,i):
 		if cap>.0:
 			level=cap
 			return MANTLE
-		# Reaching a hedge or looking past the end of a wall is not a rest.
-		return STRIDE if (u.id+i+serial)%2==0 else STAND
+		# At the end of a wall or behind a hedge there is no usable
+		# top under the hands. Keep the current planted body pose.
+		return chosen
 	if m.motion.y>.27 or (m.dip_until>t and not walking and m.preference==s.Pose.FREE):
 		return SIDE if (i+serial+u.id)%3==0 else PRONE
 	if walking:

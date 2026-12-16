@@ -212,6 +212,7 @@ func advance(s,u):
 			nearest=dist
 			u.range_now=dist
 			u.look=direction
+			u.last_focus=m.aim_at
 		if m.mark==NONE or s.tick<m.ready or m.sequence_left<=0:continue
 		if absf(angle_difference(m.heading,direction))>.16 or (m.stride>.14 and not m.tracking_step) or m.lift<.95:continue
 		# The final post-collision displacement is authoritative. A member
@@ -253,6 +254,8 @@ func advance(s,u):
 		var person=actors[m.mark]
 		var loss=effect(m.kit,falloff(dist,reach),s.rng.randf())
 		var before=person.hp
+		person.notice_origin=origin
+		person.notice_until=s.tick+14
 		s.Injury.record(person,landing,m.aim_at,target_height(m.mark))
 		s.apply_pressure(unit,person,loss,false,STRESS[m.kit],is_rifle(m.kit))
 		endured[unit.team]+=before-person.hp

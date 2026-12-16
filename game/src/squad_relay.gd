@@ -189,6 +189,15 @@ func update(s,u,blocked:bool):
 		if m.relay_role==FREE:
 			reserve=true
 			continue
+		# A teammate may have vacated a usable spot since the handoff.
+		# Look again without interrupting a reserved path or a corner.
+		var en_route=m.relay_role==TRAVEL and remaining>.9 and m.at.distance_squared_to(m.relay_point)>1.
+		if u.auto and m.seat<0 and (en_route or m.relay_role==SUPPORT) and t>=m.recheck:
+			m.recheck=t+8+m.number%4
+			s.behavior.choose(s,u,m,m.relay_point,m.relay_role==TRAVEL)
+			if m.seat>=0:
+				m.relay_point=s.behavior.spots[m.seat]
+				m.relay_stop=0
 		var still=m.at.distance_squared_to(m.prev)<.0016 and m.stride<.15
 		m.relay_stop=mini(m.relay_stop+1,10) if still else 0
 		if m.relay_role==SUPPORT:

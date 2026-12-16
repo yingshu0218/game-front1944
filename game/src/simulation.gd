@@ -233,6 +233,11 @@ class Trooper:
 	var coast_ticks := 0
 	var check_until := -1
 	var check_after := -1
+	var notice_origin := Vector2.INF
+	var notice_until := -1
+	var shelter_focus := Vector2.INF
+	var shelter_until := -1
+	var exposed_since := -1
 	var seat := -1
 	var settled := false
 	var seat_until := 0
@@ -333,6 +338,7 @@ class Unit:
 	var shelter := 0.0
 	var contact := false
 	var decision := 0
+	var last_focus := Vector2.INF
 	var look := 0.
 	var inspired := 0
 	var shock := 0
@@ -654,6 +660,7 @@ func march(u):
 		tempo*=maxf(.0,2.*(u.alive-paused)/maxi(1,u.alive))
 	if u.gather==tick+13:Pose.signal_stop(u,tick)
 	var braking=behavior.allow_space(self,u)
+	behavior.reconsider(self,u)
 	u.spread.begin(self,u)
 	if tick<u.spread.until:tempo*=.19
 	else:tempo*=Default.pace(self,u)
@@ -910,6 +917,10 @@ func follow(u,m,index):
 		if m.edge!=0 and not m.aim_at.is_finite():m.face=m.edge_view.angle()
 		elif m.watching!=-1 and m.aim_at.is_finite() and not stressed and not m.yielding:
 			m.face=(m.aim_at-m.at).angle()
+		elif m.settled and m.seat>=0:
+			var view=behavior.cover_focus(self,u,m)
+			if view.is_finite():m.face=m.at.angle_to_point(view)
+			else:m.face=(-behavior.normals[m.seat]).angle()
 		elif u.contact or u.shock>tick:m.face=u.look+.11*sin(m.gait+index*5.)
 		elif u.alert>tick:m.face=u.look+.21*sin(m.gait+index*4.3)
 		else:m.face=Response.observe(u,m,index,tick)
@@ -934,6 +945,9 @@ func follow(u,m,index):
 	if not carrying:
 		if not attending:occupied[Vector2i((m.at/.97).round())]=m.at
 	m.cover = (m.settled or cover_tiles.has(cell(m.at))) and m.edge in [behavior.Corner.FREE,behavior.Corner.TUCKED] and (not m.barrier or m.rise<.53)
+	if m.cover and u.auto and u.kind==Roster.INF:
+		var focus=behavior.cover_focus(self,u,m)
+		m.cover=m.settled and (not focus.is_finite() or behavior.faces(m,focus))
 
 func recover(u):
 	var med=u.aid>0. or (u.kind==2 and u.alive>0)
