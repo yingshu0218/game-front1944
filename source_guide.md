@@ -12,6 +12,14 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 - `main.gd` 和 `hud.gd` 处理输入、视角及对局读数。重开会创建新模拟，同一开局与同一输入可重现结果。新一局使用下一个随机种子。
 - `make_map.py` 和 `make_winter.py` 生成村庄与冬季场景数据，导入工程时无需运行。保留的独立车辆素材和制作工具没有接入遭遇战。
 
+## 身份、编组和装备
+
+- 生成队员时锁定身份、原班、原编号与原始队形偏移。模拟中的持有者索引、音效、视效和足迹均通过固定身份关联队员，分队不会把旧记录转给别人。
+- `formation.gd` 统一检查本方步兵、任务占用和编组规模，转移原对象并重建编组关系。前四个席位始终留给原班和医疗组，空的临时单位会被移除。独立士兵使用单人单位和自己的地点目标。普通班目标仍按区域处理。
+- `roster_panel.gd` 只存选择的编号。F 和 Shift 点选都走同一个编组入口。测试覆盖不同阵营的单人移动、跨班合并、拆散、归班、接替、空班恢复和持续模拟中的救护关系。
+- `gear.gd` 在固定步长上维护每种装备的动作周期和余弹。每个实际开火事件只扣一次，余量为零立即清空后续动作。高优先级任务暂停换弹，计时完成才补满。G 跟拍只改变镜头。
+- 角色近景和远景共用每个演员一行的姿态数据。重新生成装备与缩略图可执行 `godot --headless --path game --script res://src/bake_people.gd -- --props`。
+
 ## 射击、散开和翻墙
 
 - `shot_pose.gd` 根据已经发生的接触、位移、姿态和掩体选取全身动作。用同一时钟混合骨架、特写镜头和视觉起点。Z 和 C 只切换观察对象。
@@ -26,7 +34,7 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 ```sh
 godot --headless --path game --import
 godot --headless --path game --script res://src/verify.gd
-for name in encounter_ui_test infantry_action_test cover_test coordination_test objective_test near_miss_test landing_test balance_test footing_test passage_test
+for name in encounter_ui_test formation_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test landing_test balance_test footing_test passage_test
 do
     godot --headless --path game --script "$PWD/$name.gd"
 done

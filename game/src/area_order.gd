@@ -8,6 +8,7 @@ var post=-1
 var center=Vector2.ZERO
 var radius=LOCAL_RADIUS
 var title=""
+var direct=false
 var stage="接近目标"
 var progress=.0
 var present=0
@@ -35,6 +36,15 @@ func setup(s,p:Vector2):
 	radius=POST_RADIUS if post>=0 else LOCAL_RADIUS
 	title=s.KEYS[post]+" "+s.LOCATIONS[post] if post>=0 else "指定区域"
 
+# A clicked destination for an individual or a custom party is a
+# position, even when it lies inside the village capture circle.
+func set_point(s,u,p:Vector2):
+	direct=true
+	post=-1
+	title="指定地点"
+	center=s.nearest(p)
+	radius=1.35 if u.alive<=1 else 4.25
+
 func contains(p:Vector2) -> bool:
 	return center.distance_squared_to(p)<=radius*radius
 
@@ -44,6 +54,7 @@ func can_contribute(m) -> bool:
 # Sample walkable positions inside the requested zone. Keep space between
 # squads sharing an order and prefer a usable tile next to scenery.
 func choose_slot(s,u) -> Vector2:
+	if direct:return center
 	var best=-INF
 	var result=Vector2.INF
 	# Keep the three destinations on the approach side. Along the main
@@ -94,7 +105,7 @@ func plan(s,u):
 			last_progress=s.tick
 		if s.tick-last_progress<140:return
 		retry+=1
-	elif not resume and d<radius*.97 and (entered or s.tick-last_progress<90):
+	elif not resume and d<(minf(.45,radius*.97) if direct else radius*.97) and (entered or s.tick-last_progress<90):
 		return
 	elif d<radius*.97:
 		retry+=1

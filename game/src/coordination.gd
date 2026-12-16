@@ -68,10 +68,10 @@ static func survey(s):
 			if not (left or right) or not s.sight.clear(m.at,n.at):continue
 			if left:
 				m.rival_pos=n.at
-				m.rival=b[0].id*Roster.BLOCK+b[1]
+				m.rival=n.identity
 			if right:
 				n.rival_pos=m.at
-				n.rival=a[0].id*Roster.BLOCK+a[1]
+				n.rival=m.identity
 	for side in 2:
 		for item in lines[side]:
 			var c=item[0].link
@@ -89,12 +89,25 @@ static func survey(s):
 					if m.at.distance_squared_to(p)<m.at.distance_squared_to(m.friend_pos):m.friend_pos=p
 				u.link.aid_gap=minf(u.link.aid_gap,m.at.distance_to(m.friend_pos))
 
-static func captain(u):
-	# Only the two existing command roles can authorise entry.
-	for i in mini(2,u.people.size()):
+static func commander(u):
+	# Prefer the original leader, then the deputy. Break ties by the
+	# permanent roster number, never the order of clicks in the UI.
+	var result=-1
+	var priority=INF
+	for i in u.people.size():
 		var m=u.people[i]
-		if standing(m) and m.job==0 and not m.helping:return i
-	return -1
+		if not standing(m) or m.job or m.helping:continue
+		var value=mini(m.number,2)*1000+m.identity
+		if value<priority:
+			priority=value
+			result=i
+	return result
+
+static func captain(u):
+	var i=commander(u)
+	# A substitute can organise a group. Specific command permissions
+	# stay with the original leaders in the existing scenario.
+	return i if i>=0 and u.people[i].number<2 else -1
 
 static func available(u):
 	return u.auto and not u.waiting and not u.aboard and u.alive>0 and u.medwork==0 and u.retreat<=0. and u.mission and (not u.path.is_empty() or u.mission.catch_up) and u.order not in ["撤回","重整"]
@@ -224,7 +237,7 @@ func decide(s,side):
 	var orders={}
 	var active=false
 	for u in s.groups[side]:
-		if not u.mission:continue
+		if not u.mission or u.people.is_empty():continue
 		assess(s,u)
 		if u.link.breach:active=true
 		var key=u.mission.center

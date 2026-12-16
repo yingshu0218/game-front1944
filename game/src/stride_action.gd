@@ -46,6 +46,7 @@ static func adjust(s,u,m,q:Vector2,i:int) -> Vector2:
 		m.next_shift=t+56+(i*7+u.id)%43
 		for side in [1.,-1.]:
 			var p=m.at+lateral*side*(1.53+.21*(i%4))
+			if u.mission and u.mission.direct and not u.mission.contains(p):continue
 			if not s.valid(p) or not s.valid(m.at.lerp(p,.5)) or not s.sight.clear(m.at,p):continue
 			if s.occupied.has(Vector2i((p/.97).round())) or p.distance_squared_to(u.pos)>69.:continue
 			var open=true

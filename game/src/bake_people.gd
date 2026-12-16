@@ -25,7 +25,7 @@ func _initialize():
 	for lod in 2:
 		near_view=lod==1
 		for team in 2:
-			if "--duo" in OS.get_cmdline_user_args():continue
+			if "--duo" in OS.get_cmdline_user_args() or "--props" in OS.get_cmdline_user_args():continue
 			side_id=team
 			for role in 3:
 				kind=role
@@ -675,22 +675,22 @@ func accent_shape(p,span,col,mat=22,angle=.0):
 	slab(p,span,col,7,0,mat,Basis(Vector3.BACK,angle))
 
 func costume(i):
-	var cedar=[Color("764129"),Color("875536"),Color("b4703d"),Color("58402d"),Color("765032"),Color("67442e"),Color("77482b"),Color("523928")][i]
+	var cedar=[Color("94522e"),Color("5d3927"),Color("b98348"),Color("58402d"),Color("805533"),Color("67442e"),Color("a66637"),Color("644730")][i]
 	var dark=tint(cedar,.67)
 	var lacquer=tint(cedar,1.18)
 	var end=[.952,1.064,.758,.611,1.023,1.155,.688,1.116][i]
 	var heel=[-.32,-.34,-.258,-.253,-.32,-.336,-.277,-.31][i]
 	var length=[.797,.832,.504,.387,.677,.857,.39,.932][i]
-	var width=[.036,.032,.036,.047,.049,.057,.044,.059][i]
-	var tip=[.019,.016,.021,.027,.026,.037,.023,.034][i]
+	var width=[.043,.028,.037,.047,.059,.057,.044,.059][i]
+	var tip=[.021,.016,.019,.026,.029,.036,.025,.042][i]
 	if i==6:
 		silhouette([[heel,-.014,-.156,.031],[heel+.028,.003,-.147,.042],[-.151,.031,-.084,.038],[-.08,.035,-.036,.033],[-.032,.04,-.026,.028],[.009,.025,-.03,.024]],cedar)
 		accent_shape(Vector3(heel,-.084,0),Vector3(.021,.141,.082),INK)
 		silhouette([[-.069,.072,-.015,.043],[.228,.078,-.048,.046],[.284,.065,-.031,.04],[.391,.056,.006,.034]],INK,22,.22)
 		silhouette([[.196,.021,-.031,.032],[.23,.019,-.059,.043],[.398,.015,-.029,.037],[.433,.021,-.013,.028]],lacquer)
 		accent_shape(Vector3(.001,-.07,0),Vector3(.068,.149,.061),dark,21,-.37)
-		accent_shape(Vector3(.133,-.134,0),Vector3(.076,.236,.065),EDGE)
-		accent_shape(Vector3(.133,-.241,0),Vector3(.083,.022,.069),INK)
+		accent_shape(Vector3(.12,-.131,0),Vector3(.088,.226,.07),EDGE,22,-.15)
+		accent_shape(Vector3(.104,-.241,0),Vector3(.1,.022,.076),INK,22,-.15)
 		if near_view:
 			accent_shape(Vector3(.101,.059,0),Vector3(.286,.014,.096),SHINE)
 			for k in 6:accent_shape(Vector3(.445+.019*k,.036,0),Vector3(.013,.065,.064),INK)
@@ -699,8 +699,8 @@ func costume(i):
 		silhouette([[-.033,.099,-.064,.048],[.068,.111,-.085,.062],[.39,.104,-.077,.063],[.449,.067,-.026,.051]],Color("373e3b"),22,.24)
 		silhouette([[.413,.083,-.021,.053],[.438,.088,-.023,.056],[.945,.08,-.013,.048],[1.078,.075,-.006,.043]],Color("565a53"),22,.91)
 		accent_shape(Vector3(.053,-.102,0),Vector3(.068,.143,.078),dark,21,-.226)
-		accent_shape(Vector3(.171,-.105,.077),Vector3(.21,.173,.129),Color("76704b"),23)
-		accent_shape(Vector3(.171,-.058,.083),Vector3(.222,.039,.14),Color("514633"),23)
+		accent_shape(Vector3(.171,-.117,.066),Vector3(.235,.213,.154),Color("887a4c"),23)
+		accent_shape(Vector3(.171,-.058,.067),Vector3(.248,.039,.169),Color("514633"),23)
 		if near_view:
 			for side in [-1,1]:
 				for k in 10:
@@ -729,15 +729,15 @@ func costume(i):
 			accent_shape(Vector3(.454,.008,.0),Vector3(.139,.021,.033),EDGE)
 
 	else:
-		var low=[-.119,-.128,-.103,0.,-.12,-.115,-.163,-.128][i]
+		var low=[-.14,-.111,-.089,0.,-.129,-.12,-.163,-.128][i]
 		silhouette([[heel,.003,low,.039,.75],[heel+.043,.016,low+.003,.042],[heel*.51,.026,low+.018,.04],[heel*.23,.029,-.062,.032],[.037,.048,-.049,.033],[.09,.053,-.05,.04]],dark if i in [1,5] else cedar)
 		accent_shape(Vector3(heel,(low+.003)*.5,0),Vector3(.021,.009-low,.086),EDGE,22,.075)
 		if i<3:
-			var upper=[.048,.034,.042][i]
+			var upper=[.052,.027,.039][i]
 			silhouette([[-.027,.023,-.046,.031],[.069,.043,-.063,.045],[.235,upper,-.061,.043],[length-.037,upper,-.017,width],[length,upper-.004,-.009,width,.79]],cedar)
 			silhouette([[.009,.069,.004,.033],[.09,.091,-.003,.04],[.213,.081,.013,.041],[.279,.055,.014,.032]],EDGE,22)
 			if i==0:
-				silhouette([[.244,.055,.026,.03],[.278,.081,.018,.034],[.692,.068,.018,.034],[.769,.054,.022,.033]],lacquer)
+				silhouette([[.244,.056,.026,.033],[.278,.088,.018,.04],[.692,.073,.018,.04],[.769,.055,.022,.036]],lacquer)
 				accent_shape(Vector3(.137,-.049,.0),Vector3(.121,.042,.063),EDGE)
 			if i==0 and near_view:
 				accent_shape(Vector3(.844,.012,0),Vector3(.165,.033,.039),EDGE)
@@ -776,6 +776,13 @@ func costume(i):
 						strap(Vector3(.592,-.046,.044*side),Vector3(.998,-.009,.044*side),.019,.024,INK,7,0,22)
 					accent_shape(Vector3(.714,.085,.0),Vector3(.504,.009,.071),Color("87918c"))
 
+	# Broad, matte cloth marks survive the pixel filter and distance
+	# reduction. Both mesh levels and the HUD use this same silhouette.
+	var bands=[[.556],[.64,.699],[.401],[.337],[.487,.579],[.464],[.283,.334],[.436,.501]][i]
+	var fabric=[Color("aa975f"),Color("5b6257"),Color("756841"),Color("41494c"),Color("988457"),Color("4e5b5c"),Color("85734e"),Color("766e48")][i]
+	var height=[.106,.07,.092,.092,.138,.131,.129,.147][i]
+	for x in bands:
+		accent_shape(Vector3(x,.016,0.),Vector3(.074 if bands.size()==1 else .036,height,width*2.+.014),fabric,23)
 	var start=length-.033
 	silhouette([[start,.036+tip,.036-tip,tip],[end-.05,.036+tip,.036-tip,tip],[end,.036+tip,.036-tip,tip,.72]],EDGE,22,1.)
 	if i==5:silhouette([[end-.115,.068,.001,.038],[end-.068,.087,-.012,.052],[end-.028,.09,-.015,.057],[end,.076,.0,.045]],INK,22,.86)

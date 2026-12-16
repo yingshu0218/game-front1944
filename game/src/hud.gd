@@ -29,9 +29,11 @@ var left_fade
 var low_fade
 var top_fade
 var paper
+var cards=[]
 
 func _ready():
 	mouse_filter=MOUSE_FILTER_IGNORE
+	for i in Org.BAG:cards.append(load("res://assets/company/card_%d.res"%i))
 	left_fade=fade([Color("091414ff"),Color("0b1619f4"),Color("0c1919c9"),Color("0d141927"),Color("0c151600")],[.0,.19,.36,.59,1.],false)
 	low_fade=fade([Color("060e1000"),Color("071112c9")],[.0,1.],true)
 	top_fade=fade([Color("071112b0"),Color("060e1000")],[.0,1.],true)
@@ -174,25 +176,30 @@ func objective():
 
 func markers():
 	if f.zoom<21.:return
-	var used=[Rect2(18,74,321,83),Rect2(w*.5-291,12,582,67)]
+	var used=[Rect2(18,74,389,87),Rect2(w*.5-291,12,582,67),Rect2(w-248,10,240,109)]
 	for u in app.s.units:
 		if u.total()==0:continue
 		var sel=u==app.unit()
 		var col=SIDES[u.team]
 		var anchor=f.project(u.visible_center(f.saved_alpha),2.3)
-		var marker=Rect2(roundf(anchor.x)-38,roundf(anchor.y)-33,76,28)
+		var card_width=94 if u.detachment else 76
+		var marker=Rect2(roundf(anchor.x)-card_width*.5,roundf(anchor.y)-33,card_width,28)
 		if anchor.x<0 or anchor.x>w or anchor.y<92 or anchor.y>h-95:continue
 		for n in 9:
 			if not used.any(func(r):return r.intersects(marker.grow(2.))):break
 			marker.position.y+=31 if anchor.y<h*.45 else -31
+		if marker.position.y<75. or marker.end.y>h-112. or used.any(func(r):return r.intersects(marker)):continue
 		used.append(marker)
 		var p=marker.get_center()
 		line(p,anchor,Color(INK,.79),2.)
 		draw_circle(anchor,3.,col)
-		var hot=hit("mark%d%d"%[u.team,u.lane],marker)
+		var hot=hit("mark"+str(u.id),marker)
 		box(marker,HOT if hot else DEEP,PALE if sel else col,2. if sel else 1.)
-		badge(p-Vector2(23,0),col,u.kind==Org.AID,.74)
-		mid("医" if u.kind==Org.AID else str(u.lane+1),p.x-3,p.y,15,col)
+		if u.detachment:
+			tx(Org.title(u),marker.position.x+8,p.y,14,col,BOLD)
+		else:
+			badge(p-Vector2(23,0),col,u.kind==Org.AID,.74)
+			mid("医" if u.kind==Org.AID else str(u.lane+1),p.x-3,p.y,15,col)
 		right(str(u.alive),marker.end.x-8,p.y,15,IV,BOLD)
 
 func clock_text(sec):
@@ -227,6 +234,7 @@ func header():
 		mid("已暂停    空格继续",center,97,15,PALE)
 
 func state(u):
+	if u.people.is_empty():return "全员已派出"
 	if u.total()==0:return "已退出"
 	if u.alive==0:return "等待救护"
 	if u.kind==Org.AID:
@@ -265,24 +273,48 @@ func roster():
 		box(rect,HOT if selected or hot else DEEP,GOLD if selected else LINE)
 		mid(labels[i],rect.get_center().x,y+22,17,PALE if selected else IV)
 		mid(hints[i],rect.get_center().x,y+46,14,WEAK,REG)
-	var help="1–4 选队     Tab 换阵营     右键指定目标     B 返回村口     Z 射姿跟拍     C 掩体跟拍     滚轮缩放     T 变速     F9 隐藏界面"
-	if app.individual:help="[   ] 切换队员      Z 射姿跟拍      C 掩体跟拍      回车切换镜头      空格暂停      句点单步      F9 隐藏界面"
+	var help="1–4 选队     Tab 换阵营     右键指定目标     F 编组     Shift + 点选步兵     B 返回村口     Z 看射姿     C 看掩体     T 变速"
+	if app.individual and app.squad!=3:help="[   ] 切换队员      右键单独派出      F 编组      G 看装备      Z 看射姿      C 看掩体      回车切换镜头      空格暂停"
+	if app.panel.opened:help="点选士兵或勾选名单     右键派出所选人员     Home 全景     空格暂停     Esc 取消选择"
 	mid(help,w*.5,h-20,15,IV,REG)
+
+func equipment(m,y):
+	var k=m.kit
+	var capacity=Model.Gear.CAPACITY[k]
+	var pending=m.refill_left>0
+	var c=GOLD if pending else SIDES[app.team]
+	line(Vector2(40,y),Vector2(392,y))
+	draw_texture_rect(cards[k],Rect2(32,y+14,111,33),false,IV)
+	tx(Org.KIT[k],149,y+18,16,IV,BOLD)
+	tx("射速 %.2f 次/秒"%Model.Gear.rate(k,Model.STEP),149,y+42,14,WEAK)
+	right("余弹  %d / %d"%[m.ammo,capacity],392,y+18,15,c,BOLD)
+	if pending:
+		right("换弹中" if m.refilling else "待换弹",392,y+38,14,PALE)
+		box(Rect2(292,y+50,100,4),HOT)
+		box(Rect2(292,y+50,100.*Model.Gear.progress(m),4),c)
+	else:
+		var cells=mini(12,capacity)
+		for i in cells:
+			var step=100./cells
+			var b=Rect2(292.+step*i,y+39,step-1.5,7)
+			box(b,HOT)
+			b.size.x*=clampf(float(m.ammo)*cells/capacity-i,.0,1.)
+			if b.size.x>.0:box(b,c)
 
 func readout():
 	var u=app.unit()
 	var s=app.s
-	var head=NAMES[u.team]+"   /   "+TITLES[u.lane]
+	var head=NAMES[u.team]+"   /   "+Org.title(u)
 	var text=""
 	if app.individual:
 		var m=f.actor
-		head+="   /   %02d 号   ·   %s"%[app.person+1,m.duty]
+		head+="   /   "+Org.call_sign(m)+"   ·   "+m.duty
 		text=Model.Pose.label(u,m)+"     "+Org.condition(m)
 	elif app.view==app.CARE:
 		var j=app.current_job
 		if j:
-			head=NAMES[j.squad.team]+"   /   "+TITLES[j.squad.lane]+"   ·   "+j.title()
-			text="照护 "+TITLES[j.host.lane]+"     参与救护 %d 人"%j.crew.size()
+			head=NAMES[j.squad.team]+"   /   "+Org.title(j.squad)+"   ·   "+j.title()
+			text="照护 "+Org.title(j.host)+"     参与救护 %d 人"%j.crew.size()
 		else:
 			head=NAMES[app.team]+"   /   医疗组"
 			text="等待救护任务" if s.groups[app.team][3].alive else "暂无救护人员"
@@ -294,16 +326,27 @@ func readout():
 		if is_finite(u.link.gap) and u.alive:text+="     最近敌距 %.0f"%u.link.gap
 	if app.view!=app.CARE and not app.individual:
 		head+="   ·   "+state(u)
-		if u.link.breach and u.alive>0:head+="   /   "+("班长下令" if u.link.leader==0 else "副班长接替")
+		if u.kind==Org.INF and u.lead>=0:
+			var leader=u.people[u.lead]
+			head+="   /   "+Org.call_sign(leader)
+			if u.people.size()>1:head+=" "+(leader.duty if leader.number<2 else "代理")+"带队"
+			else:head+=" 独立行动"
 	var width=maxf(285.,maxf(BOLD.get_string_size(head,0,-1,17).x,REG.get_string_size(text,0,-1,16).x)+40.)
-	box(Rect2(23,78,width,73),DEEP,LINE)
+	var armed=app.individual and f.actor.kit!=Org.BAG
+	if app.individual:width=maxf(width,385.)
+	box(Rect2(23,78,width,131 if armed else 73),DEEP,LINE)
 	tx(head,40,100,17,PALE,BOLD)
 	tx(text,40,128,16,IV)
 	if app.individual:
-		tab("prev","上一人",Rect2(23,155,80,38),false,false,15)
-		tab("next","下一人",Rect2(108,155,80,38),false,false,15)
-		tab("lens","镜头 · "+LENSES[f.lens],Rect2(193,155,115,38),false,false,15)
-		tab("shots","看射姿 Z",Rect2(313,155,95,38),false,false,15)
+		if armed:equipment(f.actor,145)
+		var row=213 if armed else 155
+		tab("prev","上一人",Rect2(23,row,80,38),false,false,15)
+		tab("next","下一人",Rect2(108,row,80,38),false,false,15)
+		tab("lens","镜头 · "+LENSES[f.lens],Rect2(193,row,115,38),false,false,15)
+		tab("shots","看射姿 Z",Rect2(313,row,95,38),false,false,15)
+	tab("gear","看装备 G",Rect2(w-235,76,103,38),false,false,16)
+	tab("formation","收起 F" if app.panel.opened else "编组 F",Rect2(w-126,76,103,38),app.panel.opened,false,16)
+	app.panel.draw(self)
 	if app.notice_time>0.:
 		box(Rect2(w*.5-205,h-165,410,39),DEEP,LINE)
 		mid(app.notice,w*.5,h-146,17,PALE)
@@ -343,6 +386,7 @@ func _draw():
 		return
 	if app.clean:return
 	objective()
+	app.panel.highlight(self)
 	markers()
 	header()
 	roster()

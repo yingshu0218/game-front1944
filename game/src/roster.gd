@@ -29,18 +29,28 @@ static func size_of(team:int,kind:int)->int:
 	if kind==ENG:return 8
 	return LINE[team].size()
 
-static func role_of(team:int,kind:int,i:int)->String:
+static func role_of(team:int,kind:int,i:int,lane:int=0)->String:
+	if kind==INF and outfit(team,kind,i,lane)==US_SUPPORT:return "机枪手"
 	if kind==INF:return ROLE[team][i]
 	if kind==AID:return "卫生员" if i==0 else "担架员"
 	return "工兵班长" if i==0 else ("副班长" if i==1 else "工兵")
 
-static func outfit(team:int,kind:int,i:int)->int:
+static func outfit(team:int,kind:int,i:int,lane:int=0)->int:
+	if kind==INF and team==US and lane==2 and LINE[team][i]==AUTO:return US_SUPPORT
 	if kind==INF:return LINE[team][i]
 	if kind==AID:return BAG
 	if i==0:return LIGHT if team==US else COMPACT
 	if i==1:return US_COMPACT if team==US else LONG
 	if i%4==3:return LIGHT
 	return SEMI if team==US else LONG
+
+static func title(u)->String:
+	if u.detachment>0:
+		return ("单兵" if u.people.size()==1 else "临编")+" %02d"%u.detachment
+	return ["一班","二班","三班","医疗组"][u.lane]
+
+static func call_sign(m)->String:
+	return "%d-%02d"%[m.home+1,m.number+1]
 
 static func condition(m)->String:
 	if m.lost:return "离队"

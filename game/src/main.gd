@@ -22,6 +22,7 @@ var confirm=""
 var view=WIDE
 var team=0
 var squad=1
+var panel=preload("res://src/roster_panel.gd").new()
 var person=0
 var seen_shots={}
 var current_job=null
@@ -180,6 +181,7 @@ func prepare():
 	team=0
 	squad=1
 	person=0
+	panel.close()
 	seen_shots.clear()
 	speed=2
 	clean=false
@@ -239,6 +241,8 @@ func overview():
 	f.set_view(.0)
 
 func choose(group,index,center=false):
+	if index<0 or index>=s.groups[group].size():return
+	panel.close()
 	var old=view
 	if old==CARE:overview()
 	team=group
@@ -246,9 +250,9 @@ func choose(group,index,center=false):
 	s.side=team
 	if unit().total()==0:
 		overview()
-		notify_user("该单位已退出战斗")
+		notify_user("本班成员已派出，可在编组里查看" if unit().people.is_empty() else "该单位已退出战斗")
 		return
-	if old==PERSON:watch_person(0)
+	if old==PERSON and not center:watch_person(0)
 	elif old==SQUAD or center:watch_squad()
 
 func watch_squad():
@@ -260,11 +264,11 @@ func watch_squad():
 	f.track_unit=unit()
 	f.target_yaw=.34 if team==0 else -.34
 	f.focus=unit().visible_center(f.saved_alpha)
-	f.target_zoom=12. if squad<3 else 7.8
+	f.target_zoom=12. if unit().people.size()>4 else 7.8
 
 func follow_member(u,index,lens):
 	disengage()
-	squad=u.lane
+	squad=s.groups[team].find(u)
 	view=PERSON
 	person=index
 	f.track_unit=u
@@ -319,6 +323,31 @@ func watch_action(shooting=false):
 		f.target_yaw=f.yaw+angle_difference(f.yaw,angle)
 		f.target_zoom=4.22
 
+func watch_equipment():
+	var previous=f.actor.kit if individual else -1
+	for offset in range(1,Match.Roster.BAG+1):
+		var kind=(previous+offset)%Match.Roster.BAG
+		var owner=null
+		var index=-1
+		var best=-1
+		for u in s.groups[team]:
+			if u.kind!=Match.Roster.INF:continue
+			for i in u.people.size():
+				var m=u.people[i]
+				if m.kit!=kind or m.lost or m.wounded>0. or m==f.actor:continue
+				var score=3 if m.action.firing else (2 if m.refilling else int(m.lift>.45))
+				if score>best:
+					best=score
+					owner=u
+					index=i
+		if owner:
+			follow_member(owner,index,0)
+			var angle=-f.actor.visible_heading(f.saved_alpha)-.16
+			f.target_yaw=f.yaw+angle_difference(f.yaw,angle)
+			f.target_zoom=3.9
+			return
+	notify_user("本方暂无其他装备可跟拍")
+
 func watch_person(dir):
 	var u=unit()
 	var start=person+dir if dir!=0 else 0
@@ -366,14 +395,47 @@ func seek_care(force=false):
 		f.focus=f.track_unit.visible_center(f.saved_alpha)
 		f.target_zoom=10.
 
-func assign(point):
+func regroup(ids,operation,point=Vector2.INF):
+	var error=Match.Formation.check(s,team,ids,operation)
+	if error!="":
+		notify_user(error)
+		return
+	var units=Match.Formation.apply(s,team,ids,operation,point)
+	if units.is_empty():
+		notify_user("所选队员已在原班" if operation==Match.Formation.RETURN else "所选队员已独立行动")
+		return
+	var selected=units[0]
+	var stay=f.actor if individual and selected.people.size()==1 and f.actor in selected.people else null
+	var lens=f.lens
+	var was_squad=view==SQUAD or (individual and not stay)
+	panel.close()
+	disengage()
+	squad=s.groups[team].find(selected)
+	if stay:follow_member(selected,selected.people.find(stay),lens)
+	elif was_squad:watch_squad()
+	if operation==Match.Formation.RETURN:notify_user("队员正返回各自原班")
+	elif operation==Match.Formation.SEPARATE:notify_user("已拆为 %d 名独立步兵"%units.size())
+	else:notify_user(Match.Roster.title(selected)+("   已指定地点" if point.is_finite() else "   已编组，沿用带队者目标"))
+	cue(ORDER)
+
+func assign(point,objective=false):
+	if not point.is_finite() or absf(point.x)>MAX_ORDER.x or absf(point.y)>MAX_ORDER.y:
+		notify_user("请在村口附近指定目标")
+		return
+	if panel.opened and panel.picked.is_empty() and not objective:
+		notify_user("请先点选要派出的步兵")
+		return
+	if panel.opened and not panel.picked.is_empty():
+		regroup(panel.picked,Match.Formation.GROUP,point if not objective else Vector2.INF)
+		if objective and not panel.opened:s.set_objective([unit()],SQUARE,team)
+		return
 	if squad==3:
 		notify_user("医疗组自动寻找伤员")
 		return
-	if absf(point.x)>MAX_ORDER.x or absf(point.y)>MAX_ORDER.y:
-		notify_user("请在村口附近指定目标")
+	if individual and not objective:
+		regroup([f.actor.identity],Match.Formation.GROUP,point)
 		return
-	if s.set_objective([unit()],point,team)==1:
+	if s.set_objective([unit()],point,team,unit().detachment>0 and not objective)==1:
 		notify_user("已指定目标   "+unit().mission.title)
 		cue(ORDER)
 	else:notify_user("该班暂时无法行动")
@@ -400,6 +462,7 @@ func handle(key):
 		if key=="new":play(true)
 		return
 	if key=="hide":
+		panel.close()
 		clean=not clean
 		return
 	if key in ["home","restart"]:
@@ -407,7 +470,17 @@ func handle(key):
 		clean=false
 		dragging=false
 		return
+	if key.begins_with("list_"):
+		panel.handle(self,key)
+		return
 	match key:
+		"formation":
+			clean=false
+			if panel.opened:panel.close()
+			else:panel.show(self)
+		"gear":
+			panel.close()
+			watch_equipment()
 		"pause":paused=not paused
 		"speed":speed=(speed+1)%SPEEDS.size()
 		"step":
@@ -417,7 +490,7 @@ func handle(key):
 			after_step=true
 			paint(.1,1.)
 		"wide":overview()
-		"team":choose(1-team,squad)
+		"team":choose(1-team,unit().lane)
 		"squad":
 			if view==SQUAD:overview()
 			else:watch_squad()
@@ -434,10 +507,16 @@ func handle(key):
 			if view==CARE:overview()
 			else:watch_care()
 		"pixel":f.set_pixel_view(not f.pixel_view)
-		"objective":assign(SQUARE)
+		"objective":assign(SQUARE,true)
 		_:
-			if key.begins_with("slot"):choose(team,int(key[-1]))
-			elif key.begins_with("mark"):choose(int(key[-2]),int(key[-1]))
+			if key.begins_with("slot"):
+				if individual:overview()
+				choose(team,int(key[-1]))
+			elif key.begins_with("mark"):
+				var owner=s.contact_system.by_id.get(int(key.substr(4)))
+				if owner:
+					if individual:overview()
+					choose(owner.team,s.groups[owner.team].find(owner))
 	if key not in ["pause","step","speed"]:cue(CLICK,-14.)
 
 func step_once():
@@ -500,11 +579,12 @@ func keyboard(code):
 		return ""
 	if code==KEY_ESCAPE:
 		if clean:return "hide"
+		if panel.opened:return "formation"
 		if view!=WIDE:return "wide"
 		return "home"
 	if code>=KEY_1 and code<=KEY_4:return "slot"+str(code-KEY_1)
 	return {KEY_SPACE:"pause",KEY_T:"speed",KEY_PERIOD:"step",KEY_R:"restart",
-		KEY_F3:"squad",KEY_F4:"care",KEY_F9:"hide",KEY_X:"person",KEY_C:"cover",KEY_Z:"shots",KEY_TAB:"team",
+		KEY_F3:"squad",KEY_F4:"care",KEY_F9:"hide",KEY_F:"formation",KEY_G:"gear",KEY_X:"person",KEY_C:"cover",KEY_Z:"shots",KEY_TAB:"team",
 		KEY_BRACKETLEFT:"prev",KEY_BRACKETRIGHT:"next",KEY_HOME:"wide",
 		KEY_ENTER:"lens",KEY_B:"objective",KEY_F10:"pixel"}.get(code,"")
 
@@ -527,13 +607,17 @@ func _input(event):
 		return
 	if not event.pressed:return
 	var key=ui.pick(event.position)
+	if event.button_index==MOUSE_BUTTON_LEFT and (panel.opened or event.shift_pressed) and key.begins_with("mark"):key=""
 	if event.button_index==MOUSE_BUTTON_LEFT and key!="":
 		handle(key)
 		return
 	if menu or confirm!="" or s.winner>=0:return
 	if event.button_index==MOUSE_BUTTON_RIGHT and (key=="" or key.begins_with("mark")):
 		var loc=f.ground(event.position)
-		if key.begins_with("mark"):loc=s.groups[int(key[-2])][int(key[-1])].visible_center(f.saved_alpha)
+		if key.begins_with("mark"):
+			var owner=s.contact_system.by_id.get(int(key.substr(4)))
+			if not owner:return
+			loc=owner.visible_center(f.saved_alpha)
 		assign(loc)
 	elif event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 		if individual:f.lens=0
@@ -541,14 +625,25 @@ func _input(event):
 	elif event.button_index==MOUSE_BUTTON_LEFT and key=="":
 		var best=30.*30.
 		var selected=null
+		var member=null
+		var multi=panel.opened or event.shift_pressed
 		for u in s.units:
+			if multi and (u.team!=team or u.kind!=Match.Roster.INF):continue
 			for m in u.people:
 				if m.lost:continue
 				var d=f.project(m.at,.8).distance_squared_to(event.position)
 				if d>=best:continue
 				best=d
 				selected=u
-		if selected:choose(selected.team,selected.lane,event.double_click)
+				member=m
+		if not selected:return
+		if multi:
+			if not panel.opened:panel.show(self,false)
+			panel.page=member.home
+			panel.toggle(self,member)
+		else:
+			if individual:overview()
+			choose(selected.team,s.groups[selected.team].find(selected),event.double_click)
 
 func _notification(what):
 	if what==NOTIFICATION_WM_CLOSE_REQUEST:
@@ -562,6 +657,7 @@ func check_install():
 	set_process(false)
 	await get_tree().process_frame
 	var ok=menu and s.initial==[38,29] and s.units.size()==8
+	ok=ok and ui.cards.size()==Match.Roster.BAG and ui.cards.all(func(pic):return pic is Texture2D and pic.get_width()>0)
 	handle("play")
 	for i in 150:_process(.1)
 	ok=ok and s.tick==150 and s.reflex.landings>0
@@ -579,6 +675,15 @@ func check_install():
 	handle("restart")
 	handle("yes")
 	ok=ok and s.tick==0 and not menu and s.units.size()==8
+	handle("gear")
+	ok=ok and individual and f.actor.kit<Match.Roster.BAG
+	handle("formation")
+	ok=ok and panel.opened and panel.picked.size()==1
+	handle("list_group")
+	ok=ok and unit().people.size()==1 and s.units.size()==9
+	handle("formation")
+	handle("list_return")
+	ok=ok and s.units.size()==8 and not panel.opened
 	handle("home")
 	handle("yes")
 	ok=ok and menu and s.tick==0 and s.units.size()==8

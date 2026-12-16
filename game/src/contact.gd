@@ -5,25 +5,14 @@ const Relay=preload("res://src/squad_relay.gd")
 ## Distances and timing are fictional scores for this 288 x 216 game board.
 const Roster=preload("res://src/roster.gd")
 const BLOCK=Roster.BLOCK
-# One event is a game exchange, independent of rounds or real-time rates.
-# Values are dimensionless fractions of a character's endurance.
-# Fictional display ratings. CYCLE determines animation time. Probability
-# uses a common scale for single events in full matches, scaled for clusters.
-const TEMPO=[70,34,60,91,77,98,87,95,0]
+const Gear=preload("res://src/gear.gd")
+const TRAIN=Gear.TRAIN
 const PRECISION=[74,92,65,41,63,58,48,61,0]
 const IMPACT=[1.11,1.14,.55,.31,.76,.83,.33,.79,0.]
 # Travel buffers govern movement only. Close encounters still resolve
 # against the same visible actor, obstruction and landing checks.
 const CLOSE=18.
-# Separate the number of animation pulses from the length of a cycle.
-# Ticks below are editorial timing on the 10 Hz game timeline.
-const TRAIN=[1,1,1,10,5,16,8,13,0]
-const CYCLE=[11,24,14,17,16,22,15,20,0]
-const JITTER=[2,3,2,2,2,2,2,2,0]
 const FIELD_WEIGHT=[.00122,.00122,.00122,.00039,.00048,.00036,.00039,.00036,0.]
-static func spacing(k:int)->int:
-	return 2 if k==Roster.AUTO else 1
-
 static func is_rifle(k:int)->bool:
 	return k==Roster.SEMI or k==Roster.LONG
 const STRESS=[.42,.42,.39,.45,.54,.60,.44,.588,.0]
@@ -32,7 +21,7 @@ var actions=[[0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0]]
 var endured=[.0,.0]
 
 static func recovery(kit:int)->int:
-	return CYCLE[kit]
+	return Gear.CYCLE[kit]
 
 static func chance(kit:int,quality:float)->float:
 	var scale=FIELD_WEIGHT[kit]
@@ -45,18 +34,24 @@ static func effect(kit:int,quality:float,variance:float)->float:
 const REACH=[96.,68.,0.]
 const NONE=-1
 var by_id={}
+var actors={}
+var owners={}
 var rounds=[0,0]
 var hits=[0,0]
 var interrupted=0
 
 func prepare(s):
 	by_id.clear()
+	actors.clear()
+	owners.clear()
 	for u in s.units:
 		if u.aboard:continue
 		by_id[u.id]=u
 		var furthest=0.
 		for i in range(u.front,u.people.size()):
 			var m=u.people[i]
+			actors[m.identity]=m
+			owners[m.identity]=u
 			if not m.lost and m.wounded<=0.:
 				furthest=maxf(furthest,u.pos.distance_squared_to(m.at))
 		u.extent=sqrt(furthest)
@@ -94,7 +89,7 @@ func find_infantry(s,team:int,at:Vector2,reach:float,salt:int)->int:
 			if i<u.front:continue
 			var target=u.people[i]
 			if not target.lost and target.wounded<=0. and not Corner.screened(s,target,at) and legal(s,at,Corner.origin(s,target),reach):
-				return u.id*BLOCK+i
+				return target.identity
 		pool[choice]=pool[-1]
 		pool.pop_back()
 		choice=pool.size()-1
@@ -102,9 +97,9 @@ func find_infantry(s,team:int,at:Vector2,reach:float,salt:int)->int:
 
 func point(s,team:int,tag:int,observer=Vector2.INF)->Vector2:
 	if tag>=0:
-		var u=by_id.get(tag/BLOCK)
-		if u!=null and u.team!=team and not u.aboard and tag%BLOCK>=u.front and tag%BLOCK<u.people.size():
-			var m=u.people[tag%BLOCK]
+		var u=owners.get(tag)
+		if u!=null and u.team!=team and not u.aboard:
+			var m=actors[tag]
 			if not m.lost and m.wounded<=0.:
 				if observer.is_finite() and Corner.screened(s,m,observer):return Vector2.INF
 				return Corner.origin(s,m)
@@ -157,7 +152,7 @@ func update_focus(s,u,m,i,allow,reach):
 
 func target_height(tag:int) -> float:
 	if tag<0:return 1.53
-	var at=by_id[tag/BLOCK].people[tag%BLOCK]
+	var at=actors[tag]
 	return lerpf(1.2-.38*at.motion.x,.36,at.motion.y)
 
 func advance(s,u):
@@ -170,7 +165,11 @@ func advance(s,u):
 		var m=u.people[i]
 		var origin=Corner.origin(s,m)
 		var mobile=not u.path.is_empty() and not u.link.hold and not m.settled
-		var allow=m.spread_until<=s.tick and eligible(u,m) and s.tick>=m.hit_tick+6 and s.tick>=m.stagger_until and (not mobile or m.at.distance_squared_to(u.pos)<82.)
+		var busy=m.refill_left>0
+		if busy:
+			if m.mark!=NONE or m.watching!=NONE:release(m,maxi(s.tick,m.rest))
+			Gear.advance(m,s.tick)
+		var allow=not busy and m.ammo>0 and m.spread_until<=s.tick and eligible(u,m) and s.tick>=m.hit_tick+6 and s.tick>=m.stagger_until and (not mobile or m.at.distance_squared_to(u.pos)<82.)
 		var nearby=m.rival!=NONE and m.at.distance_squared_to(m.rival_pos)<CLOSE*CLOSE
 		if nearby and m.watching!=NONE and m.aim_at.distance_squared_to(m.at)>CLOSE*CLOSE:
 			release(m,maxi(s.tick,m.rest))
@@ -202,7 +201,7 @@ func advance(s,u):
 		m.lift=move_toward(m.lift,lift_goal,.192 if m.relay_role!=Relay.FREE and focused else (.245 if focused or cycling else drain))
 		m.kick=move_toward(m.kick,0.,1. if TRAIN[m.kit]>1 else .34)
 		if cycling and (age==4 or age==9):
-			s.events.append(["cycle",m.at,u.id*BLOCK+i,s.tick,age==9])
+			s.events.append(["cycle",m.at,m.identity,s.tick,age==9])
 		if not focused:continue
 		u.contact=true
 		u.alert=maxi(u.alert,s.tick+30)
@@ -227,13 +226,14 @@ func advance(s,u):
 		# Each pulse has its own animation, cue, visibility check and outcome.
 		# A broken lock cancels every pending pulse. No deferred hit timers.
 		if m.sequence_left==TRAIN[m.kit]:
-			var variance=JITTER[m.kit]
+			var variance=Gear.JITTER[m.kit]
 			m.rest=s.tick+recovery(m.kit)+s.rng.randi_range(-variance,variance)+(7 if mobile else 0)
 		m.sequence_left-=1
 		m.series_step=TRAIN[m.kit]-m.sequence_left
 		m.last_span=dist
 		m.fired=s.tick
-		m.ready=s.tick+spacing(m.kit)
+		m.ready=s.tick+Gear.interval(m.kit,m.series_step)
+		Gear.spend(m)
 		m.until=s.tick+4
 		m.kick=1.
 		u.last_shot=s.tick
@@ -242,14 +242,14 @@ func advance(s,u):
 		actions[u.team][m.kit]+=1
 		var bias=(.56+.0044*u.morale)*falloff(dist,reach)
 		var score=chance(m.kit,bias)*lerpf(5.,1.,smoothstep(6.,26.,dist))
-		var landing=Landing.sample(s,origin,m.aim_at,minf(.8,score),s.rng.randf(),u.id*BLOCK+i,target_height(m.mark))
+		var landing=Landing.sample(s,origin,m.aim_at,minf(.8,score),s.rng.randf(),m.identity,target_height(m.mark))
 		var success=landing.w==Landing.ACTOR
-		s.events.append(["shot",origin,m.aim_at,u.team,lerpf(m.motion.x,2.58,m.motion.y),success,s.tick,m.kit,m.series_step,u.id*BLOCK+i,m.mark,landing])
+		s.events.append(["shot",origin,m.aim_at,u.team,lerpf(m.motion.x,2.58,m.motion.y),success,s.tick,m.kit,m.series_step,m.identity,m.mark,landing])
 		if not success:continue
 		m.successes+=1
 		hits[u.team]+=1
-		var unit=by_id[m.mark/BLOCK]
-		var person=unit.people[m.mark%BLOCK]
+		var unit=owners[m.mark]
+		var person=actors[m.mark]
 		var loss=effect(m.kit,falloff(dist,reach),s.rng.randf())
 		var before=person.hp
 		s.apply_pressure(unit,person,loss,false,STRESS[m.kit],is_rifle(m.kit))

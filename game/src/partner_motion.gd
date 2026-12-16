@@ -21,6 +21,7 @@ static func pair(s,u):
 			if b.relay_side!=u.relay.moving_side or not can_pair(b,t) or t-b.cue_start<18:continue
 			var d=a.at.distance_to(b.at)
 			var score=absf(d-3.6)+.43*minf(i,3.)+.54*a.stride
+			if i==u.lead:score-=.92
 			if d>8. or d<1.2 or score>=best or not s.sight.clear(a.at,b.at):continue
 			actor=i
 			receiver=j

@@ -1,6 +1,6 @@
 extends Node3D
 ## Two mesh densities per uniform share a single procedural pose layout.
-const ROW_BYTES=80
+const ROW_BYTES=84
 const Response=preload("res://src/reaction_motion.gd")
 const Reactions=preload("res://src/companions.gd")
 var companion=null
@@ -204,7 +204,7 @@ static func response_phase(m,tick,alpha):
 # Animate the isolated wrist accent using the same clock as the sound markers.
 # The sub-integer part of the role code is reserved for this transition.
 static func wrist_phase(m,tick,alpha):
-	if m.kit!=1 or m.hit_tick>=m.fired or m.lift<.7 or m.wounded>0 or m.lost:return 0.
+	if m.kit!=1 or m.refill_left>0 or m.hit_tick>=m.fired or m.lift<.7 or m.wounded>0 or m.lost:return 0.
 	var age=tick-m.fired+alpha
 	if age<1.6 or age>=12.6:return 0.
 	return (age-1.6)/11.
@@ -244,7 +244,7 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 			var lag_sample=m.path_correction(alpha) if preview_time<0. else Vector4.ZERO
 			var p=m.prev.lerp(m.at,alpha)-Vector2(lag_sample.x,lag_sample.y)
 			var angle=lerp_angle(m.old_heading,m.heading,alpha)-lag_sample.w
-			var id=(u.id*29+(u.origin if still else index)*17+11)%97
+			var id=((m.identity/sim.Roster.BLOCK)*29+m.number*17+11)%97
 			var j=counts[idx]*20
 			var width=1.14+float(id%11-5)*.009
 			var c=cos(angle)
@@ -286,6 +286,10 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 				equipped[slot]+=1
 			var w=shade*ROW_BYTES
 			m.action.write(pixels,w,m,alpha)
+			var progress=sim.Gear.progress(m)
+			if m.refilling:progress=maxf(.0,progress-(1.-alpha)/sim.Gear.REFILL[m.kit])
+			pixels[w+80]=roundi(255.*progress)
+			pixels[w+81]=roundi(255.*lerpf(m.old_change,m.change,alpha))
 			pixels[w+60]=127+roundi(127.*lerpf(m.was_peek,m.peek,alpha))
 			pixels[w+61]=roundi(255.*lerpf(m.was_rise,m.rise,alpha))
 			var shelter=m.was_shelter.lerp(m.shelter_pose,alpha)
@@ -358,7 +362,7 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 				pixels[w+19]=0
 				pixels[w+23]=0
 			if ground_trace and ground_trace.visible and d<225.:
-				ground_trace.person(m,p,angle,width,pose,move,stride,u.id*sim.Roster.BLOCK+index,down)
+				ground_trace.person(m,p,angle,width,pose,move,stride,m.identity,down)
 			if mist_on and idx>=6 and d<97. and vapours<48 and not m.lost and m.wounded<=0. and down<.1:
 				var basis=Basis(Vector3.UP,-angle).scaled_local(Vector3(width,data[j+5],width))
 				vapour.set_instance_transform(vapours,Transform3D(basis,Vector3(p.x,data[j+7],p.y)))

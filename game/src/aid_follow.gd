@@ -46,7 +46,7 @@ static func plan(s,u):
 		for i in v.people.size():
 			var m=v.people[i]
 			if m.lost or m.wounded<=0. or m.job!=0:continue
-			var key=v.id*Roster.BLOCK+i
+			var key=m.identity
 			var cost=u.link.center.distance_to(m.at)+m.wounded*.62
 			if not s.sight.clear(u.link.center,m.at):cost+=5.
 			if key==u.link.patient:cost-=5.

@@ -21,6 +21,92 @@ func click(name):
 		game._input(e)
 		return
 	assert(false,"Button not found: "+name)
+func mouse_down(where,button,shift=false):
+	var e=InputEventMouseButton.new()
+	e.position=where
+	e.pressed=true
+	e.shift_pressed=shift
+	e.button_index=button
+	game._input(e)
+
+func formation_controls():
+	press(KEY_SPACE)
+	var s=game.s
+	var state=s.rng.state
+	var order=game.unit().mission
+	var person=game.unit().people[0]
+	var peer=s.groups[0][0].people[1]
+	await click("formation")
+	assert(game.panel.opened and game.panel.page==1)
+	await click("list_pick16")
+	await click("list_page0")
+	await click("list_pick1")
+	assert(game.panel.picked==[person.identity,peer.identity])
+	await click("list_group")
+	assert(game.unit().people.size()==2 and game.unit().people[game.unit().lead]==person)
+	assert(game.unit().detachment==1 and not game.panel.opened)
+	assert(s.groups[0][1].mission==order and s.groups[0][1].people[0].number==1)
+	assert(s.rng.state==state and s.tick==0 and game.paused)
+	press(KEY_F)
+	await click("list_pick16")
+	await click("list_page0")
+	await click("list_pick1")
+	await click("list_separate")
+	assert(game.unit().people==[person] and s.groups[0].size()==6)
+	press(KEY_TAB)
+	assert(game.unit()==s.groups[1][1])
+	press(KEY_TAB)
+	press(KEY_F)
+	await click("list_pick16")
+	await click("list_page0")
+	await click("list_pick1")
+	await click("list_return")
+	assert(s.units.size()==8 and game.unit()==s.groups[0][1])
+	press(KEY_HOME)
+	press(KEY_F)
+	await click("list_pick16")
+	await process_frame
+	await process_frame
+	var point=Vector2(-40.,18.)
+	mouse_down(game.f.project(point,.0),MOUSE_BUTTON_RIGHT)
+	assert(game.unit().people==[person] and game.unit().mission.direct)
+	assert(s.groups[0][1].mission==order and game.unit().mission.center.distance_to(s.nearest(point))<.2)
+	press(KEY_F)
+	await click("list_unit1")
+	assert(game.unit()==s.groups[0][1])
+	press(KEY_X)
+	var deputy=game.f.actor
+	assert(deputy.number==1)
+	await process_frame
+	await process_frame
+	mouse_down(game.f.project(Vector2(-37.,7.),.0),MOUSE_BUTTON_RIGHT)
+	assert(game.unit().people==[deputy] and game.f.actor==deputy)
+	press(KEY_HOME)
+	await process_frame
+	await process_frame
+	mouse_down(game.f.project(peer.at,.8),MOUSE_BUTTON_LEFT,true)
+	assert(game.panel.opened and game.panel.picked.size()==1)
+	press(KEY_ESCAPE)
+	assert(not game.panel.opened and game.panel.picked.is_empty())
+	await click("gear")
+	assert(game.individual and game.f.actor.kit!=s.Roster.BAG)
+	var kits={}
+	for i in 5:
+		kits[game.f.actor.kit]=true
+		press(KEY_G)
+	assert(kits.size()==5)
+	press(KEY_TAB)
+	kits.clear()
+	for i in 3:
+		press(KEY_G)
+		kits[game.f.actor.kit]=true
+	assert(kits.size()==3 and game.team==1)
+	assert(s.tick==0 and s.rng.state==state)
+	press(KEY_R)
+	press(KEY_ENTER)
+	assert(game.s.units.size()==8 and game.s.tick==0 and not game.paused)
+	print("Formation buttons, cross-page selection, world target, person target, team switching and equipment camera PASS")
+
 func run():
 	game=load("res://main.tscn").instantiate()
 	root.add_child(game)
@@ -32,6 +118,7 @@ func run():
 	assert(game.menu and game.s.tick==0 and game.s.units.size()==8)
 	await click("play")
 	assert(not game.menu and not game.paused and game.ui.regions.size()==2)
+	await formation_controls()
 	for i in 47:game._process(.1)
 	assert(game.s.tick==47)
 	press(KEY_SPACE)

@@ -36,7 +36,7 @@ static func signal_stop(u,tick):
 	u.speaker=-1
 	u.signal_until=-1
 	for rank in u.people.size():
-		var k=(u.lead+rank)%u.people.size()
+		var k=(maxi(0,u.lead)+rank)%u.people.size()
 		var m=u.people[k]
 		if m.lost or m.wounded>0. or m.job!=0 or m.hand>0 or k<u.front:continue
 		if m.at.distance_squared_to(u.pos)>100.:continue
@@ -195,6 +195,7 @@ static func label(u,m):
 	if m.yielding:return "让路"
 	if m.vault:return "翻越围墙"
 	if m.evade!=Reflex.CLEAR:return Reflex.LABEL[m.evade]
+	if m.refilling:return "换弹中"
 	if m.action.mode and m.lift>.67 and (m.mark>=0 or m.watching>=0 or m.kick>.0):return m.action.label()
 	if m.spread_until>0 and m.walking.x>.28:return "散开找掩体"
 	if m.cue.y>.22:return "示意交接"

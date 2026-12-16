@@ -116,8 +116,7 @@ func render(view,sim,enabled):
 			continue
 		if kind not in ["shot","cycle","drop"]:continue
 		var tag=e[9] if kind=="shot" else e[2]
-		var unit=sim.contact_system.by_id.get(tag/Roster.BLOCK)
-		var front=follow!=null and unit!=null and unit.people[tag%Roster.BLOCK]==follow
+		var front=follow!=null and sim.contact_system.actors.get(tag)==follow
 		var offset=e[1]-focus
 		var gap=offset.length()
 		if not front and gap>minf(126.,view.zoom+82.):continue

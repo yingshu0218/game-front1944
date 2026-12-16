@@ -17,6 +17,8 @@ const Relief=preload("res://src/relief.gd")
 var relief=Relief.new()
 var traffic=preload("res://src/passage.gd").new()
 var behavior=preload("res://src/behavior.gd").new()
+const Formation=preload("res://src/formation.gd")
+const Gear=preload("res://src/gear.gd")
 const Contact=preload("res://src/contact.gd")
 var contact_system=Contact.new()
 var sight=preload("res://src/sight.gd").new()
@@ -92,7 +94,17 @@ class Trooper:
 	var nerve := 1.0
 	var wounded := 0.0
 	var hp := 1.0
+	# Immutable person identity and home address, independent of membership.
+	var identity := -1
+	var home := -1
+	var number := -1
+	var home_slot := Vector2.ZERO
 	var kit := 0
+	var ammo := int(Gear.CAPACITY[0])
+	var refill_left := 0
+	var refilling := false
+	var old_change := .0
+	var change := .0
 	var exchanges := 0
 	var successes := 0
 	var duty := ""
@@ -326,6 +338,7 @@ class Unit:
 	var speaker := -1
 	var facing := 0.
 	var lane := 0
+	var detachment := 0
 	var walk := 0.0
 	var goal := -1
 	var waiting := false
@@ -467,13 +480,17 @@ func spawn(team,kind,p,lane,amount=0):
 	var span=ceili(amount*.5)
 	for i in amount:
 		var m = Trooper.new()
-		m.kit=Roster.outfit(team,kind,i)
-		m.duty=Roster.role_of(team,kind,i)
+		m.home=lane
+		m.number=i
+		m.identity=u.id*Roster.BLOCK+i
+		Gear.equip(m,Roster.outfit(team,kind,i,lane))
+		m.duty=Roster.role_of(team,kind,i,lane)
 		var columns=span if i<span else amount-span
 		var lateral=float(i%span)-.5*(columns-1)
 		m.slot = Vector2((int(i/span)-.5)*2.65,lateral*1.62)+Vector2(rng.randf_range(-.59,.59),rng.randf_range(-.41,.41))
 		m.slot.x+=.6*absf(lateral)
 		if team==1: m.slot.x *= -1
+		m.home_slot=m.slot
 		m.at = nearest(u.pos+m.slot)
 		m.prev = m.at
 		m.face = 0. if team==0 else PI
@@ -504,6 +521,7 @@ func refresh_numbers():
 			else:
 				u.alive+=1
 				if m.evade!=Reflex.CLEAR:u.evading+=1
+		if u.kind==Roster.INF:u.lead=Coordination.commander(u)
 		troops[u.team]+=u.alive
 		injuries[u.team]+=u.hurt
 		if u.relay.active:u.relay.finish(u,tick)
@@ -541,7 +559,7 @@ func clear_objective(u):
 	u.check_space=0
 	u.decision=tick
 
-func set_objective(group,p:Vector2,issuer:int=0) -> int:
+func set_objective(group,p:Vector2,issuer:int=0,point_order=false) -> int:
 	if not p.is_finite() or absf(p.x)>HALF.x or absf(p.y)>HALF.y:return 0
 	var count=0
 	for u in group:
@@ -549,7 +567,8 @@ func set_objective(group,p:Vector2,issuer:int=0) -> int:
 		if u.kind==Roster.AID:continue
 		var task=AreaOrder.new()
 		task.setup(self,p)
-		if u.mission and u.mission.center.is_equal_approx(task.center):
+		if point_order:task.set_point(self,u,p)
+		if u.mission and u.mission.direct==task.direct and u.mission.center.is_equal_approx(task.center):
 			count+=1
 			continue
 		clear_objective(u)
@@ -593,6 +612,10 @@ func march(u):
 			u.dug=true
 			events.append(["earth",u.pos,u.team])
 	var tempo=behavior.pace(self,u)*Pose.group_speed(u)
+	# A manually assembled party follows the current lead. Give a lagging
+	# commander time to rejoin without holding up urgent care or a retreat.
+	if u.detachment and u.lead>=0 and u.alive>1 and u.retreat<=0.:
+		tempo*=1.-.85*smoothstep(5.,10.,u.people[u.lead].at.distance_to(u.pos))
 	# A local flinch never stalls the squad. If most members have
 	# actually stopped, keep the moving formation within reach.
 	if u.auto and u.retreat<=0. and paused*2>u.alive:
@@ -640,6 +663,13 @@ func march(u):
 var occupied={}
 func formation_point(u,m,index) -> Vector2:
 	var q = u.pos+m.slot.rotated(u.facing-u.team*PI)
+	# Keep a travelling party attached to the current leader. The planned
+	# path is still the destination and each actor owns their own motion.
+	if u.kind==Roster.INF and (u.detachment or u.people.size()!=Roster.LINE[u.team].size()) and u.lead>=0 and index!=u.lead and not u.path.is_empty() and not u.contact and u.mission and not u.mission.catch_up:
+		var commander=u.people[u.lead]
+		var drift=commander.at-u.pos-commander.slot.rotated(u.facing-u.team*PI)
+		var influence=.65 if u.detachment else smoothstep(4.5,9.,drift.length())*.46
+		q+=drift.limit_length(2.4)*influence
 	if u.formation==1:
 		q=u.pos+Vector2((index%2-.5)*2.02,(index/2-(ceili(u.people.size()*.5)-1)*.5)*2.13).rotated(u.facing-PI*.5)
 	elif u.formation==2:
@@ -681,7 +711,7 @@ func follow(u,m,index):
 		m.down=move_toward(m.down,1.,1./m.fall_ticks)
 		if m.down>.9999:m.down=1.
 		if m.down>=.66 and m.old_pose.w<.66 and m.hit_tick>=0:
-			events.append(["drop",m.at,u.id*Roster.BLOCK+index,tick,index%2])
+			events.append(["drop",m.at,m.identity,tick,m.number%2])
 		m.stride=move_toward(m.stride,0.,.48)
 		m.work_pose=0.
 		m.lift=move_toward(m.lift,0.,.26)
@@ -1004,11 +1034,14 @@ func step():
 		if u.kind!=Roster.INF or u.aboard:continue
 		for j in u.people.size():
 			var m=u.people[j]
-			if not m.lost or m.fall>tick:m.action.sample(self,u,m,j)
+			if not m.lost or m.fall>tick:
+				m.old_change=m.change
+				m.change=move_toward(m.change,1. if m.refilling and Gear.can_refill(m,tick) else .0,.28)
+				m.action.sample(self,u,m,j)
 	for j in range(first_event,events.size()):
 		var event=events[j]
 		if event[0]!="shot":continue
-		var m=contact_system.by_id[event[9]/Roster.BLOCK].people[event[9]%Roster.BLOCK]
+		var m=contact_system.actors[event[9]]
 		event[4]=m.action.depth(m)
 	reflex.collect(self,first_event)
 	refresh_numbers()

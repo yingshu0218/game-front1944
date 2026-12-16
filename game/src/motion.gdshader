@@ -728,11 +728,18 @@ void vertex(){
 		float transfer_prop=smoothstep(.082,.805,prone_input);
 		holder=mix(mix(holder,cradle,transfer_prop),held,aim)+lift_path*(1.-.8*prone);
 		holder+=vec3(-.045*reflex,-.064*shrink-.086*reflect-.062*recoil0,.073*glance_turn);
+		// One restrained reset gesture timed by the actor's supply counter.
+		// The shared transform keeps hands, prop and both LODs in agreement.
+		vec2 change=texelFetch(pose_palette,ivec2(20,row),0).rg;
+		float fold=change.y*(1.-aim)*(1.-work)*(1.-down)*(1.-jump);
+		float tuck_item=fold*sin(PI*change.x);
+		holder+=vec3(-.056,.128-.073*prone,-.088)*tuck_item;
 		float turn_prop=mix(mix(yaw0+.42*yaw,target_yaw+axial_sway,aim),-.035-.094*arm_pull,transfer_prop*(1.-aim));
 		float incline=mix(pitch0,.014+.07*arm_return,transfer_prop*(1.-aim));
-		turn_prop=mix(turn_prop,-.38,jump);
+		turn_prop=mix(turn_prop,-.38,jump)-.39*tuck_item;
+		incline+=tuck_item*(.63-.44*prone);
 		incline=mix(incline,.82,jump);
-		mat3 prop=twist(turn_prop)*pitch(incline-.039*lift_arc+.007*seat)*roll(.285*on_side);
+		mat3 prop=twist(turn_prop)*pitch(incline-.039*lift_arc+.007*seat)*roll(.285*on_side-.37*tuck_item);
 		vec3 tool=hip+vec3(.552+.081*labor,-.086-.118*labor,-.055);
 		mat3 tool_rot=pitch(.42+.345*cos(t*4.7));
 		if(limb<5.5){
@@ -751,6 +758,9 @@ void vertex(){
 			vec3 rest=mix(vec3(.269+.037*heft-.009*short_form,-.029-.018*heft,-.047),vec3(.012,-.047,.041),lead);
 			vec3 socket=mix(rest,mix(offset_a,offset_b,lead),palm_lock);
 			vec3 hand=prop*socket+holder;
+			float adjust=(1.-lead)*tuck_item;
+			hand+=adjust*vec3(-.175,-.107+.084*prone,-.073);
+			palm_lock*=1.-adjust;
 			if(medic)hand=shoulder+vec3(.119+.115*travel*run-.314*side*sway+.146*squeeze,-.585+(.192+.167*run)*travel+.084*sit+.244*squeeze-.096*side*sway,.046*side-.055*side*reach_swing);
 			hand.y+=squeeze*.051;
 			// A single stylised accent in the character rig. The other hand

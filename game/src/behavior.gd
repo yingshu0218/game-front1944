@@ -181,7 +181,7 @@ func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false
 			for i in bins[cell]:
 				if taken.has(i) or corner.reserved.has(i):continue
 				var p=spots[i]
-				if u.mission and u.mission.contains(u.pos) and not u.mission.contains(p):continue
+				if u.mission and (u.mission.direct or u.mission.contains(u.pos)) and not u.mission.contains(p):continue
 				if u.contact_hold and (p-u.pos).dot(u.line_dir)>3.5:continue
 				if m.rival_pos.is_finite() and not u.link.breach and p.distance_squared_to(m.rival_pos)<minf(s.Coordination.BUFFER*s.Coordination.BUFFER,m.at.distance_squared_to(m.rival_pos)):continue
 				var d=m.at.distance_squared_to(p)

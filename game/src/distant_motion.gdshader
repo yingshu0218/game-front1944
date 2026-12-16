@@ -149,11 +149,15 @@ void vertex(){
 			holder=mix(holder,vec3(.84,.165,.312),ground);
 			holder=mix(holder,hip+chest*vec3(.0,.516,.193)+vec3(.294-.024*hand.y,.091-.05*ground,-.076),focus);
 			mat3 orient=spin(mix(-.679+.42*turn,.0,max(focus,ground)))*lean(mix(-.405+.245*sit,.031*hand.y,max(focus,ground)));
-			orient=orient*lean(1.03*jump);
+			vec2 change=texelFetch(pose_palette,ivec2(20,row),0).rg;
+			float tuck_item=change.y*sin(3.141593*change.x)*(1.-focus)*(1.-work)*(1.-fall)*(1.-jump);
+			holder+=tuck_item*vec3(-.056,.128-.073*ground,-.088);
+			orient=spin(-.39*tuck_item)*orient*lean(1.03*jump+tuck_item*(.63-.44*ground));
 			if(part<5.5){
 				float right=step(.0,side);
 				vec3 a=hip+chest*vec3(.0,.516,.227*side);
 				vec3 b=holder+orient*mix(vec3(.29,-.048,-.02),vec3(-.017,-.032,.05),right);
+				b+=(1.-right)*tuck_item*vec3(-.175,-.107+.084*ground,-.073);
 				if(UV.x>15.5)b=a+vec3(-side*.315*slide,-.52,.04*side);
 				b=mix(b,hip+vec3(.459,-.233,.21*side),work);
 				b=mix(b,hip+vec3((.44+reach_arm)*heading,-.083,.371*side),fall);

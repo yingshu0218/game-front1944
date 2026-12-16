@@ -107,8 +107,7 @@ func sync(view,s,alpha):
 		# When close-ups hide a foreground actor, hide its stray light and dust.
 		# The primary flash for infantry now moves with the actor's own mesh.
 		if r[10]>=0 and view.ranks.subject!=null and view.ranks.occludes_subject(r[9]):
-			var unit=s.contact_system.by_id.get(r[10]/Contact.BLOCK)
-			if unit==null or unit.people[r[10]%Contact.BLOCK]!=view.ranks.subject:
+			if s.contact_system.actors.get(r[10])!=view.ranks.subject:
 				rays.remove_at(k)
 				continue
 		var flash=.11 if r[8] else .124

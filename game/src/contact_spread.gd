@@ -8,7 +8,7 @@ var placed=0
 var arrivals=0
 
 func begin(s,u):
-	if not u.mission or not u.auto or u.kind!=0 or u.waiting or u.retreat>0. or u.dug or u.entrench>0. or u.stance==s.Pose.GROUND:
+	if not u.mission or (u.mission.direct and u.alive<2) or not u.auto or u.kind!=0 or u.waiting or u.retreat>0. or u.dug or u.entrench>0. or u.stance==s.Pose.GROUND:
 		until=-1
 		return
 	if not u.contact and u.shock<=s.tick:return
