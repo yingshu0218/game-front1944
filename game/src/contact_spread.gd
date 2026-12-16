@@ -8,21 +8,19 @@ var placed=0
 var arrivals=0
 
 func begin(s,u):
-	if not u.mission or (u.mission.direct and u.alive<2) or not u.auto or u.kind!=0 or u.waiting or u.retreat>0. or u.dug or u.entrench>0. or u.stance==s.Pose.GROUND:
+	if (u.mission and u.mission.direct and u.alive<2) or not u.auto or u.kind!=0 or u.waiting or u.retreat>0. or u.dug or u.entrench>0. or u.stance==s.Pose.GROUND:
 		until=-1
 		return
 	if not u.contact and u.shock<=s.tick:return
 	var fresh=s.tick-last_contact>37
 	last_contact=s.tick
-	if not fresh or u.path.is_empty() or u.link.gap<16. or u.order in ["撤回","重整"]:return
+	if not fresh or u.link.gap<16. or u.order in ["撤回","重整"]:return
 	var forward=u.pos.direction_to(u.link.other) if u.link.other.is_finite() else Vector2.from_angle(u.look)
 	var across=forward.orthogonal()
 	var accepted=[]
 	for i in u.people.size():
 		var m=u.people[i]
 		if m.seat>=0 or not s.Relay.available(m,s.tick) or m.relay_role!=s.Relay.FREE or m.evade!=s.Reflex.CLEAR or m.at.distance_squared_to(u.pos)>88.:continue
-		# Someone already stationary and engaged keeps their current pose.
-		if m.lift>.68 and m.stride<.16:continue
 		var offset=(m.at-u.pos).dot(across)
 		var dir=signf(offset) if absf(offset)>.6 else (1. if (i+u.id)%2 else -1.)
 		var side=across*dir
@@ -37,7 +35,7 @@ func begin(s,u):
 			for width in [3.4,2.5,1.65]:
 				var candidate=m.at+side*width-forward*float(i%2)*.72
 				if candidate.distance_squared_to(u.pos)>68. or not s.valid(candidate) or not s.valid(m.at.lerp(candidate,.5)) or not s.sight.clear(m.at,candidate):continue
-				if u.mission.contains(u.pos) and not u.mission.contains(candidate):continue
+				if u.mission and u.mission.contains(u.pos) and not u.mission.contains(candidate):continue
 				var busy=false
 				for p in accepted:
 					if candidate.distance_squared_to(p)<4.8:busy=true
@@ -62,7 +60,7 @@ func moving(s,u,m):
 	if m.spread_until<=s.tick:
 		m.spread_until=-1
 		return false
-	if until<0 or not u.mission or not u.auto or u.retreat>0 or m.job or m.hand or m.avoiding() or m.down>.01 or m.yielding or m.hesitate>s.tick or m.stagger_until>s.tick:
+	if until<0 or not u.auto or u.retreat>0 or m.job or m.hand or m.avoiding() or m.down>.01 or m.yielding or m.hesitate>s.tick or m.stagger_until>s.tick:
 		m.spread_until=-1
 		return false
 	if m.at.distance_squared_to(m.spread_goal)<.18:

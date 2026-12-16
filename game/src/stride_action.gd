@@ -32,7 +32,7 @@ static func adjust(s,u,m,q:Vector2,i:int) -> Vector2:
 	m.tracking_step=false
 	m.move_style=0
 	var t=s.tick
-	if not available(u,m,t) or m.seat>=0 or m.preference==s.Pose.GROUND or m.motion.y>.22 or not m.detour.is_empty():
+	if s.Default.guarding(u) or not available(u,m,t) or m.seat>=0 or m.preference==s.Pose.GROUND or m.motion.y>.22 or not m.detour.is_empty():
 		m.shift_goal=Vector2.INF
 		m.beat_until=-1
 		return q

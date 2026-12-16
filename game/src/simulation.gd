@@ -7,6 +7,8 @@ var coordination=[Coordination.new(),Coordination.new()]
 const AreaOrder=preload("res://src/area_order.gd")
 const Walls=preload("res://src/low_wall.gd")
 const ShotPose=preload("res://src/shot_pose.gd")
+const Injury=preload("res://src/injury.gd")
+const Default=preload("res://src/default_behavior.gd")
 const Spread=preload("res://src/contact_spread.gd")
 var walls=Walls.new()
 const Relay=preload("res://src/squad_relay.gd")
@@ -93,6 +95,8 @@ class Trooper:
 	var stamina := 1.0
 	var nerve := 1.0
 	var wounded := 0.0
+	var wound_zone=Injury.TORSO
+	var wound_side=1
 	var hp := 1.0
 	# Immutable person identity and home address, independent of membership.
 	var identity := -1
@@ -284,6 +288,7 @@ class Unit:
 	var mission=null
 	var relay=Relay.new()
 	var spread=Spread.new()
+	var style=Default.ACTIVE
 	var id := 0
 	var team := 0
 	var kind := 0
@@ -551,6 +556,10 @@ func route(u,p,order,force=false):
 func clear_objective(u):
 	if u.mission==null:return
 	u.mission=null
+	if not u.medwork and u.retreat<=0.:
+		u.path.clear()
+		u.dest=u.pos
+		u.order="驻守"
 	u.link=Coordination.Link.new()
 	u.goal=-1
 	u.assigned=-1
@@ -559,7 +568,28 @@ func clear_objective(u):
 	u.check_space=0
 	u.decision=tick
 
-func set_objective(group,p:Vector2,issuer:int=0,point_order=false) -> int:
+# A cancelled objective drops the route and handoff, not the actor's
+# shelter, reflex animation or current care assignment.
+func stand_by(u,issuer:int)->bool:
+	if not units.has(u) or u.team!=issuer or u.kind!=Roster.INF or u.aboard or u.alive<=0:return false
+	clear_objective(u)
+	u.relay.reset(u,tick)
+	u.auto=true
+	if u.medwork==0 and u.retreat<=0.:
+		u.path.clear()
+		u.pos=nearest(u.visible_center(1.))
+		u.last=u.pos
+		u.dest=u.pos
+		u.arriving=false
+		u.order="自主警戒"
+		u.state=u.order
+		for m in u.people:
+			if m.job or m.hand or m.avoiding():continue
+			m.detour.clear()
+			Stride.reset(m,tick)
+	return true
+
+func set_objective(group,p:Vector2,issuer:int=0,point_order=false,defending=false) -> int:
 	if not p.is_finite() or absf(p.x)>HALF.x or absf(p.y)>HALF.y:return 0
 	var count=0
 	for u in group:
@@ -567,8 +597,9 @@ func set_objective(group,p:Vector2,issuer:int=0,point_order=false) -> int:
 		if u.kind==Roster.AID:continue
 		var task=AreaOrder.new()
 		task.setup(self,p)
-		if point_order:task.set_point(self,u,p)
-		if u.mission and u.mission.direct==task.direct and u.mission.center.is_equal_approx(task.center):
+		if defending:task.guard(self,p)
+		elif point_order:task.set_point(self,u,p)
+		if u.mission and u.mission.defending==defending and u.mission.direct==task.direct and u.mission.center.is_equal_approx(task.center):
 			count+=1
 			continue
 		clear_objective(u)
@@ -585,7 +616,7 @@ func set_objective(group,p:Vector2,issuer:int=0,point_order=false) -> int:
 		if u.retreat<=0.:
 			u.path.clear()
 			u.dest=u.pos
-			u.order="攻占 "+task.title
+			u.order="前往防区" if defending else "攻占 "+task.title
 			u.state=u.order
 		# Let ongoing care finish. No need to reissue the objective afterwards.
 		if u.medwork==0:
@@ -593,6 +624,7 @@ func set_objective(group,p:Vector2,issuer:int=0,point_order=false) -> int:
 			contact_system.stop(u,tick)
 		task.last_progress=tick
 		task.plan(self,u)
+		if defending:task.observe(self,u)
 		count+=1
 	return count
 
@@ -624,6 +656,7 @@ func march(u):
 	var braking=behavior.allow_space(self,u)
 	u.spread.begin(self,u)
 	if tick<u.spread.until:tempo*=.19
+	else:tempo*=Default.pace(self,u)
 	u.relay.update(self,u,braking)
 	if not u.path.is_empty() and u.medwork==0 and not braking:
 		var speed = 3.6 * tempo * (1.22 if u.order=="撤回" else (.65 if u.aiming>0 else (.86 if u.contact else 1.)))
@@ -735,6 +768,10 @@ func follow(u,m,index):
 	if u.link.hold and u.pos.distance_squared_to(m.at)<90. and not u.mission.catch_up:
 		q=m.at
 		if m.seat<0:m.detour.clear()
+	if u.path.is_empty() and Default.engaged(self,u) and (not u.mission or u.mission.contains(m.at)):
+		# Keep the clear patch chosen during the scatter. Do not immediately
+		# undo that spacing by returning to the old marching formation.
+		q=m.at
 	if evading:q=Reflex.destination(self,m)
 	elif spreading:
 		m.tracking_step=false
@@ -754,7 +791,7 @@ func follow(u,m,index):
 	var watching_position=m.relay_role in [Relay.SUPPORT,Relay.SETTLE] and m.aim_at.is_finite()
 	var planted=not evading and m.relay_role==Relay.FREE and not m.tracking_step and m.mark!=-1 and tick<m.until and contact_system.eligible(u,m) and (u.path.is_empty() or m.at.distance_squared_to(u.pos)<82.)
 	if u.mission and not u.mission.contains(m.at) and u.mission.catch_up:planted=false
-	if m.edge!=0 and m.edge!=behavior.Corner.LOOK:planted=false
+	if spreading or Default.seeking(m) or (m.edge!=0 and m.edge!=behavior.Corner.LOOK):planted=false
 	var attending=false
 	var carrying=m.hand==2
 	if farewell:
@@ -810,7 +847,7 @@ func follow(u,m,index):
 	m.arrival_gap=to_goal
 	if to_goal>43.:speed*=1.22
 	speed*=Pose.travel(u,m)
-	if spreading:speed*=1.19
+	if spreading or (Default.seeking(m) and Default.engaged(self,u)):speed*=1.22
 	if m.edge!=0:speed=minf(speed,2.34 if m.edge==behavior.Corner.OUT else 2.87)
 	if evading:
 		if m.evade==Reflex.SEEK:
@@ -824,7 +861,7 @@ func follow(u,m,index):
 			speed*=lerpf(.37,1.,smoothstep(-.5,3.,tick-m.relay_depart))
 			speed*=1.-.54*m.motion.x
 			if m.motion.y>.32:speed=0.
-		elif to_goal>.0:speed=minf(speed,1.95)
+		elif to_goal>.0 and not Default.seeking(m):speed=minf(speed,1.95)
 	if to_goal<.027 and not carrying and (evading or not m.slot.is_zero_approx()):
 		q=m.at
 		m.speed=0.

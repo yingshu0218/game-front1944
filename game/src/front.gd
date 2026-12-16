@@ -298,7 +298,7 @@ func portrait_height(pose):
 	var x=-.044*seated-.043*low+.052*leverage.x-.072*leverage.y+sin(bending)*.62+.129*gather
 	var y=lerpf(rise,.192,prone)+.068*gather+cos(bending)*.605-.034
 	y=lerpf(y,(lerpf(actor.action.old_level,actor.action.level,saved_alpha)+.101)/1.14,alt.x)
-	if actor.wounded>0.:
+	if actor.wounded>0. or actor.lost:
 		y=lerpf(y,.29+.75*actor.height,actor.down)
 		x=lerpf(x,-.61,actor.down)
 	return Vector2(x,y)*1.14
@@ -324,7 +324,7 @@ func set_view(dt):
 			var at=actor.visible_at(saved_alpha)
 			var pose=actor.action.pose(actor,saved_alpha)
 			follow_height=lerpf(1.02-.17*pose.x,.54,pose.y)
-			if actor.wounded>0.:follow_height=.61+actor.height*.54
+			if actor.wounded>0. or actor.lost:follow_height=.35+actor.height*.74
 			if lens:
 				var turn=actor.visible_heading(saved_alpha)
 				target_yaw-=angle_difference(lens_heading,turn)
@@ -350,6 +350,10 @@ func set_view(dt):
 		yaw=lerpf(yaw,target_yaw,speed)
 		tilt=lerpf(.72,1.19,clampf((zoom-28.)/152.,0.,1.))
 		if zoom<23.:tilt=lerpf(.225,.72,smoothstep(3.,22.,zoom))
+		if actor and not lens:
+			# Look past nearby silhouettes while following a fallen actor.
+			var down=lerpf(actor.old_pose.w,actor.down,saved_alpha)
+			tilt=lerpf(tilt,.94,down*(1.-smoothstep(5.,12.,zoom)))
 		if lens and actor:
 			var cinematic=1.-smoothstep(2.2,3.8,zoom)
 			tilt=lerpf(tilt,(.134+.119*actor.motion.y) if lens==1 else .275,cinematic)

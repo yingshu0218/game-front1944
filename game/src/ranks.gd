@@ -1,6 +1,6 @@
 extends Node3D
 ## Two mesh densities per uniform share a single procedural pose layout.
-const ROW_BYTES=84
+const ROW_BYTES=88
 const Response=preload("res://src/reaction_motion.gd")
 const Reactions=preload("res://src/companions.gd")
 var companion=null
@@ -344,6 +344,7 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 			pixels[w+42]=roundi(255.*start.z)
 			pixels[w+43]=roundi(255.*start.w)
 			Reactions.write_pose(pixels,w,m,p,angle,now,down,id,width)
+			sim.Injury.write_pose(pixels,w,m,now)
 			Response.write(pixels,w,m,alpha)
 			if idx>=6 and (move.x>.02 or rest>.0) and pose.y<.34:
 				var right=Footing.anchor(m.right_plant,stride,1,move.y,p,angle,width)

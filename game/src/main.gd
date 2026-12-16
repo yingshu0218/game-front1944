@@ -395,12 +395,47 @@ func seek_care(force=false):
 		f.focus=f.track_unit.visible_center(f.saved_alpha)
 		f.target_zoom=10.
 
-func regroup(ids,operation,point=Vector2.INF):
+func watch_injury():
+	var choices=[]
+	for u in s.groups[team]:
+		for i in u.people.size():
+			var actor=u.people[i]
+			if not actor.lost and actor.wounded>0.:choices.append([u,i,actor])
+	if choices.is_empty():
+		notify_user("本方暂无倒地伤员")
+		return
+	var n=0
+	for i in choices.size():
+		if f.actor==choices[i][2]:n=(i+1)%choices.size()
+	panel.close()
+	follow_member(choices[n][0],choices[n][1],0)
+	f.target_zoom=3.36
+
+func defend_here():
+	var point=unit().visible_center(1.)
+	if panel.opened and not panel.picked.is_empty():
+		point=Vector2.ZERO
+		for id in panel.picked:point+=s.contact_system.actors[id].at
+		point/=panel.picked.size()
+	elif individual:point=f.actor.at
+	assign(point,false,true)
+
+func cancel_order():
+	if panel.opened:
+		if not regroup(panel.picked,Match.Formation.GROUP):return
+	elif individual:
+		if not regroup([f.actor.identity],Match.Formation.GROUP):return
+	if s.stand_by(unit(),team):
+		notify_user(Match.Roster.title(unit())+"   已取消目标，转为自主警戒")
+		cue(ORDER)
+	else:notify_user("该单位无法取消目标")
+
+func regroup(ids,operation,point=Vector2.INF,defending=false):
 	var error=Match.Formation.check(s,team,ids,operation)
 	if error!="":
 		notify_user(error)
 		return
-	var units=Match.Formation.apply(s,team,ids,operation,point)
+	var units=Match.Formation.apply(s,team,ids,operation,point,defending)
 	if units.is_empty():
 		notify_user("所选队员已在原班" if operation==Match.Formation.RETURN else "所选队员已独立行动")
 		return
@@ -413,12 +448,14 @@ func regroup(ids,operation,point=Vector2.INF):
 	squad=s.groups[team].find(selected)
 	if stay:follow_member(selected,selected.people.find(stay),lens)
 	elif was_squad:watch_squad()
-	if operation==Match.Formation.RETURN:notify_user("队员正返回各自原班")
+	if defending:notify_user(Match.Roster.title(selected)+"   已指定防区")
+	elif operation==Match.Formation.RETURN:notify_user("队员正返回各自原班")
 	elif operation==Match.Formation.SEPARATE:notify_user("已拆为 %d 名独立步兵"%units.size())
 	else:notify_user(Match.Roster.title(selected)+("   已指定地点" if point.is_finite() else "   已编组，沿用带队者目标"))
 	cue(ORDER)
+	return true
 
-func assign(point,objective=false):
+func assign(point,objective=false,defending=false):
 	if not point.is_finite() or absf(point.x)>MAX_ORDER.x or absf(point.y)>MAX_ORDER.y:
 		notify_user("请在村口附近指定目标")
 		return
@@ -426,17 +463,17 @@ func assign(point,objective=false):
 		notify_user("请先点选要派出的步兵")
 		return
 	if panel.opened and not panel.picked.is_empty():
-		regroup(panel.picked,Match.Formation.GROUP,point if not objective else Vector2.INF)
+		regroup(panel.picked,Match.Formation.GROUP,point if not objective else Vector2.INF,defending)
 		if objective and not panel.opened:s.set_objective([unit()],SQUARE,team)
 		return
 	if squad==3:
 		notify_user("医疗组自动寻找伤员")
 		return
 	if individual and not objective:
-		regroup([f.actor.identity],Match.Formation.GROUP,point)
+		regroup([f.actor.identity],Match.Formation.GROUP,point,defending)
 		return
-	if s.set_objective([unit()],point,team,unit().detachment>0 and not objective)==1:
-		notify_user("已指定目标   "+unit().mission.title)
+	if s.set_objective([unit()],point,team,unit().detachment>0 and not objective,defending)==1:
+		notify_user("已指定防区   B 返回村口" if defending else "已指定目标   "+unit().mission.title)
 		cue(ORDER)
 	else:notify_user("该班暂时无法行动")
 
@@ -507,6 +544,9 @@ func handle(key):
 			if view==CARE:overview()
 			else:watch_care()
 		"pixel":f.set_pixel_view(not f.pixel_view)
+		"standby":cancel_order()
+		"guard":defend_here()
+		"injury":watch_injury()
 		"objective":assign(SQUARE,true)
 		_:
 			if key.begins_with("slot"):
@@ -522,7 +562,7 @@ func handle(key):
 func step_once():
 	s.step()
 	if view==CARE:seek_care()
-	elif view==PERSON and f.actor.lost:watch_person(1)
+	elif view==PERSON and f.actor.lost and s.tick>=f.actor.fall+6:watch_person(1)
 	elif view==SQUAD and unit().total()==0:overview()
 	if s.winner>=0:
 		paused=true
@@ -585,7 +625,7 @@ func keyboard(code):
 	if code>=KEY_1 and code<=KEY_4:return "slot"+str(code-KEY_1)
 	return {KEY_SPACE:"pause",KEY_T:"speed",KEY_PERIOD:"step",KEY_R:"restart",
 		KEY_F3:"squad",KEY_F4:"care",KEY_F9:"hide",KEY_F:"formation",KEY_G:"gear",KEY_X:"person",KEY_C:"cover",KEY_Z:"shots",KEY_TAB:"team",
-		KEY_BRACKETLEFT:"prev",KEY_BRACKETRIGHT:"next",KEY_HOME:"wide",
+		KEY_BRACKETLEFT:"prev",KEY_BRACKETRIGHT:"next",KEY_HOME:"wide",KEY_N:"standby",KEY_H:"guard",KEY_J:"injury",
 		KEY_ENTER:"lens",KEY_B:"objective",KEY_F10:"pixel"}.get(code,"")
 
 func _input(event):
@@ -618,7 +658,7 @@ func _input(event):
 			var owner=s.contact_system.by_id.get(int(key.substr(4)))
 			if not owner:return
 			loc=owner.visible_center(f.saved_alpha)
-		assign(loc)
+		assign(loc,false,event.shift_pressed)
 	elif event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 		if individual:f.lens=0
 		f.target_zoom=clampf(f.target_zoom*(.83 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1.2),2.75,116.)

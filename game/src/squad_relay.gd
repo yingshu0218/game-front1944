@@ -98,7 +98,7 @@ func begin(s,u):
 		var m=u.people[(first+k)%u.people.size()]
 		if not available(m,s.tick) or m.at.distance_squared_to(u.pos)>72.:continue
 		join(s,m,ordinal%2)
-		if u.mission and m.relay_role==SUPPORT and m.seat<0 and ordinal!=0:
+		if u.mission and m.relay_role==SUPPORT and m.seat<0:
 			s.behavior.choose(s,u,m,m.at)
 			if m.seat>=0:m.relay_point=s.behavior.spots[m.seat]
 		ordinal+=1
@@ -137,6 +137,9 @@ func start_step(s,u,swap:bool):
 				if m.seat>=0 and not m.settled:s.behavior.release(m)
 				m.relay_point=m.at if m.relay_stop>0 else stop_point(s,m)
 			m.relay_role=SUPPORT
+			if m.seat<0:
+				s.behavior.choose(s,u,m,m.at)
+				if m.seat>=0:m.relay_point=s.behavior.spots[m.seat]
 			continue
 		m.relay_stop=0
 		if m.seat>=0:s.behavior.release(m)

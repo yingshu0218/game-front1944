@@ -1,0 +1,41 @@
+extends RefCounted
+## Only DEFAULT has rules. No per-team overrides, camera inputs or extra RNG.
+enum Style { DEFAULT, AGGRESSIVE, CAUTIOUS }
+const ACTIVE=Style.DEFAULT
+const NAME="默认"
+const MAX_GAP_SQ=1.17
+
+static func guarding(u)->bool:
+	return u.mission!=null and u.mission.defending
+
+static func engaged(s,u)->bool:
+	return u.kind==s.Roster.INF and u.auto and not u.waiting and not u.aboard and not u.dug and u.retreat<=0. and u.entrench<=0. and (u.contact or u.shock>s.tick or u.alert>s.tick)
+
+static func covered(s,m)->bool:
+	if m.seat<0 or not m.settled or not s.behavior.taken.has(m.seat):return false
+	if m.edge==s.behavior.Corner.LOOK:return true
+	return m.at.distance_squared_to(s.behavior.spots[m.seat])<=MAX_GAP_SQ
+
+static func seeking(m)->bool:
+	return m.seat>=0 and not m.settled
+
+static func exposed(s,u,m)->bool:
+	if not engaged(s,u) or m.preference!=s.Pose.FREE or m.seat>=0 or m.spread_until>s.tick:return false
+	if m.relay_role in [s.Relay.WAIT,s.Relay.TRAVEL]:return false
+	if m.job or m.vault or m.avoiding():return false
+	# Begin lowering on the final short step instead of waiting for a
+	# perfect stop. A squad on the move still has to finish its stride.
+	return m.at.distance_squared_to(m.prev)<(.0225 if u.contact_hold or u.path.is_empty() else .002)
+
+static func can_act(s,u,m,velocity:float)->bool:
+	if not u.auto or u.kind!=s.Roster.INF or m.preference!=s.Pose.FREE:return true
+	if m.seat>=0:return covered(s,m)
+	# Allow existing moving animations only while actually changing position.
+	# A stopped actor with no place must first finish going to ground.
+	if velocity>.002 and m.tracking_step and not guarding(u):return true
+	return m.motion.y>=.76
+
+static func pace(s,u)->float:
+	if not engaged(s,u) or not u.mission or u.mission.direct or u.mission.defending:return 1.
+	if u.link.breach:return .9
+	return .86 if u.relay.active else .8

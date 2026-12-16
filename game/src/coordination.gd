@@ -124,7 +124,11 @@ func assess(s,u):
 	c.role=""
 	var moving=available(u)
 	var toward=c.other.is_finite() and (u.dest-c.center).dot(c.other-c.center)>0.
-	var blocked=moving and toward and c.gap<=(RELEASE if c.blocked else HOLD)
+	# The wider release band prevents rapid start/stop oscillations. Once
+	# the formation is steady and the original spacing has been restored,
+	# let the ordinary scheduler allocate another step toward the zone.
+	var settling=c.blocked and (s.tick-c.blocked_at<38 or c.breach or u.mission.entered)
+	var blocked=moving and toward and c.gap<=(RELEASE if settling else HOLD)
 	if blocked:
 		if not c.blocked:c.blocked_at=s.tick
 		c.lost_at=-1
@@ -147,7 +151,7 @@ func assess(s,u):
 func consider(s,u,peers):
 	var c=u.link
 	if not c.blocked or not c.other.is_finite() or c.breach or s.tick<c.next_entry or s.tick<next_entry:return -INF
-	if u.mission.entered or u.alive<2 or u.morale<36. or u.evading*2>u.alive:return -INF
+	if u.mission.defending or u.mission.entered or u.alive<2 or u.morale<36. or u.evading*2>u.alive:return -INF
 	var post=u.mission.post
 	if post>=0:
 		if s.owner[post]==u.team and not u.mission.opposed:return -INF
@@ -240,7 +244,7 @@ func decide(s,side):
 		if not u.mission or u.people.is_empty():continue
 		assess(s,u)
 		if u.link.breach:active=true
-		var key=u.mission.center
+		var key=u.id if u.mission.defending else u.mission.center
 		if not orders.has(key):orders[key]=[]
 		orders[key].append(u)
 	if not active:

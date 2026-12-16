@@ -107,6 +107,53 @@ func formation_controls():
 	assert(game.s.units.size()==8 and game.s.tick==0 and not game.paused)
 	print("Formation buttons, cross-page selection, world target, person target, team switching and equipment camera PASS")
 
+func guard_controls():
+	press(KEY_SPACE)
+	var s=game.s
+	var team=game.team
+	var original=game.unit()
+	var neighbor=s.groups[team][0].mission
+	var state=s.rng.state
+	var start=original.visible_center(1.)
+	await click("guard")
+	assert(original.mission.defending and original.mission.contains(start))
+	var where=Vector2(-37.,15.)
+	mouse_down(game.f.project(where),MOUSE_BUTTON_RIGHT,true)
+	assert(original.mission.defending and original.mission.center.distance_to(s.nearest(where))<.2)
+	mouse_down(game.f.project(where),MOUSE_BUTTON_RIGHT)
+	assert(not original.mission.defending)
+	press(KEY_H)
+	assert(original.mission.defending)
+	press(KEY_N)
+	assert(original.mission==null and original.path.is_empty() and original.auto)
+	press(KEY_B)
+	assert(not original.mission.defending and original.mission.post==0)
+	press(KEY_F)
+	await click("list_pick16")
+	await click("list_pick18")
+	press(KEY_H)
+	assert(game.unit().people.size()==2 and game.unit().mission.defending)
+	assert(not original.mission.defending and s.groups[team][0].mission==neighbor)
+	press(KEY_X)
+	press(KEY_H)
+	assert(game.unit().people.size()==1 and game.unit().mission.defending)
+	press(KEY_J)
+	assert(s.tick==0 and s.rng.state==state and game.paused)
+	press(KEY_R)
+	press(KEY_ENTER)
+	for i in 60:
+		game.step_once()
+		game.s.events.clear()
+	var old=game.s.groups[game.team].map(func(u):return u.mission)
+	state=game.s.rng.state
+	await click("injury")
+	assert(game.individual and game.f.actor.wounded>0. and not game.f.actor.lost)
+	assert(game.s.tick==60 and game.s.rng.state==state)
+	assert(old==game.s.groups[game.team].map(func(u):return u.mission))
+	press(KEY_R)
+	press(KEY_ENTER)
+	print("Guard click, Shift target, normal orders, split and injury camera PASS")
+
 func run():
 	game=load("res://main.tscn").instantiate()
 	root.add_child(game)
@@ -119,6 +166,7 @@ func run():
 	await click("play")
 	assert(not game.menu and not game.paused and game.ui.regions.size()==2)
 	await formation_controls()
+	await guard_controls()
 	for i in 47:game._process(.1)
 	assert(game.s.tick==47)
 	press(KEY_SPACE)

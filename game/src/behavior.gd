@@ -171,7 +171,7 @@ func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false
 	var direction=Vector2.from_angle(u.look)
 	if m.aim_at.is_finite():direction=m.at.direction_to(m.aim_at)
 	elif u.link.other.is_finite():direction=m.at.direction_to(u.link.other)
-	var organized=u.kind==0 and u.mission!=null
+	var organized=u.kind==0 and u.auto
 	var forward=(u.dest-u.pos).normalized()
 	var selected=-1
 	for dx in range(-1,2):
@@ -182,6 +182,7 @@ func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false
 				if taken.has(i) or corner.reserved.has(i):continue
 				var p=spots[i]
 				if u.mission and (u.mission.direct or u.mission.contains(u.pos)) and not u.mission.contains(p):continue
+				if s.Default.guarding(u) and u.mission.contains(m.at) and not u.mission.contains(p):continue
 				if u.contact_hold and (p-u.pos).dot(u.line_dir)>3.5:continue
 				if m.rival_pos.is_finite() and not u.link.breach and p.distance_squared_to(m.rival_pos)<minf(s.Coordination.BUFFER*s.Coordination.BUFFER,m.at.distance_squared_to(m.rival_pos)):continue
 				var d=m.at.distance_squared_to(p)
@@ -200,11 +201,17 @@ func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false
 				var gain=(p-m.at).dot(forward)
 				if arrival and (offset>42. or d<1. or gain<.36 or d>q.distance_squared_to(m.at)+43.):continue
 				var score=(.2*d+.76*offset-.84*gain) if arrival else (.56*d+.32*offset)
-				if spreading:
-					score+=maxf(.0,3.-absf((p-u.pos).cross(direction)))*2.2
+				if spreading:score+=maxf(.0,3.-absf((p-u.pos).cross(direction)))*2.2
+				if organized and not from_point.is_finite():
+					# Reserved places count before actors arrive, also across squads.
+					var crowded=false
 					for j in taken:
 						var room=p.distance_squared_to(spots[j])
-						if room<12.:score+=(12.-room)*.95
+						if room<2.72:
+							crowded=true
+							break
+						if room<10.:score+=(10.-room)*.92
+					if crowded:continue
 				if edge:score-=32.
 				elif bounds.has(i) and normals[i].dot(direction)<-.3:score-=9.
 				elif normals[i]!=Vector2.ZERO:
@@ -250,7 +257,7 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 		if m.seat<0 and m.hesitate-s.tick<=3 and m.strain>.25:
 			m.hesitate=s.tick
 		else:return m.at
-	if u.alert<=s.tick and not u.contact:
+	if u.alert<=s.tick and not u.contact and not (s.Default.guarding(u) and u.mission.contains(u.pos)):
 		m.seek_after=-1
 		if m.seat>=0:
 			release(m)
@@ -265,13 +272,15 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 		var waiting=advancing and not u.contact_hold
 		# A stuck member can rejoin the moving group after losing focus.
 		# Stagger releases, preserve reserved spaces for those still active.
-		if u.auto and m.settled and u.contact and u.shift_after<=s.tick and m.mark==-1 and m.watching==-1 and s.tick>m.seat_until+7 and s.tick-m.fired>39 and u.aiming>0:
+		if u.auto and not s.Default.guarding(u) and m.settled and u.contact and u.shift_after<=s.tick and m.mark==-1 and m.watching==-1 and s.tick>m.seat_until+7 and s.tick-m.fired>39 and u.aiming>0:
 			release(m)
 			m.recheck=s.tick+21+index%5
 			u.shift_after=s.tick+11
 			return q
 		var stale=not m.settled and (s.tick>=m.stalled or s.tick>=m.seat_until)
-		if p.distance_squared_to(u.pos)>91. or (waiting and s.tick>=m.seat_until) or stale:
+		var outside=s.Default.guarding(u) and (u.mission.contains(u.pos) or u.mission.contains(m.at)) and not u.mission.contains(p)
+		var lagging=waiting and m.settled and (u.pos-p).dot((u.dest-u.pos).normalized())>4.5
+		if p.distance_squared_to(u.pos)>91. or (waiting and s.tick>=m.seat_until) or stale or lagging or outside:
 			release(m)
 			m.recheck=s.tick+3+index%4
 			return q
@@ -289,10 +298,10 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 	# Stagger responses and preserve explicit movement, aid and work orders.
 	if m.seek_after<0:
 		m.seek_after=s.tick+index%4
-	var searching=u.mission!=null or not advancing or u.contact_hold or u.gather>s.tick or m.strain>.18 or (index+u.id)%3==0
+	var searching=u.mission!=null or s.Default.engaged(s,u) or not advancing or u.contact_hold or u.gather>s.tick or m.strain>.18 or (index+u.id)%3==0
 	if s.tick>=maxi(m.recheck,m.seek_after) and searching:
 		m.recheck=s.tick+6+(u.id+index)%6
-		choose(s,u,m,q)
+		choose(s,u,m,m.at if s.Default.guarding(u) else q)
 		if m.seat>=0:return spots[m.seat]
 	return q
 

@@ -9,6 +9,7 @@ var center=Vector2.ZERO
 var radius=LOCAL_RADIUS
 var title=""
 var direct=false
+var defending=false
 var stage="接近目标"
 var progress=.0
 var present=0
@@ -45,6 +46,14 @@ func set_point(s,u,p:Vector2):
 	center=s.nearest(p)
 	radius=1.35 if u.alive<=1 else 4.25
 
+func guard(s,p:Vector2):
+	defending=true
+	post=-1
+	center=s.nearest(p)
+	title="防守区域"
+	stage="前往防区"
+	radius=8.4
+
 func contains(p:Vector2) -> bool:
 	return center.distance_squared_to(p)<=radius*radius
 
@@ -54,7 +63,7 @@ func can_contribute(m) -> bool:
 # Sample walkable positions inside the requested zone. Keep space between
 # squads sharing an order and prefer a usable tile next to scenery.
 func choose_slot(s,u) -> Vector2:
-	if direct:return center
+	if direct or defending:return center
 	var best=-INF
 	var result=Vector2.INF
 	# Keep the three destinations on the approach side. Along the main
@@ -96,6 +105,21 @@ func plan(s,u):
 	if s.tick<next_check:return
 	next_check=s.tick+8
 	var d=u.pos.distance_to(center)
+	if defending:
+		if d<.6:
+			u.path.clear()
+			u.contact_hold=false
+			u.order="守卫中"
+			return
+		if not u.path.is_empty() and u.order=="前往防区" and s.tick-last_progress<140:
+			if d<last_distance-.7:
+				last_distance=d
+				last_progress=s.tick
+			return
+		last_distance=d
+		last_progress=s.tick
+		s.route(u,center,"前往防区",true)
+		return
 	# A rally or a failed path is temporary. Neither changes the assignment.
 	var resume=u.order in ["重整","撤回","道路受阻"]
 	if not resume and not u.path.is_empty():
@@ -163,6 +187,15 @@ func observe(s,u):
 	var required=mini(2,u.alive)
 	entered=present>=required and required>0 and contains(u.pos)
 	catch_up=contains(u.pos) and not entered
+	if defending:
+		opposed=enemy_present(s,u)
+		secured=entered and not opposed
+		progress=clampf(float(present)/maxi(1,u.alive),.0,1.)
+		if not u.alive:stage="等待救护"
+		elif u.retreat>0.:stage="重整中"
+		elif not entered:stage="前往防区"
+		else:stage="防守交火" if u.contact or opposed else "守卫中"
+		return
 	if post>=0:
 		opposed=s.heads[1-u.team][post]>0
 		var share=s.control[post]*(1. if u.team==0 else -1.)

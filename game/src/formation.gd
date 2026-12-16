@@ -84,7 +84,7 @@ static func layout(s,u):
 			m.slot=Vector2(x if u.team==0 else -x,(i%cols-.5*(n-1))*2.25)
 	u.lead=s.Coordination.commander(u)
 
-static func apply(s,team,ids,operation,point=Vector2.INF):
+static func apply(s,team,ids,operation,point=Vector2.INF,defending=false):
 	if check(s,team,ids,operation)!="":return []
 	if point!=Vector2.INF and (not point.is_finite() or absf(point.x)>s.HALF.x or absf(point.y)>s.HALF.y):return []
 	var parties=[]
@@ -100,7 +100,7 @@ static func apply(s,team,ids,operation,point=Vector2.INF):
 	if operation==GROUP:
 		var whole=owners[ids[0]]
 		if ids.size()==whole.people.size() and everyone.all(func(m):return owners[m.identity]==whole):
-			if point.is_finite():s.set_objective([whole],point,team,true)
+			if point.is_finite():s.set_objective([whole],point,team,true,defending)
 			return [whole]
 		parties.append(everyone.duplicate())
 	var affected=[]
@@ -145,12 +145,13 @@ static func apply(s,team,ids,operation,point=Vector2.INF):
 	s.contact_system.prepare(s)
 	for u in result:
 		if point.is_finite():
-			s.set_objective([u],point,team,true)
+			s.set_objective([u],point,team,true,defending)
 		elif inherited.has(u) or u in reactivated:
 			var order=inherited.get(u,u.mission)
 			if u in reactivated:
 				u.pos=s.nearest(u.visible_center(1.))
 				u.last=u.pos
 				s.clear_objective(u)
-			s.set_objective([u],order.center if order else s.POSTS[0],team,order!=null and order.direct)
+			if order:s.set_objective([u],order.center,team,order.direct,order.defending)
+			else:s.stand_by(u,team)
 	return result

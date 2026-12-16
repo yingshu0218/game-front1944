@@ -49,6 +49,12 @@ void vertex(){
 	float drift=0.;
 	float tilt=0.;
 	float lie=0.;
+	// Torso, arm, leg and shoulder. One channel is active at a time.
+	vec4 pain=texelFetch(pose_palette,ivec2(21,row),0);
+	vec2 response=texelFetch(pose_palette,ivec2(20,row),0).ba;
+	float hurt_side=response.x*2.-1.;
+	float same_side=step(.0,side*hurt_side);
+	float effort=response.y;
 	float settle_leg=0.;
 	float reach_arm=0.;
 	float load_leg=0.;
@@ -110,8 +116,10 @@ void vertex(){
 		foot=mix(foot,vec3(.35*side,.342,.35*side),jump);
 		knee=mix(knee,vec3(.24+.22*side,.412,.294*side),jump);
 		float laid=max(ground,fall);
+		float bend_leg=(.18+.82*same_side)*pain.z+.39*pain.x;
+		settle_leg+=.345*bend_leg;
 		foot=mix(foot,vec3(drift-heading*(.80-settle_leg)+.15*wave,.137,side*.214+.05*lie),laid);
-		knee=mix(knee,vec3(drift-heading*(.411-.58*settle_leg)+.1*wave,.156+.224*load_leg,(.246+.33*settle_leg)*side+.078*lie),laid);
+		knee=mix(knee,vec3(drift-heading*(.411-.58*settle_leg)+.1*wave,.156+.224*load_leg+.239*bend_leg,(.246+.33*settle_leg)*side+.078*lie),laid);
 		foot=mix(foot,mix(vec3(-.733,.122,.485),vec3(-.843,.209,-.123),rear),sideways);
 		knee=mix(knee,mix(vec3(-.217,.274,.464),vec3(-.443,.111,-.12),rear),sideways);
 		if(part<1.5){
@@ -135,6 +143,8 @@ void vertex(){
 		bow+=.26*sideways-.103*other.w+.074*legs.x-.271*legs.y-.135*legs.z+.208*legs.w-.18*other.y;
 		bow=mix(bow,-.76,jump);
 		float roll=.44*edge-.344*jump+.107*legs.y-.171*other.y;
+		bow+=heading*(.257*pain.x+.087*pain.z+.13*pain.w+.058*effort);
+		roll+=hurt_side*(.26*pain.y+.43*pain.w+.13*pain.x);
 		float cs=cos(roll),sn=sin(roll);
 		mat3 chest=spin(turn)*mat3(vec3(1.,0.,0.),vec3(0.,cs,sn),vec3(0.,-sn,cs))*lean(bow)*spin(.98*sideways);
 		if(part<.5){
@@ -161,6 +171,10 @@ void vertex(){
 				if(UV.x>15.5)b=a+vec3(-side*.315*slide,-.52,.04*side);
 				b=mix(b,hip+vec3(.459,-.233,.21*side),work);
 				b=mix(b,hip+vec3((.44+reach_arm)*heading,-.083,.371*side),fall);
+				b=mix(b,hip+chest*vec3(.201,.13,side*.067),pain.x+same_side*(pain.y+pain.w));
+				b=mix(b,hip+chest*vec3(.174,.26+.191*pain.w,hurt_side*.16),(1.-same_side)*(pain.y+pain.w));
+				b=mix(b,hip+vec3(-heading*.204,.06,hurt_side*.15),same_side*pain.z);
+				b.y=max(.095,b.y);
 				vec3 joint0=(a+b)*.5+vec3(-.111,-.197,.084*side);
 				joint0.y=max(.082,joint0.y);
 				if(part<4.5)segment(p,n,vec3(.0,1.433,.232*side),a,joint0,.298);

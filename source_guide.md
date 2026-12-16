@@ -20,10 +20,17 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 - `gear.gd` 在固定步长上维护每种装备的动作周期和余弹。每个实际开火事件只扣一次，余量为零立即清空后续动作。高优先级任务暂停换弹，计时完成才补满。G 跟拍只改变镜头。
 - 角色近景和远景共用每个演员一行的姿态数据。重新生成装备与缩略图可执行 `godot --headless --path game --script res://src/bake_people.gd -- --props`。
 
+## 默认行为、区域防守和负伤表现
+
+- `default_behavior.gd` 只启用 DEFAULT。其余两个枚举值预留，界面没有切换入口。预留位置和实际到位分别判断，最后用本步的实际位置、位移和姿势检查自主射击。空地上的行进动作只在实际移动时生效。
+- `area_order.gd` 区分防区、区域目标与指定地点。防区不吸附到地图据点，不申请突入，独立分队继承原命令。N 清除路线及轮换，保留正在执行的避让和救护。
+- `injury.gd` 从已有视觉落点估计动作部位，用角色方向区分左右。每行姿态数据 88 字节，最后一个纹素分别保存腹、臂、腿和肩部动作强度。近景和远景共享相同时间及救护衰减，切换镜头不消耗模拟随机数。部位不参与伤害、救护或存活判定。
+- `default_behavior_test.gd` 检查无任务、有无掩体、双方防守、拆分继承、重新派遣以及整场对局的实际动作。`injury_test.gd` 逐项检查左右侧、动作变化、照护与转运、起身及静止。`encounter_ui_test.gd` 也覆盖 H、Shift 右键、N、B 和 J。
+
 ## 射击、散开和翻墙
 
 - `shot_pose.gd` 根据已经发生的接触、位移、姿态和掩体选取全身动作。用同一时钟混合骨架、特写镜头和视觉起点。Z 和 C 只切换观察对象。
-- `contact_spread.gd` 处理行进中的新接触，结合现有掩体预约和相邻队员的去向调整个人目的地。原始目标在分散期间保留。
+- `contact_spread.gd` 处理行进或停留时的新接触，结合现有掩体预约和相邻队员的去向调整个人目的地。原始目标在分散期间保留。
 - `low_wall.gd` 管理围墙位置、顶面和翻越通道。原有石墙的高度表 `wall_caps.gd` 跟随 `make_map.py` 生成，路边石墙和柴垛使用 `roadside.gd` 的位置。柴垛可依托，翻越只适用于落点可用的低墙。
 - `infantry_action_test.gd` 在无玩家输入的完整对局中核对六个班的分散、各姿势实际开火、翻越时禁火、墙顶高度、移动和穿墙。原有避弹、救护和占领测试保留。
 
@@ -34,7 +41,7 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 ```sh
 godot --headless --path game --import
 godot --headless --path game --script res://src/verify.gd
-for name in encounter_ui_test formation_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test landing_test balance_test footing_test passage_test
+for name in encounter_ui_test default_behavior_test injury_test formation_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test landing_test balance_test footing_test passage_test
 do
     godot --headless --path game --script "$PWD/$name.gd"
 done

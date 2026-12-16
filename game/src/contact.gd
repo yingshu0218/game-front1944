@@ -217,6 +217,7 @@ func advance(s,u):
 		# The final post-collision displacement is authoritative. A member
 		# hurrying to join the group cannot fire while still in transit.
 		var velocity=m.at.distance_squared_to(m.prev)
+		if not s.Default.can_act(s,u,m,velocity):continue
 		if velocity>.0016:
 			if u.relay.active and (not m.tracking_step or velocity>.026):continue
 			if u.alive>1 and velocity>.0676:continue
@@ -252,6 +253,7 @@ func advance(s,u):
 		var person=actors[m.mark]
 		var loss=effect(m.kit,falloff(dist,reach),s.rng.randf())
 		var before=person.hp
+		s.Injury.record(person,landing,m.aim_at,target_height(m.mark))
 		s.apply_pressure(unit,person,loss,false,STRESS[m.kit],is_rifle(m.kit))
 		endured[unit.team]+=before-person.hp
 	if u.aiming>0 and u.entrench<=0 and not u.waiting:

@@ -109,6 +109,12 @@ void vertex(){
 	float guard=care.y;
 	float tend=care.z;
 	float returning=step(.5,care.w);
+	// Torso, arm, leg and shoulder. One channel is active at a time.
+	vec4 pain=texelFetch(pose_palette,ivec2(21,row),0);
+	vec2 response=texelFetch(pose_palette,ivec2(20,row),0).ba;
+	float hurt_side=response.x*2.-1.;
+	float same_side=step(.0,side*hurt_side);
+	float wince_lag=response.y;
 	float alive=contact_pose.w;
 	float helper_turn=(contact_pose.z*255.-127.)/127.;
 	// Variant, loaded side, weight protection and the next glance.
@@ -403,6 +409,9 @@ void vertex(){
 	torso_angle=mix(torso_angle,-.94+.291*airborne,jump);
 	yaw=mix(yaw,-.49*airborne,jump);
 	tilt_body-=.344*jump;
+	torso_angle+=fall_dir*(.257*pain.x+.087*pain.z+.13*pain.w+.058*wince_lag);
+	tilt_body+=hurt_side*(.26*pain.y+.43*pain.w+.13*pain.x);
+	yaw+=hurt_side*(.19*pain.w+.08*pain.z+.062*wince_lag);
 	mat3 chest=twist(yaw)*roll(tilt_body)*pitch(torso_angle)*twist(.98*on_side);
 	// The point of support is read from the finite wall cap. Carry the
 	// torso and both hands as one frame, then solve the legs to the floor.
@@ -521,9 +530,12 @@ void vertex(){
 		float split=.786+.034*seed-(.094+.106*variation+.082*side_fall)*trail_leg;
 		split-=knee_draw*tucked_leg+.114*curl+.098*kneefirst*trail_leg;
 		split+=.065*stumble*trail_leg;
+		float bend_leg=(.18+.82*same_side)*pain.z+.39*pain.x;
+		split=max(.24,split-.362*bend_leg);
 		float fan_legs=.119*tucked_leg*(lowfall+kneefirst)+.135*curl+.132*outreach*trail_leg;
 		vec3 heel0=hip+twist(sprawl*.72)*vec3(-fall_dir*split,.0,side*(.142+.092*trail_leg+.059*side_fall+fan_legs));
-		heel0.y=.114+.03*forward_fall+.011*trail_leg+.053*curl*tucked_leg;
+		heel0.z+=side*.097*bend_leg;
+		heel0.y=.114+.061*bend_leg+.03*forward_fall+.011*trail_leg+.053*curl*tucked_leg;
 		foot=mix(foot,vec3(-.48,.193,side*.17),knee_brake*tucked_leg*.71);
 		foot.x+=.094*sitting_load*(1.-trail_leg);
 		float catch_step=travel_in*(1.-trail_leg)*(1.-kneeling)*(1.-already_low);
@@ -542,6 +554,7 @@ void vertex(){
 		loose_knee=mix(loose_knee,vec3(.078,1.33,.31*side),folded*tucked_leg);
 		loose_knee=mix(loose_knee,vec3(.31,.03,-falling_side*1.24),.87*curl);
 		loose_knee.z+=side*(.6*kneefirst+.38*outreach);
+		loose_knee=mix(loose_knee,vec3(.05,1.55,side*.55),bend_leg);
 		pole.z+=walk_focus*(.156*side+.28*slide);
 		pole.z+=side*(.823*squat+.327*lunge+.253*resting+.91*jump);
 		pole.y+=.246*squat+.275*lift_time;
@@ -609,6 +622,8 @@ void vertex(){
 		look+=tend*(.117*care_wave-.073);
 		look+=.76*partner_look+.227*wall_turn;
 		level-=.28*listen+.123*low_rest+.096*abs(wall_turn);
+		level+=fall_dir*(.151*pain.x+.06*pain.z+.077*wince_lag);
+		look+=hurt_side*(.24*pain.y-.31*pain.w+.08*wince_lag);
 		mat3 neck=twist(look)*pitch(level)*roll(-.168*edge_roll+.037*calm*sin(.74*t)+.039*reply-.066*tuck-.48*tilt_body+.154*attentive+.11*down*falling_side);
 		p-=base;
 		float width=.925+.126*seed;
@@ -844,6 +859,18 @@ void vertex(){
 			loose=mix(loose,protected_point,clutch*mix(slow_hand,1.-slow_hand,folded+shoulderfall));
 			loose.x-=.061*clutch*fall_dir*(1.-slow_hand);
 			hand+=vec3(.096*curve,-.105*buckle,.106*side*curve);
+			// Bring the opposite hand across the body. The affected arm
+			// folds in; the free hand can still support the upper body.
+			vec3 across_arms=center+chest*vec3(.22,.265+.047*wince_lag,hurt_side*.208);
+			vec3 arm_fold=center+chest*vec3(.21,.134,-hurt_side*.072);
+			vec3 hold_shoulder=center+chest*vec3(.147,.464,hurt_side*.153);
+			vec3 hold_belly=center+chest*vec3(.206,.093+.073*same_side,.062*side);
+			vec3 hold_leg=hip+twist(sprawl)*vec3(-fall_dir*.202,.063+.081*wince_lag,hurt_side*.149);
+			loose=mix(loose,hold_belly,pain.x);
+			loose=mix(loose,mix(across_arms,arm_fold,same_side),pain.y);
+			loose=mix(loose,mix(hold_shoulder,arm_fold,same_side),pain.w);
+			loose=mix(loose,hold_leg,pain.z*same_side);
+			loose.y=max(.095,loose.y);
 			hand=mix(hand,loose,palm_down);
 			hand=mix(hand,support_point,reaching*(.66+.23*forward_fall));
 			hand=mix(hand,support_point,catch_arm*(.56+.39*slow_hand));

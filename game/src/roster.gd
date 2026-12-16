@@ -53,7 +53,7 @@ static func call_sign(m)->String:
 	return "%d-%02d"%[m.home+1,m.number+1]
 
 static func condition(m)->String:
-	if m.lost:return "离队"
+	if m.lost:return "阵亡"
 	if m.on_bed:return "转运中"
 	if m.wounded>0.:return "救护中" if m.attended or m.assigned_medic else "待救护"
 	if m.hp<.48:return "重伤"

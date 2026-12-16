@@ -170,6 +170,16 @@ func objective():
 	var u=app.unit()
 	if u.mission and u.mission.post<0:
 		var target=f.project(u.mission.center)
+		if Model.Default.guarding(u):
+			var circle=PackedVector2Array()
+			for j in 65:
+				circle.append(f.project(u.mission.center+Vector2.from_angle(TAU*j/64.)*u.mission.radius,.06))
+			draw_colored_polygon(circle,Color(CYAN,.09))
+			draw_polyline(circle,Color(INK,.74),4.,true)
+			draw_polyline(circle,CYAN,2.,true)
+			box(Rect2(target.x-30,target.y-13,60,26),DEEP,CYAN)
+			mid("防区",target.x,target.y,15,CYAN)
+			return
 		draw_arc(target,10.,.0,TAU,32,GOLD,2.3,true)
 		draw_circle(target,3.,GOLD)
 		draw_dashed_line(f.project(u.pos),target,Color(GOLD,.81),1.7,9.)
@@ -243,7 +253,9 @@ func state(u):
 		if u.retreat>0.:return "重整中"
 		return "随队待命" if u.order=="驻守" else u.order
 	if u.spread.until>app.s.tick:return "遇敌散开"
-	return u.mission.stage if u.mission else u.state
+	if u.mission:return u.mission.stage
+	if u.retreat>0. or u.medwork:return u.state
+	return "自主交火" if u.contact else "自主警戒"
 
 func roster():
 	var left=w*.5-552
@@ -273,9 +285,9 @@ func roster():
 		box(rect,HOT if selected or hot else DEEP,GOLD if selected else LINE)
 		mid(labels[i],rect.get_center().x,y+22,17,PALE if selected else IV)
 		mid(hints[i],rect.get_center().x,y+46,14,WEAK,REG)
-	var help="1–4 选队     Tab 换阵营     右键指定目标     F 编组     Shift + 点选步兵     B 返回村口     Z 看射姿     C 看掩体     T 变速"
-	if app.individual and app.squad!=3:help="[   ] 切换队员      右键单独派出      F 编组      G 看装备      Z 看射姿      C 看掩体      回车切换镜头      空格暂停"
-	if app.panel.opened:help="点选士兵或勾选名单     右键派出所选人员     Home 全景     空格暂停     Esc 取消选择"
+	var help="1–4 选队    Tab 换阵营    右键指定目标    Shift + 右键防守    N 取消目标    B 返回村口    Z 看射姿    C 看掩体    T 变速"
+	if app.individual and app.squad!=3:help="[   ] 切换队员      右键单独派出      Shift + 右键防守      N 取消目标      Z 看射姿      C 看掩体      回车切换镜头      空格暂停"
+	if app.panel.opened:help="点选士兵或勾选名单     右键派出所选人员     Shift + 右键防守     N 取消目标     Home 全景     空格暂停     Esc 取消选择"
 	mid(help,w*.5,h-20,15,IV,REG)
 
 func equipment(m,y):
@@ -309,7 +321,8 @@ func readout():
 	if app.individual:
 		var m=f.actor
 		head+="   /   "+Org.call_sign(m)+"   ·   "+m.duty
-		text=Model.Pose.label(u,m)+"     "+Org.condition(m)
+		text=Model.Pose.label(u,m)
+		if not m.lost:text+="     "+Org.condition(m)
 	elif app.view==app.CARE:
 		var j=app.current_job
 		if j:
@@ -326,6 +339,7 @@ func readout():
 		if is_finite(u.link.gap) and u.alive:text+="     最近敌距 %.0f"%u.link.gap
 	if app.view!=app.CARE and not app.individual:
 		head+="   ·   "+state(u)
+		if u.kind==Org.INF:head+="   /   "+Model.Default.NAME
 		if u.kind==Org.INF and u.lead>=0:
 			var leader=u.people[u.lead]
 			head+="   /   "+Org.call_sign(leader)
@@ -344,6 +358,9 @@ func readout():
 		tab("next","下一人",Rect2(108,row,80,38),false,false,15)
 		tab("lens","镜头 · "+LENSES[f.lens],Rect2(193,row,115,38),false,false,15)
 		tab("shots","看射姿 Z",Rect2(313,row,95,38),false,false,15)
+	tab("injury","看伤员 J",Rect2(w-462,76,100,38),app.individual and f.actor.wounded>0.,false,16)
+	if (u.kind==Org.INF and not (app.individual and (f.actor.lost or f.actor.wounded>0.))) or app.panel.opened:
+		tab("guard","就地防守 H",Rect2(w-356,76,115,38),Model.Default.guarding(u),false,16)
 	tab("gear","看装备 G",Rect2(w-235,76,103,38),false,false,16)
 	tab("formation","收起 F" if app.panel.opened else "编组 F",Rect2(w-126,76,103,38),app.panel.opened,false,16)
 	app.panel.draw(self)

@@ -1,4 +1,5 @@
 extends RefCounted
+const Injury=preload("res://src/injury.gd")
 const Corner=preload("res://src/cover_corner.gd")
 const Partner=preload("res://src/partner_motion.gd")
 const Reflex=preload("res://src/near_miss.gd")
@@ -76,7 +77,8 @@ static func sample(s,u,m,i):
 	var exposed=free and not m.avoiding() and s.tick>=m.dip_after and not moving and not m.settled and m.seat<0 and m.seek_after>=0 and s.tick>=m.seek_after+3 and u.contact
 	if exposed and (m.nerve<.94 or m.strain>.34 or (i+u.id)%4==0):
 		m.dip_until=maxi(m.dip_until,s.tick+6)
-	var ground=not on_task and (m.preference==GROUND or (free and s.tick<m.dip_until and not moving))
+	var open_ground=free and s.Default.exposed(s,u,m)
+	var ground=open_ground or (not on_task and (m.preference==GROUND or (free and s.tick<m.dip_until and not moving)))
 	var low=not on_task and (m.preference==LOW or leaning or (free and not moving and m.settled and (u.shock>s.tick or m.strain>.2)))
 	if free and m.spread_until>s.tick:low=true
 	var leaving=m.relay_role==Relay.TRAVEL and not on_task
@@ -145,9 +147,9 @@ static func sample(s,u,m,i):
 	var sidestep=0.
 	if dist>.021 and not dead and m.hand!=2:
 		sidestep=clampf(Vector2.from_angle(m.heading).cross(movement.normalized()),-1.,1.)
-	var lower=.25 if reacting else .17
+	var lower=.25 if reacting or open_ground else .17
 	var crouch=move_toward(m.motion.x,sit,(lower if sit>m.motion.x else .21)*m.stamina)
-	var descend=.205 if reacting else .157
+	var descend=.205 if reacting or open_ground else .157
 	var prone=move_toward(m.motion.y,1. if ground and crouch>.36 else 0.,(descend if ground else .183)*m.stamina)
 	var stoop=move_toward(m.motion.z,1. if low else 0.,.241)
 	if dead and (m.lost or m.wounded>0.):
@@ -188,7 +190,7 @@ static func sample(s,u,m,i):
 static func label(u,m):
 	if m.lost:return "阵亡" if m.down>.994 else Response.LABEL[m.collapse]
 	if m.on_bed:return "担架转运"
-	if m.wounded>0.:return Response.LABEL[m.collapse] if m.down<.994 else ("接受照护" if m.attended else "负伤待援")
+	if m.wounded>0.:return Response.LABEL[m.collapse] if m.down<.994 else Injury.label(m)
 	if m.down>.02:return "起身"
 	if m.hand==2:return "抬送伤员" if m.crouch<.08 else "抬放担架"
 	if m.work_pose>.27:return "构筑" if m.work_kind==2 else "照护同伴"
@@ -196,6 +198,7 @@ static func label(u,m):
 	if m.vault:return "翻越围墙"
 	if m.evade!=Reflex.CLEAR:return Reflex.LABEL[m.evade]
 	if m.refilling:return "换弹中"
+	if m.seat>=0 and not m.settled and m.spread_until<=0:return "赶往掩体"
 	if m.action.mode and m.lift>.67 and (m.mark>=0 or m.watching>=0 or m.kick>.0):return m.action.label()
 	if m.spread_until>0 and m.walking.x>.28:return "散开找掩体"
 	if m.cue.y>.22:return "示意交接"
