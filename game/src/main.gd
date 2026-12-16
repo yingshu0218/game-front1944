@@ -48,6 +48,7 @@ var clean = false
 var speed = 1
 var build_kind = -1
 var moving = false
+var targeting=false
 var origin = Vector2.ZERO
 var drag = false
 var pan = false
@@ -253,6 +254,7 @@ func cue(stream,volume=-6.,pitch=1.):
 	index=(index+1)%cues.size()
 
 func cancel_action():
+	targeting=false
 	linking=false
 	calling=false
 	moving=false
@@ -320,7 +322,7 @@ func play():
 	entry_seed=randi_range(1,999999)
 	common_reset()
 	f.reset(s)
-	if s.editing:notify_user("Tab 换边，选中班组后右键部署，空格开始")
+	if s.editing:notify_user("右键摆放，点「攻占」预设目标，空格开始")
 	else:
 		for u in s.units:
 			if u.team==player and u.lane==1 and u.kind==0:
@@ -730,7 +732,7 @@ func _process(delta):
 				car=null
 				chosen=[ride_watch]
 			ride_watch=null
-		if calling and chosen.size()!=1:cancel_action()
+		if (calling and chosen.size()!=1) or (targeting and chosen.is_empty()):cancel_action()
 		if measuring and car==null and chosen.size()!=1:measuring=false
 		if s.winner>=0:
 			clean=false
@@ -759,8 +761,8 @@ func launch_lab():
 	s.editing=false
 	paused=false
 	cancel_action()
-	s.command(s.units,"auto")
-	notify_user("推演已开始，双方由电脑指挥")
+	s.command(s.units.filter(func(u):return not u.mission),"auto")
+	notify_user("推演已开始，班组自主执行目标")
 	f.target_zoom=minf(f.target_zoom,108.)
 	f.focus=Vector2.ZERO
 
@@ -834,7 +836,9 @@ func seek_rescue():
 func seek_contact():
 	var top=-INF
 	var focus_group=null
+	var pinned=chosen.any(func(unit):return unit.mission!=null and unit.alive>0)
 	for u in team_group():
+		if pinned and (not chosen.has(u) or not u.mission):continue
 		if u.waiting or u.aiming==0:continue
 		var rank=u.aiming*2.-u.pos.distance_to(f.focus)*.058
 		if chosen.has(u):rank+=9.
@@ -1056,6 +1060,40 @@ func pick(a,b,add):
 						break
 			if found and not chosen.has(u):chosen.append(u)
 	if not chosen.is_empty():cue(CLICK,-7.)
+
+func assign_area(point:Vector2):
+	if chosen.is_empty():
+		notify_user("先选择己方步兵班或工兵班")
+		return
+	if not point.is_finite() or absf(point.x)>Match.HALF.x or absf(point.y)>Match.HALF.y:
+		notify_user("请在地图内指定目标")
+		return
+	var n=s.set_objective(chosen,point)
+	if n<=0:
+		notify_user("请选择在场的步兵班或工兵班，救护组保留原任务")
+		return
+	var post=Match.AreaOrder.at_post(s,point)
+	var name=Match.KEYS[post]+" "+Match.LOCATIONS[post] if post>=0 else "指定区域"
+	var msg="%d 个班组  ·  自主攻占%s"%[n,name]
+	if n<chosen.size():msg+="  ·  其他单位保留原任务"
+	notify_user(msg)
+	cancel_action()
+	cue(ORDER)
+	ui.queue_redraw()
+
+# The world label is raised in screen space, so it must resolve to the
+# real post center even when the camera is oblique.
+func objective_point(p:Vector2,loc:Vector2,id:String) -> Vector2:
+	if id.begins_with("post"):return Match.POSTS[int(id[-1])]
+	if id=="map":
+		for i in 3:
+			if p.distance_to(ui.radar_point(Match.POSTS[i]))<12.:return Match.POSTS[i]
+	elif id=="":
+		for item in ui.post_labels:
+			if item[0].has_point(p):return Match.POSTS[item[1]]
+		for item in ui.badges:
+			if item[1].team!=s.side and item[0].has_point(p):return item[1].pos
+	return loc
 
 func deploy(p):
 	if car==null and chosen.is_empty():
@@ -1296,7 +1334,19 @@ func handle(key):
 			f.focus=Vector2.ZERO
 			for u in chosen:f.focus+=u.pos
 			f.focus/=chosen.size()
+	elif key=="objective" and not car:
+		if targeting:
+			cancel_action()
+		elif not chosen.any(func(u):return u.kind!=Roster.AID and u.alive>0):
+			notify_user("先选择己方步兵班或工兵班")
+		else:
+			cancel_action()
+			targeting=true
+			notify_user("点击据点、地图或小地图指定目标，Esc 取消")
 	elif key.begins_with("post"):
+		if targeting:
+			assign_area(Match.POSTS[int(key[-1])])
+			return
 		end_watch()
 		f.focus=Match.POSTS[int(key[-1])]
 	elif key=="drop" and s.editing:
@@ -1343,7 +1393,7 @@ func handle(key):
 		if chosen.is_empty():notify_user("请先选中班组")
 		else:
 			s.command(chosen,key)
-			notify_user({"hold":"原地驻守","dig":"已下令在当前位置构筑战壕","auto":"开启自主指挥","back":"撤回营地"}[key])
+			notify_user({"hold":"原地驻守","dig":"已下令在当前位置构筑战壕","auto":"已解除指定目标，电脑自动分配据点","back":"撤回营地"}[key])
 	ui.queue_redraw()
 
 func keyboard(event):
@@ -1401,7 +1451,7 @@ func keyboard(event):
 		if pop!="":pop=""
 		elif s.winner>=0:home()
 		elif clean:clean=false
-		elif linking or calling or moving or build_kind>=0 or drag:cancel_action()
+		elif linking or calling or moving or targeting or build_kind>=0 or drag:cancel_action()
 		elif measuring:measuring=false
 		elif f.track_unit or await_contact or relief_watch:end_watch()
 		elif not menu:handle("menu")
@@ -1545,6 +1595,8 @@ func _input(e):
 			pan=true
 		MOUSE_BUTTON_RIGHT:
 			if build_kind>=0 or moving or linking:cancel_action()
+			elif not car and not calling and (id=="" or over_map or id.begins_with("post")) and (targeting or id.begins_with("post") or (not s.editing and not e.shift_pressed and chosen.any(func(u):return u.kind!=Roster.AID))):
+				assign_area(objective_point(p,loc,id))
 			elif id=="" or over_map:deploy(loc)
 		MOUSE_BUTTON_LEFT:
 			if build_kind>=0:
@@ -1555,6 +1607,7 @@ func _input(e):
 					f.sync(1.)
 					notify_user("工程已排期，行动开始后 8 秒完成")
 			elif linking and not over_map:join_squad(p)
+			elif targeting:assign_area(objective_point(p,loc,id))
 			elif moving or calling:deploy(loc)
 			elif over_map:
 				end_watch()

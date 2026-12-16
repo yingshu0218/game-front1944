@@ -2,6 +2,7 @@ extends Node3D
 ## Short, stylized streaks. These are visual echoes of validated game events,
 ## with no projectile bodies or additional damage calculations.
 const MAX_COUNT=260
+const Landing=preload("res://src/shot_landing.gd")
 const Contact=preload("res://src/contact.gd")
 var rays=[]
 var streams=[]
@@ -52,8 +53,11 @@ func remember(view,event):
 	var mount=vehicle and event.size()>7 and event[7]=="mount"
 	var big=vehicle and not mount
 	var start:Vector2=event[1]
-	var end:Vector2=event[2]
-	var d=end-start
+	var aim:Vector2=event[2]
+	var resolved=event.size()>11 and event[11] is Vector4
+	var landing:Vector4=event[11] if resolved else Vector4(aim.x,2.2 if big and event[5] else (1.13 if event[5] else .17),aim.y,-1.)
+	var end=Vector2(landing.x,landing.z)
+	var d=aim-start
 	if d.length_squared()<.25:return
 	if Geometry2D.get_closest_point_to_segment(view.focus,start,end).distance_to(view.focus)>view.zoom*1.12:return
 	var dir=d.normalized()
@@ -66,12 +70,13 @@ func remember(view,event):
 		h=event[9]
 	elif not big:tip+=Vector2(-dir.y,dir.x)*.13
 	var a=view.point(tip,h)
-	var b=view.point(end,(2.2 if big and event[5] else (1.13 if event[5] else .17)))
+	var b=view.point(end,landing.y)
+	if resolved and (b-a).dot(view.point(dir))<=0.:return
 	var rapid=mount or (not vehicle and event.size()>7 and Contact.TRAIN[event[7]]>1)
 	var lit=big or rapid or view.zoom<32. or view.vfx_rng.randf()<(.16 if view.lite else .29)
-	var dust=not big and view.vfx_rng.randf()<(.62 if view.zoom<26 else .13)
+	var dust=resolved and landing.w!=Landing.ACTOR and (view.zoom<32. or lit or view.vfx_rng.randf()<.18)
 	if rays.size()>=MAX_COUNT:rays.pop_front()
-	rays.append([a,b,event[6],big,lit,dust,false,false,rapid,start,event[9] if not vehicle else -1,main,mount,event[10] if main else 0])
+	rays.append([a,b,event[6],big,lit,dust,false,false,rapid,start,event[9] if not vehicle else -1,main,mount,event[10] if main else 0,int(landing.w)])
 	
 func show_mesh(i,basis,at,col):
 	var k=counts[i]
@@ -136,9 +141,21 @@ func sync(view,s,alpha):
 			if length>.005:
 				var p=a.lerp(b,t)-dir*length*.5
 				show_mesh(0,Basis(dir*length,top*fleck,side*fleck),p,Color("fff3b1") if not big else Color("ffd475"))
-		if t>.89 and r[5] and not r[7]:
-			r[7]=true
-			if b.distance_to(view.point(view.focus))<view.zoom:
-				view.puff(Vector3(b.x,.12,b.z),Vector3(-.25,1.1,.07),.38,.49,Color(.82,.71,.55,.49))
-		if time>lifetime+.05:rays.remove_at(k)
+		if t>=1. and r[5] and b.distance_to(view.point(view.focus))<view.zoom:
+			var wall=r[14]==Landing.WALL
+			var color=Color("b8a391") if wall else (Color("e3edf4") if view.season.winter else Color("bba583"))
+			var age=time-lifetime
+			if not r[7]:
+				r[7]=true
+				var lift=Vector3.UP*(.66 if wall else 1.28)-dir*(.78 if wall else .24)
+				view.puff(b,lift,.49 if wall else .58,.36,Color(color,.65))
+			# A few short-lived flecks let the eye follow the streak to
+			# the exact landing, even against the winter ground.
+			if age<.225 and view.zoom<55.:
+				for i in (2 if view.lite else 4):
+					var part=Vector3.UP*(1.32+.45*i)+side*(float(i)-1.5)*.88-dir*(1.15 if wall else .32)
+					var q=b+part*age-Vector3.UP*6.*age*age
+					var size=(.053+.007*i)*(1.-age/.225)
+					show_mesh(1,Basis.IDENTITY.scaled(Vector3.ONE*size),q,color.darkened(.22+.12*(i%2)))
+		if time>lifetime+(.225 if r[5] else .05):rays.remove_at(k)
 	for i in 3:streams[i].visible_instance_count=counts[i]

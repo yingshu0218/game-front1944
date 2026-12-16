@@ -79,9 +79,10 @@ func update(s,v,army):
 	left-=1
 	next_group=t+(1 if left>0 else s.rng.randi_range(10,17))
 	var quality=field.falloff(secondary_range,SECOND_SPAN)
-	var hit=s.rng.randf()<.26*quality
+	var landing=field.Landing.sample(s,v.body,aim2,.26*quality,s.rng.randf(),-100-v.team,field.target_height(secondary))
+	var hit=landing.w==field.Landing.ACTOR
 	var nose2=mounted(v,v.body)+Vector2.from_angle(head)*.92
-	s.events.append(["vehicle_shot",v.body,aim2,v.team,KIND,hit,t,"mount",nose2,3.396,0])
+	s.events.append(["vehicle_shot",v.body,aim2,v.team,KIND,hit,t,"mount",nose2,3.396,0,landing])
 	last_secondary=t
 	pulses+=1
 	field.car_rounds[v.team]+=1

@@ -147,7 +147,7 @@ func allow_space(s,u):
 		nearest=d
 		axis=rel.normalized()
 	u.line_dir=axis
-	u.contact_hold=not axis.is_zero_approx()
+	u.contact_hold=not axis.is_zero_approx() and (not u.mission or u.mission.pause_for_contact(s,u))
 	return u.contact_hold
 
 func choose(s,u,m,q:Vector2,arrival=false):
@@ -161,6 +161,7 @@ func choose(s,u,m,q:Vector2,arrival=false):
 			for i in bins[cell]:
 				if taken.has(i):continue
 				var p=spots[i]
+				if u.mission and u.mission.contains(u.pos) and not u.mission.contains(p):continue
 				if u.edge>0.:
 					if (p.x if u.team==1 else -p.x)<u.edge:continue
 					if not clamp_street(p,u.team).is_equal_approx(p):continue

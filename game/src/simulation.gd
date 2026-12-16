@@ -1,4 +1,5 @@
 extends RefCounted
+const AreaOrder=preload("res://src/area_order.gd")
 const Relay=preload("res://src/squad_relay.gd")
 ## Simulation time is independent of the display rate. Coordinates are map X/Z.
 const Roster=preload("res://src/roster.gd")
@@ -218,6 +219,7 @@ class Trooper:
 	var planted := 1
 
 class Unit:
+	var mission=null
 	var relay=Relay.new()
 	var id := 0
 	var team := 0
@@ -456,9 +458,9 @@ func refresh_numbers():
 		injuries[u.team]+=u.hurt
 		if u.relay.active:u.relay.finish(u,tick)
 
-func route(u,p,order):
+func route(u,p,order,force=false):
 	var q = nearest(p)
-	if q.distance_squared_to(u.dest)<.7 and u.order==order: return
+	if not force and q.distance_squared_to(u.dest)<.7 and u.order==order: return
 	var path = grid.get_point_path(cell(u.pos),cell(q))
 	u.path.clear()
 	if path.is_empty():
@@ -477,11 +479,59 @@ func route(u,p,order):
 	u.state = order
 	behavior.reset_unit(u,tick)
 
+func clear_objective(u):
+	if u.mission==null:return
+	u.mission=null
+	u.goal=-1
+	u.assigned=-1
+	u.until=0
+	u.contact_hold=false
+	u.check_space=0
+	u.decision=tick
+
+func set_objective(group,p:Vector2) -> int:
+	if not p.is_finite() or absf(p.x)>HALF.x or absf(p.y)>HALF.y:return 0
+	var count=0
+	for u in group:
+		if u.team!=side or u.aboard or u.alive<=0 or not units.has(u):continue
+		if u.kind==Roster.AID:continue
+		var task=AreaOrder.new()
+		task.setup(self,p)
+		if u.mission and u.mission.center.is_equal_approx(task.center):
+			count+=1
+			continue
+		if u.waiting:fleet.cancel(self,fleet.car(u.team,0))
+		clear_objective(u)
+		u.mission=task
+		u.auto=true
+		u.care=false
+		u.arriving=false
+		u.assigned=task.post
+		u.goal=task.post
+		u.contact_hold=false
+		u.check_space=0
+		u.dug=false
+		u.entrench=.0
+		if u.retreat<=0.:
+			u.path.clear()
+			u.dest=u.pos
+			u.order="攻占 "+task.title
+			u.state=u.order
+		# Let ongoing care finish. No need to reissue the objective afterwards.
+		if u.medwork==0:
+			behavior.reset_unit(u,tick)
+			contact_system.stop(u,tick)
+		task.last_progress=tick
+		task.plan(self,u)
+		count+=1
+	return count
+
 func move(group,p):
 	var columns = maxi(1,ceili(sqrt(group.size())))
 	for i in group.size():
 		var u = group[i]
 		if u.aboard:continue
+		clear_objective(u)
 		if u.waiting:fleet.cancel(self,fleet.car(u.team,0))
 		relief.cancel(self,u)
 		contact_system.stop(u,tick)
@@ -509,6 +559,7 @@ func command(group,key):
 		if u.waiting:
 			if key=="auto":continue
 			fleet.cancel(self,fleet.car(u.team,0))
+		clear_objective(u)
 		u.relay.reset(u,tick,4)
 		if key in ["dig","back"]:
 			relief.cancel(self,u)
@@ -544,6 +595,11 @@ func coordinate():
 			if u.team!=t or u.alive<=0:continue
 			if u.kind==Roster.AID:
 				u.assigned=u.lane
+				continue
+			if u.mission:
+				if u.mission.post>=0:
+					count+=1
+					planned[t][u.mission.post]+=1
 				continue
 			count+=1
 			var n=u.goal if u.goal>=0 else u.lane
@@ -747,7 +803,8 @@ func march(u):
 	if u.waiting:
 		u.last=u.pos
 		return
-	if u.auto and u.medwork==0 and u.decision<=tick: auto_plan(u)
+	if u.mission:u.mission.plan(self,u)
+	elif u.auto and u.medwork==0 and u.decision<=tick:auto_plan(u)
 	u.last = u.pos
 	u.retreat=maxf(0.,u.retreat-STEP)
 	u.aid=maxf(0.,u.aid-STEP)
@@ -880,6 +937,7 @@ func follow(u,m,index):
 	if m.relay_role==Relay.FREE:q=Stride.adjust(self,u,m,q,index)
 	var watching_position=m.relay_role in [Relay.SUPPORT,Relay.SETTLE] and m.aim_at.is_finite()
 	var planted=m.relay_role==Relay.FREE and not m.tracking_step and m.mark!=-1 and tick<m.until and contact_system.eligible(u,m) and (u.path.is_empty() or m.at.distance_squared_to(u.pos)<82.)
+	if u.mission and not u.mission.contains(m.at) and u.mission.catch_up:planted=false
 	var attending=false
 	var carrying=m.hand==2
 	if farewell:
@@ -895,7 +953,7 @@ func follow(u,m,index):
 		if attending or carrying:m.detour.clear()
 	elif stressed or (tick<m.start_at and not u.path.is_empty()):
 		q=m.at
-		m.detour.clear()
+		if not u.mission:m.detour.clear()
 		planted=false
 	elif m.tracking_step or watching_position:
 		m.face=(m.aim_at-m.at).angle()
@@ -923,6 +981,8 @@ func follow(u,m,index):
 	# A brief reaction from one nearby walker, with no break in a player order.
 	if m.check_until>tick and tick>=m.look_at_tick and u.auto and m.hand==0 and not u.waiting and not m.yielding and u.retreat<=0. and u.order not in ["撤回","重整"] and m.at.distance_squared_to(u.pos)<49.:
 		speed*=.41+.59*smoothstep(.0,4.,tick-m.look_at_tick)
+	var personal_route=u.mission!=null and not carrying and not attending and not m.helping and not m.yielding and u.retreat<=0.
+	if personal_route and q!=m.at:q=u.mission.waypoint(self,m,q)
 	var to_goal=m.at.distance_squared_to(q)
 	m.arrival_gap=to_goal
 	if to_goal>43.:speed*=1.22
@@ -954,10 +1014,10 @@ func follow(u,m,index):
 	if carrying:m.speed=3.45
 	m.retry-=STEP
 	var next = m.at.move_toward(q,m.speed*STEP)
-	if not valid(next) and m.detour.is_empty() and m.retry<=0:
+	if not personal_route and not valid(next) and m.detour.is_empty() and m.retry<=0:
 		m.detour=grid.get_point_path(cell(m.at),cell(q))
 		m.retry=.7
-	if not m.detour.is_empty():
+	if not personal_route and not m.detour.is_empty():
 		if m.detour[-1].distance_squared_to(q)>81.:
 			m.detour.clear()
 			return
@@ -1151,6 +1211,8 @@ func step():
 	if tick%30==0:
 		units=units.filter(func(u):return u.total()>0 or u.people.any(func(m):return m.fall>tick))
 	capture()
+	for u in units:
+		if u.mission:u.mission.observe(self,u)
 	while dispatch.size()>3 or not dispatch.is_empty() and age-dispatch[0][1]>7.:dispatch.pop_front()
 	var done=[false,false]
 	for i in 2:

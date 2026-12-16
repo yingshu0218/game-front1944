@@ -1,4 +1,5 @@
 extends RefCounted
+const Landing=preload("res://src/shot_landing.gd")
 const Relay=preload("res://src/squad_relay.gd")
 ## Distances and timing are fictional scores for this 288 x 216 game board.
 const Roster=preload("res://src/roster.gd")
@@ -169,6 +170,11 @@ func update_focus(s,u,m,i,allow,reach):
 		m.ready=s.tick
 		m.until=s.tick+9
 
+func target_height(tag:int) -> float:
+	if tag<0:return 1.53
+	var at=by_id[tag/BLOCK].people[tag%BLOCK]
+	return lerpf(1.2-.38*at.motion.x,.36,at.motion.y)
+
 func advance(s,u):
 	u.contact=u.shock>s.tick
 	u.range_now=-1.
@@ -246,8 +252,9 @@ func advance(s,u):
 		rounds[u.team]+=1
 		actions[u.team][m.kit]+=1
 		var bias=(.56+.0044*u.morale)*falloff(dist,reach)
-		var success=s.rng.randf()<chance(m.kit,bias,vignette)
-		s.events.append(["shot",m.at,m.aim_at,u.team,lerpf(m.motion.x,2.58,m.motion.y),success,s.tick,m.kit,m.series_step,u.id*BLOCK+i,m.mark])
+		var landing=Landing.sample(s,m.at,m.aim_at,chance(m.kit,bias,vignette),s.rng.randf(),u.id*BLOCK+i,target_height(m.mark),m.mark<0)
+		var success=landing.w==Landing.ACTOR
+		s.events.append(["shot",m.at,m.aim_at,u.team,lerpf(m.motion.x,2.58,m.motion.y),success,s.tick,m.kit,m.series_step,u.id*BLOCK+i,m.mark,landing])
 		if not success:continue
 		m.successes+=1
 		hits[u.team]+=1

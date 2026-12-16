@@ -269,6 +269,7 @@ func book(s,u,goal,automatic=false):
 		if automatic or v.loaded() or not v.was_auto:return "运输车正在接送另一班"
 		cancel(s,v)
 	if not route(s,v,u.pos):return "车辆暂时无法抵达，请更换接车位置"
+	if not automatic:s.clear_objective(u)
 	v.unit=u
 	v.drop=s.nearest(goal)
 	v.was_auto=automatic
@@ -416,7 +417,7 @@ func dispatch(s,v):
 	var passenger
 	for u in s.units:
 		if u.team!=v.team or u.alive<3 or u.medwork>0 or u.hurt>0 or u.aboard or u.waiting or not u.auto:continue
-		if u.next_ride>s.tick or u.path.is_empty() or u.goal<0 or u.retreat>0. or u.contact:continue
+		if u.mission or u.next_ride>s.tick or u.path.is_empty() or u.goal<0 or u.retreat>0. or u.contact:continue
 		var distance=u.pos.distance_to(u.dest)
 		var pickup=v.pos.distance_to(u.pos)
 		if distance<45 or pickup>distance*.81:continue

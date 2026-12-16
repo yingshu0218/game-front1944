@@ -19,7 +19,7 @@ const CYAN=Color("85d8fc")
 const SIDES=[Color("64c5f6"),Color("fa8970")]
 const NAMES=["美军","德军"]
 const MODES=["基地经营","战术指挥","战争沙盒"]
-const TEXT=["建设营地，生产增援，争夺物资与据点","步兵与装甲车协同，争夺三个据点","自由部署两军与车辆，观战或接管"]
+const TEXT=["建设营地，生产增援，争夺物资与据点","指定攻占目标，班组自主行动并守卫据点","自由部署两军与车辆，观战或接管"]
 const POINTS=["A","B","C"]
 const BLACK=Color("070e11b0")
 var app
@@ -30,6 +30,7 @@ var regions=[]
 var mini=Rect2()
 var tip=""
 var tiprect=Rect2()
+var post_labels=[]
 var badges=[]
 var vehicle_badges=[]
 var illustrations=[]
@@ -183,6 +184,9 @@ func icon(id,x,y,c=IV,k=1.):
 			stroke([-12,10,12,10],p,k,c,a)
 		"boost","med":
 			poly([-3,-10,3,-10,3,-3,10,-3,10,3,3,3,3,10,-3,10,-3,3,-10,3,-10,-3,-3,-3],c,p,k)
+		"objective":
+			stroke([-6,10,-6,-10,8,-7,-6,-2],p,k,c,a)
+			stroke([-10,10,0,10],p,k,c,a)
 		"move":
 			stroke([-9,8,8,-9,8,2],p,k,c,a*1.54);stroke([8,-9,-3,-9],p,k,c,a*1.54)
 		"selectall":
@@ -250,6 +254,7 @@ func _draw():
 	w=size.x
 	h=size.y
 	regions.clear()
+	post_labels.clear()
 	badges.clear()
 	vehicle_badges.clear()
 	tip=""
@@ -330,7 +335,7 @@ func main_menu():
 		mid(NAMES[i],c.x+10,c.y-1,17,IV)
 	large_btn(Rect2(x,y+648,mw,61),"launch","开始部署" if app.mode==2 else "进入战场")
 	tx("每方 %d 人，含 20 名后备兵员"%int(app.count/2) if app.mode==0 else "双方各 %d 人    /    单人  ·  本地模拟"%int(app.count/2),x,y+744,14,MUTE)
-	right("V 0.25.0",x+mw,y+744,16,MUTE,TALL)
+	right("V 0.26.0",x+mw,y+744,16,MUTE,TALL)
 	var xx=w-66
 	pixel_button(Rect2(xx-540,39,118,40))
 	btn(Rect2(xx-416,39,136,40),"season",("冬季" if f.season.winter else "夏季")+"    [ F6 ]",false,"切换冬夏景观，保留当前对局和视角")
@@ -741,6 +746,33 @@ func observe_buttons():
 	elif f.track_unit!=null and not app.spotlight:
 		btn(Rect2(w-163,214 if app.measuring else 126,145,35),"track","跟随中   [ X ]",true,"点击停止跟随")
 
+func selected_areas():
+	var areas={}
+	for u in app.chosen:
+		if u.mission and not areas.has(u.mission.center):areas[u.mission.center]=u.mission
+	return areas
+
+func show_areas():
+	if f.zoom<15. and (app.spotlight or app.relief_watch or app.individual):return
+	if app.targeting and where(mouse)=="" and mouse.y>=63 and mouse.y<h-156:
+		var point=app.objective_point(mouse,f.ground(mouse),"")
+		if absf(point.x)<144. and absf(point.y)<108.:
+			var k=Model.AreaOrder.at_post(s,point)
+			if k>=0:point=Model.POSTS[k]
+			ring(point,Model.AreaOrder.POST_RADIUS if k>=0 else Model.AreaOrder.LOCAL_RADIUS,PALE,2.)
+	for task in selected_areas().values():
+		var accent=Color("96dcb5") if task.secured else GOLD
+		ring(task.center,task.radius,Color(accent,.86),2.6)
+		if task.post>=0:continue
+		var p=f.project(task.center,1.8)
+		if p.x<0 or p.y<0 or p.x>w or p.y>h:continue
+		var area=Rect2(p.x-51,p.y-41,102,29)
+		box(area,DARK,accent)
+		icon("objective",p.x-35,p.y-27,accent,.72)
+		mid("守卫区域" if task.secured else "指定区域",p.x+9,p.y-27,14,IV,BOLD)
+		box(Rect2(p.x-51,p.y-14,102.*task.progress,3),accent)
+		line(p-Vector2(0,12),p,accent,1.7)
+
 func labels():
 	show_range()
 	var bounds=[Vector2(-144,-108),Vector2(144,-108),Vector2(144,108),Vector2(-144,108)]
@@ -750,6 +782,10 @@ func labels():
 	var cursor=mouse
 	var hover_unit=null
 	var used=[]
+	if app.chosen.size()<=8 and (f.zoom>=15. or not (app.spotlight or app.individual or app.relief_watch)):
+		for u in app.chosen:
+			if not u.path.is_empty() and (not u.auto or u.mission):
+				route_line(u.pos,u.path,u.dest,Color(GOLD,.88))
 	for j in 3:
 		var col=SIDES[s.owner[j]] if s.owner[j]>=0 else IV
 		var p=f.project(Model.POSTS[j],5.9)
@@ -760,6 +796,7 @@ func labels():
 			p.y-=clampf(4600./f.zoom,34.,108.)
 			bar.position.y=p.y-36
 			line(bar.get_center()+Vector2(0,16),f.project(Model.POSTS[j],5.9),Color(col,.59))
+		post_labels.append([bar,j])
 		used.append(Vector3(bar.get_center().x,bar.get_center().y,113.))
 		box(bar,DARK,Color(col,.67))
 		box(Rect2(bar.position,Vector2(32,33)),col)
@@ -777,6 +814,7 @@ func labels():
 		var label=Model.KINDS[build.kind]+(" · %ds"%ceili(build.timer) if build.timer>0 else "")
 		box(Rect2(b-Vector2(50,24),Vector2(100,25)),DARK,LINE)
 		mid(label,b.x,b.y-12,13,SIDES[build.team])
+	show_areas()
 	vehicles(used)
 	for u in s.units:
 		if u.total()<=0 or u.aboard:continue
@@ -786,8 +824,6 @@ func labels():
 		if f.zoom<15. and (app.spotlight or app.relief_watch or app.individual):continue
 		if sel:
 			if app.chosen.size()<=8:ring(u.pos,4.55,Color(PALE,.69),1.4)
-			if not u.path.is_empty() and not u.auto and app.chosen.size()<=8:
-				route_line(u.pos,u.path,u.dest,Color(GOLD,.88))
 			if f.zoom<86 and app.chosen.size()<=2:
 				for j in range(s.fleet.boarded_count(u),u.people.size()):
 					var unit=u.people[j]
@@ -878,6 +914,11 @@ func radar():
 		poly([0,-11,11,0,0,11,-11,0],INK,p)
 		var c=SIDES[s.owner[j]] if s.owner[j]>=0 else IV
 		mid(POINTS[j],p.x,p.y-1,14,c,TALL)
+	for task in selected_areas().values():
+		var p=radar_point(task.center)
+		var accent=Color("96dcb5") if task.secured else GOLD
+		draw_arc(p,task.radius*mini.size.x/(2.*Model.HALF.x),0,TAU,28,accent,2.,true)
+		if task.post<0:draw_circle(p,3.2,accent)
 	var corners=[Vector2(0,48),Vector2(w,48),Vector2(w,h-135),Vector2(0,h-135)]
 	for i in 4:
 		var a=radar_point(f.ground(corners[i])).clamp(mini.position,mini.end)
@@ -917,7 +958,10 @@ func battle_bar():
 	for j in 3:
 		var x=half+(j-1)*52
 		var r=Rect2(x-18,8,36,32)
-		var over=hot(r,"post"+str(j),Model.LOCATIONS[j]+"   ·   点击移到此处")
+		var over=hot(r,"post"+str(j),Model.LOCATIONS[j]+("   ·   点击指定攻占目标" if app.targeting else "   ·   左键定位   /   右键攻占"))
+		if app.targeting or app.chosen.any(func(u):return u.mission and u.mission.post==j):
+			poly([0,-20,20,0,0,20,-20,0],GOLD,Vector2(x,24))
+			poly([0,-18,18,0,0,18,-18,0],INK,Vector2(x,24))
 		var c=SIDES[s.owner[j]] if s.owner[j]>=0 else (IV if over else MUTE)
 		poly([0,-16,16,0,0,16,-16,0],c,Vector2(x,24))
 		mid(POINTS[j],x,23,17,INK,TALL)
@@ -936,7 +980,7 @@ func commands():
 	box(r,DARK,LINE)
 	hot(r,"guard")
 	var main="未选择班组"
-	var line2="左键选择或框选班组，右键指定位置"
+	var line2="左键选班组，右键指定攻占区域"
 	var c=SIDES[s.side]
 	var status=""
 	var reach_info=""
@@ -965,7 +1009,19 @@ func commands():
 				reach_info="救护中  %d 人"%a.tasks.size() if not a.tasks.is_empty() else "救护支援"
 		if num==1 and a.inspired>s.tick:line2+="    /    受到鼓舞"
 		elif num==1 and a.sheltered>0:line2+="    /    掩护 %d 人"%a.sheltered
-		status=("自动" if count_auto==num else ("手动" if count_auto==0 else "混合"))+"  ·  "+(a.state if num==1 else "右键下令")
+		status=("自动" if count_auto==num else ("手动" if count_auto==0 else "混合"))+"  ·  "+(a.state if num==1 else "右键指定目标")
+		var assigned=app.chosen.filter(func(u):return u.mission!=null)
+		if not assigned.is_empty():
+			var task=assigned[0].mission
+			if num==1:
+				status=task.title+"  ·  "+("待出发" if s.editing else task.stage)
+				reach_info="区域内 %d 人   /   控制 %d%%"%[task.present,floori(task.progress*100.)]
+				if task.post>=0 and s.control[task.post]*(1 if s.side==0 else -1)<0:
+					reach_info="区域内 %d 人   /   对方控制 %d%%"%[task.present,roundi(absf(s.control[task.post])*100.)]
+			else:
+				var same=assigned.all(func(u):return u.mission.center==task.center)
+				status=(task.title if same else "多个区域")+"  ·  %d 班执行"%assigned.size()
+				reach_info="%d 班已进入   /   %d 班守卫"%[assigned.filter(func(u):return u.mission.entered).size(),assigned.filter(func(u):return u.mission.secured).size()]
 	if app.car!=null:
 		var v=app.car
 		main=NAMES[s.side]+"  ·  "+v.display()+"    %d km/h"%roundi(v.visible_speed(f.saved_alpha)*3.6)
@@ -992,9 +1048,9 @@ func commands():
 	right(status,r.end.x-17,h-131,15,GOLD,BOLD)
 	if reach_info!="":right(reach_info,r.end.x-17,h-109,14,Color("98dcbe"),REG)
 	var actions=["selectall","move","hold","dig","back","auto"]
-	var labs=["全选","移动","驻守","战壕","撤回","自主"]
+	var labs=["全选","移动","驻守","战壕","撤回","托管"]
 	var keys=["F","M","H","G","R","Z"]
-	var desc=["选择当前阵营的全部班组","左键点击目的地，或直接用右键下令","停止并留在原地","原地构筑临时战壕，工兵速度更快","前往己方营地附近","交由电脑分配据点，随时可接管"]
+	var desc=["选择当前阵营的全部班组","只移动到目的地，取消攻占任务。也可用 Shift 加右键","停止并留在原地","原地构筑临时战壕，工兵速度更快","前往己方营地附近","解除指定目标，交由电脑分配据点"]
 	if s.editing:
 		actions=["selectall","move","drop","fill0","fill1","fill2"]
 		labs=["全选","摆放","移除","步兵班","工兵班","救护组"]
@@ -1039,15 +1095,20 @@ func commands():
 		labs.append_array(["队形",posture,"取消叫车" if app.calling or (app.chosen.size()==1 and app.chosen[0].waiting) else "叫车","近景"])
 		keys.append_array(["N","Y","J","X"])
 		desc.append_array(["轮换常规、纵队、疏开三种队形","切换低姿、卧姿、直立和自主姿态","选中一个班组，点击叫车后指定下车处","近距离跟随班内一名士兵，按 X 退出"])
+	if not app.car:
+		actions.insert(1,"objective")
+		labs.insert(1,"攻占")
+		keys.insert(1,"")
+		desc.insert(1,"点击地图或 A、B、C。班组自行接近、交火、占领和守卫")
 	var step=(r.size.x-25)/actions.size()
 	for i in actions.size():
 		var b=Rect2(x+12+i*step,h-89,step-5,60)
 		var hp=hot(b,actions[i],desc[i])
-		var active=actions[i]=="stance" and not app.chosen.is_empty() and app.chosen[0].stance>0 or actions[i]=="escort" and (app.linking or app.car.escort!=null) or actions[i]=="move" and app.moving or actions[i]=="ride" and app.calling or actions[i]=="track" and f.track_unit!=null and not app.spotlight or actions[i]=="auto" and app.car and app.car.auto
+		var active=actions[i]=="objective" and (app.targeting or app.chosen.any(func(u):return u.mission!=null)) or actions[i]=="stance" and not app.chosen.is_empty() and app.chosen[0].stance>0 or actions[i]=="escort" and (app.linking or app.car.escort!=null) or actions[i]=="move" and app.moving or actions[i]=="ride" and app.calling or actions[i]=="track" and f.track_unit!=null and not app.spotlight or actions[i]=="auto" and app.car and app.car.auto
 		box(b,Color("3c4947") if hp else Color("273334"),GOLD if active else LINE)
 		var center=b.get_center()
 		var glyph=actions[i]
-		if s.editing and not app.car and i>1:glyph=["exit","1","dig","med"][i-2]
+		if s.editing and not app.car and i>2:glyph=["exit","1","dig","med"][i-3]
 		icon(glyph,center.x,center.y-10,PALE if hp or active else IV,.82)
 		right(keys[i],b.end.x-7,b.position.y+11,13,Color("bec2a9"),TALL)
 		mid(labs[i],center.x,center.y+13,14,IV,BOLD)
@@ -1077,7 +1138,7 @@ func mode_tools():
 		right("累计救护   %d 人"%s.rescued[s.side],r.end.x-15,h-133,14,IV)
 		btn(Rect2(x+13,h-107,147,42),"boost","整备 "+(" %ds"%ceili(s.cooldown[s.side]) if s.cooldown[s.side]>0 else " [ B ]"),false,"恢复所选班组的士气，12 秒内加速救护")
 		btn(Rect2(x+169,h-107,154,42),"nearest","定位所选目标",false,"镜头移到选中部队  [ C ]")
-		mid("固定编制   ·   占领据点持续得分",x+168,h-44,14,MUTE,REG)
+		mid("右键攻占据点   ·   占领后自动守卫",x+168,h-44,14,MUTE,REG)
 	else:
 		right("自由部署" if s.editing else "实时沙盒",r.end.x-14,h-132,15,GOLD)
 		btn(Rect2(x+13,h-107,149,43),"switch","换边  [ Tab ]",false,"切换当前可操作的一方")
@@ -1110,7 +1171,7 @@ func battle():
 		icon("start",rr.position.x+29,rr.position.y+22,INK,.77)
 		mid(lab,center+7,rr.position.y+21,16,INK)
 		if s.tick==0 and not app.individual:
-			var msg="切换阵营，自由摆放班组，开始后双方自主行动" if s.editing else "空格开始   ·   0 查看名册   ·   X 跟拍"
+			var msg="切换阵营，自由摆放班组，开始后双方自主行动" if s.editing else "右键指定目标   ·   空格开始   ·   F3 跟拍"
 			box(Rect2(w*.5-211,133,422,32),DARK)
 			mid(msg,w*.5,149,15,IV,REG)
 	if app.notice_time>0. and (not app.calling or not app.notice.begins_with("点击下车位置")):
@@ -1246,14 +1307,14 @@ func dialog():
 		line(Vector2(ox+40,oy+94),Vector2(ox+698,oy+94))
 		var guide=[
 			["胜利条件","每个据点每秒积 1 分。先得 600 分或对方无作战单位时获胜。"],
-			["小队指挥","左键点选或拖框，Shift 加选。右键移动，Z 自主，F 全选。"],
+			["小队指挥","左键选班，右键攻占。M 只移动，H 驻守，Z 交回托管。"],
 			["操作镜头","WASD 或按住中键平移，滚轮缩放，Q / E 旋转，C 定位选区。"],
 			["战场节奏","空格暂停，T 调速，F6 换季，F7 巡览，F8 天气，F9 隐藏界面。"],
 			["观察交火","F2 显示射程。F3 自动跟随接敌的步兵，滚轮可拉近镜头。"],
 			["编组召回","Ctrl + 1 至 9 保存编组，按对应数字重新选择。"],
 			["基地经营","在营地附近建设营房后可招募。仓库增收，救护站加快恢复。"],
 			["战术指挥","按 0 查看所选班组名册，点队员跟拍。B 整备所选小队。"],
-			["战争沙盒","Tab 换边，部署时可增减双方班组。开始后可托管或接管。"]]
+			["战争沙盒","Tab 换边。右键部署，点「攻占」可在开局前预设任务。"]]
 		if app.help_page==1:
 			guide=[
 				["机动支援","每方一辆运输车和一辆救护车。这两辆支援车不参与占点。"],
@@ -1292,7 +1353,7 @@ func dialog():
 				["个人反应","士兵拥有各自的体力和反应时间。遇险时，有人会先俯身暂避。"],
 				["就近掩护","班员会分开寻找树木、树篱、矮墙或建筑旁的空位。"],
 				["重新集合","情况缓和后士兵归队。多人掉队时，自主班组会减速等候。"],
-				["优先命令","手动移动时优先执行指令。按 Z 重新交给班组自主行动。"],
+				["优先命令","右键指定据点或区域。班组自行交火、寻找掩体、占领并守卫。"],
 				["同伴互助","救护组优先接手附近伤员。没有人接手时，同班队友会帮忙。"],
 				["双人转运","两人到齐且路面畅通时，抬起担架。附近的队友会侧身让路。"],
 				["就地照护","距离很近或转运受阻时可改为就地照护。恢复后伤员自己归队。"],
