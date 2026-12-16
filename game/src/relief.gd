@@ -61,6 +61,17 @@ func end_job(s,j):
 	if j.patient.job==j.id:free_member(j.patient)
 	j.squad.medwork=maxi(0,j.squad.medwork-1)
 	j.squad.decision=s.tick+6
+	if j.squad.kind==2 and j.squad.medwork==0 and j.squad.auto:
+		# The crew may have gone well past its old route. Only reset the
+		# virtual anchor. Walking members retain their physical positions.
+		var u=j.squad
+		u.care=false
+		u.link.patient=-1
+		u.path.clear()
+		u.pos=s.nearest(u.visible_center(1.))
+		u.dest=u.pos
+		u.decision=s.tick
+		u.order="返回队后"
 	jobs.erase(j)
 
 func cancel(s,u):
@@ -159,6 +170,10 @@ func pick(s,u,host,patient):
 	patient.job_spot=j.center
 	patient.job_face=patient.heading
 	u.medwork+=1
+	if u.kind==2 and u.auto:
+		u.care=true
+		u.path.clear()
+		u.order="赶往救护"
 	serial+=1
 	jobs.append(j)
 	return true
@@ -177,11 +192,16 @@ func assign(s,u):
 		for patient in other.people:
 			if patient.lost or patient.job!=0 or patient.wounded<=0. or patient.down<.24:continue
 			var d=patient.at.distance_squared_to(u.pos)
-			if d>(260. if u.kind==2 else 115.):continue
+			if u.kind==2:
+				var helper=best_helper(s,u,patient.at,null)
+				if helper==null:continue
+				d=patient.at.distance_squared_to(helper.at)
+				if d>256. and patient.wounded>10. and u.medwork==0:continue
+			elif d>115.:continue
 			# Allow the dedicated team to claim a casualty before local aid.
 			if u.kind!=2 and patient.wounded>15.26:continue
 			var rate=16.-patient.wounded+.55*(1.-patient.hp)-.009*d
-			if rate>score and s.sight.clear(u.pos,patient.at):
+			if rate>score and (u.kind==2 or s.sight.clear(u.pos,patient.at)):
 				owner=other
 				candidate=patient
 				score=rate

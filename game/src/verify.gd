@@ -20,6 +20,9 @@ func run(seed_value:int):
 				assert(not members.has(m))
 				members[m]=true
 	var entries={}
+	var participated={}
+	var held={}
+	var closest=INF
 	var care=[false,false]
 	var relays=0
 	var history=[]
@@ -34,13 +37,20 @@ func run(seed_value:int):
 			assert(job.host.team==job.squad.team)
 			if job.squad.kind==Match.Roster.AID:care[job.squad.team]=true
 		for u in s.units:
-			if u.mission and u.mission.entered:entries[u.id]=true
+			if not u.mission:continue
+			if u.mission.entered:entries[u.id]=true
+			if u.link.hold:held[u.id]=true
+			if u.pos.distance_to(u.last)>.035:participated[u.id]=true
+			closest=minf(closest,u.link.gap)
 		if i%50==0:history.append([s.troops.duplicate(),s.injuries.duplicate(),s.heads[0][0],s.heads[1][0],s.reflex.counts.duplicate()])
 		if s.winner>=0:break
 	for u in s.units:relays+=u.relay.handoffs
 	assert(s.winner>=0 and s.tick<=2400)
 	assert(care==[true,true] and s.relief.deliveries.min()>0)
-	assert(entries.size()>=4 and relays>0 and s.reflex.counts[Match.Reflex.DROP]>0)
+	# Supporting groups may finish the entire match outside the area.
+	# Check every squad's participation and the actual control result.
+	assert(participated.size()==6 and held.size()==6 and closest>8.)
+	assert(entries.size()>=2 and s.score.max()>0. and relays>0 and s.reflex.counts[Match.Reflex.DROP]>0)
 	print("Seed ",seed_value," ticks ",s.tick," squads entered ",entries.size()," aid deliveries ",s.relief.deliveries," rescued ",s.rescued," handoffs ",relays," winner ",s.winner)
 	var cutoff=s.tick
 	s.step()

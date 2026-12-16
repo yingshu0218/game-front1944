@@ -11,7 +11,9 @@ const BLOCK=Roster.BLOCK
 const TEMPO=[70,34,60,91,77,98,87,95,0]
 const PRECISION=[74,92,65,41,63,58,48,61,0]
 const IMPACT=[1.11,1.14,.55,.31,.76,.83,.33,.79,0.]
-const PERSONAL_SPACE=10.
+# Travel buffers govern movement only. Close encounters still resolve
+# against the same visible actor, obstruction and landing checks.
+const CLOSE=18.
 # Separate the number of animation pulses from the length of a cycle.
 # Ticks below are editorial timing on the 10 Hz game timeline.
 const TRAIN=[1,1,1,10,5,16,8,13,0]
@@ -60,7 +62,7 @@ func prepare(s):
 
 func legal(s,a:Vector2,b:Vector2,reach:float)->bool:
 	var gap=a.distance_squared_to(b)
-	return gap>=PERSONAL_SPACE*PERSONAL_SPACE and gap<=reach*reach and s.sight.clear(a,b)
+	return gap>.000001 and gap<=reach*reach and s.sight.clear(a,b)
 
 func eligible(u,m):
 	return not m.avoiding() and m.relay_role not in [Relay.WAIT,Relay.TRAVEL] and u.kind!=2 and not u.aboard and not u.waiting and u.entrench<=0. and u.retreat<=0. and not m.lost and m.wounded<=0. and m.down<.01 and not m.helping and not m.yielding and m.brace<.1 and (m.seat<0 or m.settled) and m.work_pose<.12 and m.job==0 and (u.path.is_empty() or m.on_route or (u.auto and u.order!="撤回" and u.order!="重整"))
@@ -77,6 +79,9 @@ func find_infantry(s,team:int,at:Vector2,reach:float,salt:int)->int:
 		if d>radius*radius:continue
 		pool.append(u)
 		var rank=d*(.87+.04*((u.id+salt)%7))
+		# A crew coming to help should not draw focus away from nearby
+		# infantry solely because its marker is now a little closer.
+		if u.kind==Roster.AID:rank+=reach*reach
 		if rank<best:
 			best=rank
 			choice=pool.size()-1
@@ -160,12 +165,16 @@ func advance(s,u):
 	var nearest=INF
 	for i in u.people.size():
 		var m=u.people[i]
-		var mobile=not u.path.is_empty()
+		var mobile=not u.path.is_empty() and not u.link.hold
 		var allow=eligible(u,m) and s.tick>=m.hit_tick+6 and s.tick>=m.stagger_until and (not mobile or m.at.distance_squared_to(u.pos)<82.)
+		var nearby=m.rival!=NONE and m.at.distance_squared_to(m.rival_pos)<CLOSE*CLOSE
+		if nearby and m.watching!=NONE and m.aim_at.distance_squared_to(m.at)>CLOSE*CLOSE:
+			release(m,maxi(s.tick,m.rest))
 		if m.mark!=NONE or m.watching!=NONE:update_focus(s,u,m,i,allow,reach)
 		if allow and m.mark==NONE and m.watching==NONE and s.tick>=maxi(m.next_scan,m.rest):
 			var salt=s.rng.randi_range(0,39)
-			m.mark=find_infantry(s,u.team,m.at,reach,salt)
+			var p=point(s,u.team,m.rival) if nearby else Vector2.INF
+			m.mark=m.rival if p.is_finite() and legal(s,m.at,p,reach) else find_infantry(s,u.team,m.at,reach,salt)
 			if m.mark==NONE:
 				m.next_scan=s.tick+5+(i+u.id+s.tick)%6
 			else:
@@ -228,7 +237,8 @@ func advance(s,u):
 		rounds[u.team]+=1
 		actions[u.team][m.kit]+=1
 		var bias=(.56+.0044*u.morale)*falloff(dist,reach)
-		var landing=Landing.sample(s,m.at,m.aim_at,chance(m.kit,bias),s.rng.randf(),u.id*BLOCK+i,target_height(m.mark))
+		var score=chance(m.kit,bias)*lerpf(5.,1.,smoothstep(6.,26.,dist))
+		var landing=Landing.sample(s,m.at,m.aim_at,minf(.8,score),s.rng.randf(),u.id*BLOCK+i,target_height(m.mark))
 		var success=landing.w==Landing.ACTOR
 		s.events.append(["shot",m.at,m.aim_at,u.team,lerpf(m.motion.x,2.58,m.motion.y),success,s.tick,m.kit,m.series_step,u.id*BLOCK+i,m.mark,landing])
 		if not success:continue

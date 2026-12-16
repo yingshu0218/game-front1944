@@ -147,7 +147,7 @@ func start_screen():
 	tx("开始遭遇战",x+64,y+185,24,INK,BOLD)
 	box(Rect2(x+267,y+172,68,27),Color.TRANSPARENT,Color("22281877"),1.)
 	mid("ENTER",x+301,y+185,18,INK,TALL)
-	tx("单机    /    0.28.0",x,h-43,15,Color("d6d8caac"),BOLD)
+	tx("单机    /    0.29.0",x,h-43,15,Color("d6d8caac"),BOLD)
 
 func objective():
 	var s=app.s
@@ -287,9 +287,13 @@ func readout():
 			text="等待救护任务" if s.groups[app.team][3].alive else "暂无救护人员"
 	elif u.kind==Org.AID:
 		text="待救护 %d     已救回 %d     转运 %d"%[s.injuries[u.team],s.rescued[u.team],s.relief.deliveries[u.team]]
+		if not u.care and u.alive and is_finite(u.link.aid_gap):text+="     距步兵 %.0f"%u.link.aid_gap
 	else:
 		text="避弹 %d     隐蔽 %d     掩护 %d     前进 %d"%[u.evading,u.sheltered,u.relay.support_count,maxi(0,u.relay.forward_count-u.relay.settled_count)]
-	if app.view!=app.CARE and not app.individual:head+="   ·   "+state(u)
+		if is_finite(u.link.gap) and u.alive:text+="     最近敌距 %.0f"%u.link.gap
+	if app.view!=app.CARE and not app.individual:
+		head+="   ·   "+state(u)
+		if u.link.breach and u.alive>0:head+="   /   "+("班长下令" if u.link.leader==0 else "副班长接替")
 	var width=maxf(285.,maxf(BOLD.get_string_size(head,0,-1,17).x,REG.get_string_size(text,0,-1,16).x)+40.)
 	box(Rect2(23,78,width,73),DEEP,LINE)
 	tx(head,40,100,17,PALE,BOLD)

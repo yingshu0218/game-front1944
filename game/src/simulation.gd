@@ -1,6 +1,9 @@
 extends RefCounted
 const Reflex=preload("res://src/near_miss.gd")
 var reflex=Reflex.new()
+const Coordination=preload("res://src/coordination.gd")
+const AidFollow=preload("res://src/aid_follow.gd")
+var coordination=[Coordination.new(),Coordination.new()]
 const AreaOrder=preload("res://src/area_order.gd")
 const Relay=preload("res://src/squad_relay.gd")
 ## Simulation time is independent of the display rate. Coordinates are map X/Z.
@@ -34,6 +37,9 @@ const Response=preload("res://src/reaction_motion.gd")
 const Reactions=preload("res://src/companions.gd")
 var resting=[]
 class Trooper:
+	var rival := -1
+	var rival_pos := Vector2.INF
+	var friend_pos := Vector2.INF
 	var lost_at := -200
 	var rise_tick := -1
 	var look_at_point := Vector2.ZERO
@@ -231,6 +237,7 @@ class Trooper:
 		return evade>=Reflex.DUCK
 
 class Unit:
+	var link=Coordination.Link.new()
 	var mission=null
 	var relay=Relay.new()
 	var id := 0
@@ -471,6 +478,7 @@ func route(u,p,order,force=false):
 	var q = nearest(p)
 	if not force and q.distance_squared_to(u.dest)<.7 and u.order==order: return
 	var path = grid.get_point_path(cell(u.pos),cell(q))
+	if u.mission and order.begins_with("攻占"):path=u.mission.corridor(self,u,q,path)
 	u.path.clear()
 	if path.is_empty():
 		u.state = "道路受阻"
@@ -491,6 +499,7 @@ func route(u,p,order,force=false):
 func clear_objective(u):
 	if u.mission==null:return
 	u.mission=null
+	u.link=Coordination.Link.new()
 	u.goal=-1
 	u.assigned=-1
 	u.until=0
@@ -534,56 +543,12 @@ func set_objective(group,p:Vector2,issuer:int=0) -> int:
 		count+=1
 	return count
 
-# The aid group has no capture order. Follow the actual available
-# squads, not the village marker. A relief job owns movement until done.
-func plan_aid(u):
-	u.decision=tick+10
-	if u.retreat>0. or u.medwork>0 or u.kind!=Roster.AID:return
-	var center=Vector2.ZERO
-	var count=0
-	var patient=null
-	var best=INF
-	for friend in groups[u.team]:
-		if friend.kind==Roster.INF and friend.alive>0:
-			count+=1
-			center+=friend.pos
-		for m in friend.people:
-			if m.lost or m.wounded<=0. or m.job!=0:continue
-			var cost=u.pos.distance_to(m.at)+m.wounded*.46
-			if cost<best:
-				patient=m
-				best=cost
-	var dest=u.pos
-	u.care=patient!=null
-	if patient:
-		dest=patient.at
-		if u.pos.distance_to(dest)<11. and sight.clear(u.pos,dest):
-			u.path.clear()
-			u.dest=u.pos
-			u.order="就地救护"
-			return
-	elif count>0:
-		dest=center/count+Vector2(-9. if u.team==0 else 9.,0.)
-		if u.pos.distance_to(dest)<3.8:
-			u.path.clear()
-			u.dest=u.pos
-			u.order="随队待命"
-			return
-	else:
-		u.path.clear()
-		u.order="待命"
-		return
-	dest=nearest(dest)
-	if u.path.is_empty() or u.dest.distance_to(dest)>3. or u.order=="重整":
-		route(u,dest,"赶往救护" if patient else "跟随步兵",true)
-
 func march(u):
 	if u.alive<=0: return
 	if u.waiting:
 		u.last=u.pos
 		return
-	if u.mission:u.mission.plan(self,u)
-	elif u.auto and u.kind==Roster.AID and u.medwork==0 and u.decision<=tick:plan_aid(u)
+	if u.auto and u.kind==Roster.AID and u.medwork==0 and u.decision<=tick:AidFollow.plan(self,u)
 	var paused=reflex.prepare(self,u)
 	u.last = u.pos
 	u.retreat=maxf(0.,u.retreat-STEP)
@@ -690,6 +655,12 @@ func follow(u,m,index):
 		return
 	var evading=m.evade>=Reflex.DUCK
 	var q = formation_point(u,m,index)
+	# A handover also releases the previous formation destinations. Keep
+	# local reactions and normal cover selection, without dragging the
+	# supporting actors forward to catch a virtual marker.
+	if u.link.hold and u.pos.distance_squared_to(m.at)<90. and not u.mission.catch_up:
+		q=m.at
+		if m.seat<0:m.detour.clear()
 	if evading:q=Reflex.destination(self,m)
 	elif m.relay_role!=Relay.FREE:
 		q=Relay.point(self,m)
@@ -794,11 +765,15 @@ func follow(u,m,index):
 			return
 		next=m.at.move_toward(m.detour[0],m.speed*STEP)
 		if next==m.detour[0]:m.detour.remove_at(0)
+	next=Coordination.limit_step(self,u,m,next)
 	if valid(next):
 		m.at=next
 		var dist=m.at.distance_to(m.prev)
 		if dist>.01:
-			if not carrying and not m.tracking_step and not watching_position:m.face=(m.at-m.prev).angle()
+			if not carrying and not m.tracking_step and not watching_position:
+				if m.rival_pos.is_finite() and (m.at-m.prev).dot(m.rival_pos-m.prev)<-.01 and m.at.distance_squared_to(m.rival_pos)<256.:
+					m.face=(m.rival_pos-m.at).angle()
+				else:m.face=(m.at-m.prev).angle()
 			m.gait+=dist*3.36
 	var moving=m.at.distance_squared_to(m.prev)>.001
 	m.energy=clampf(m.energy+(.009 if not moving else -.0029/m.stamina),.17,1.)
@@ -928,6 +903,15 @@ func step():
 	occupied.clear()
 	relief.step(self)
 	reflex.begin(self)
+	# Resolve new paths before allocating movement, including a squad
+	# returning from regrouping on exactly this tick.
+	for u in units:
+		if not u.mission or u.alive<=0:continue
+		if u.link.hold:u.mission.last_progress=tick
+		else:u.mission.plan(self,u)
+	if not groups[0].is_empty() or not groups[1].is_empty():
+		Coordination.survey(self)
+		for side_id in 2:coordination[side_id].decide(self,side_id)
 	for u in units:
 		if u.total()==0 or u.aboard:
 			if u.relay.active:u.relay.reset(u,tick)

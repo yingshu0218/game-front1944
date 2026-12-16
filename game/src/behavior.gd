@@ -123,6 +123,10 @@ func pace(s,u):
 # A stalled group retains its objective. Re-evaluate the moving gap, and
 # release on loss of contact or a new command. Jobs are not movement orders.
 func allow_space(s,u):
+	if u.mission and not s.groups[u.team].is_empty():
+		u.contact_hold=u.link.hold
+		u.line_dir=u.pos.direction_to(u.link.other) if u.link.blocked and u.link.other.is_finite() else Vector2.ZERO
+		return u.link.hold
 	if not u.auto or u.kind==2 or u.waiting or u.medwork or u.retreat>0. or u.path.is_empty() or u.order in ["撤回","重整"] or (not u.contact and u.alert<=s.tick):
 		u.contact_hold=false
 		u.check_space=0
@@ -142,7 +146,7 @@ func allow_space(s,u):
 		nearest=d
 		axis=rel.normalized()
 	u.line_dir=axis
-	u.contact_hold=not axis.is_zero_approx() and (not u.mission or u.mission.pause_for_contact(s,u))
+	u.contact_hold=not axis.is_zero_approx()
 	return u.contact_hold
 
 func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF):
@@ -158,6 +162,7 @@ func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF):
 				var p=spots[i]
 				if u.mission and u.mission.contains(u.pos) and not u.mission.contains(p):continue
 				if u.contact_hold and (p-u.pos).dot(u.line_dir)>3.5:continue
+				if m.rival_pos.is_finite() and not u.link.breach and p.distance_squared_to(m.rival_pos)<minf(s.Coordination.BUFFER*s.Coordination.BUFFER,m.at.distance_squared_to(m.rival_pos)):continue
 				var d=m.at.distance_squared_to(p)
 				if d>49. or p.distance_squared_to(u.pos)>70.:continue
 				if from_point.is_finite():
@@ -193,7 +198,7 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 	m.strain=maxf(0.,m.strain-(.032 if m.cover else .021))
 	var advancing=not u.path.is_empty()
 	var catch_up=u.pos.distance_squared_to(m.at)>78.
-	var obey=advancing and (not u.auto or u.order=="撤回" or u.order=="重整")
+	var obey=advancing and (not u.auto or u.order in ["撤回","重整","赶往救护","返回队后"])
 	var free=not (obey or u.waiting or u.dug or u.entrench>0. or u.retreat>0 or m.job!=0 or m.down>.01 or catch_up)
 	if not free:
 		if m.seat>=0:release(m)

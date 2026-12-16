@@ -19,9 +19,6 @@ var next_check=0
 var last_distance=INF
 var last_progress=0
 var retry=0
-var pauses=0
-var pause_until=0
-var resume_until=0
 var reroutes=0
 var previous_slot=Vector2.INF
 var last_notice=-100
@@ -49,22 +46,39 @@ func can_contribute(m) -> bool:
 func choose_slot(s,u) -> Vector2:
 	var best=-INF
 	var result=Vector2.INF
-	var phase=float((u.id*7+retry*5)%16)*TAU/16.
-	for j in 33:
-		var r=.0 if j==0 else radius*(.32 if j<=16 else .59)
-		var p=center+Vector2.from_angle(phase+float(j%16)*TAU/16.)*r
+	# Keep the three destinations on the approach side. Along the main
+	# street, reserve separate lateral space even when all orders coincide.
+	var back=(s.HOMES[u.team]-center).normalized() if post>=0 else (u.pos-center).normalized()
+	var side=Vector2.DOWN if post>=0 else back.orthogonal()
+	var desired=center+back*radius*(.84 if u.lane==1 else .67)+side*(u.lane-1)*radius*.56
+	for j in 193:
+		var r=.0 if j==0 else radius*(.9-.16*int((j-1)/48))
+		var p=center+Vector2.from_angle(float(j%48)*TAU/48.)*r
 		if not s.valid(p):continue
-		var room=9.
+		var room=10.
 		for ally in s.units:
-			if ally==u or ally.team!=u.team or ally.alive<=0 or ally.aboard:continue
+			if ally==u or ally.team!=u.team or ally.alive<=0 or ally.aboard or not ally.mission:continue
 			room=minf(room,p.distance_to(ally.dest))
-		var score=room-.08*p.distance_to(u.pos)-.12*r
-		if s.cover_tiles.has(s.cell(p)):score+=1.6
+		var score=room*1.35-p.distance_to(desired)-.05*p.distance_to(u.pos)
+		if s.cover_tiles.has(s.cell(p)):score+=.55
 		if previous_slot.is_finite() and p.distance_squared_to(previous_slot)<10.:score-=10.
 		if score>best:
 			best=score
 			result=p
 	return result
+
+func corridor(s,u,q,path):
+	if post<0 or path.size()<12 or u.lane==1:return path
+	# Maintain separate approaches where the grid allows it. Refuse long
+	# detours or a blocked bend and retain the ordinary A* route instead.
+	var bend=u.pos.lerp(q,.53)
+	bend.y=lerpf(u.pos.y,q.y,.23)
+	if not s.valid(bend):return path
+	var a=s.grid.get_point_path(s.cell(u.pos),s.cell(bend))
+	var b=s.grid.get_point_path(s.cell(bend),s.cell(q))
+	if a.is_empty() or b.is_empty() or a.size()+b.size()>path.size()+4:return path
+	a.append_array(b.slice(1))
+	return a
 
 func plan(s,u):
 	if u.aboard or u.waiting or u.medwork>0 or u.retreat>0.:return
@@ -80,9 +94,9 @@ func plan(s,u):
 			last_progress=s.tick
 		if s.tick-last_progress<140:return
 		retry+=1
-	elif not resume and d<radius*.78 and (entered or s.tick-last_progress<90):
+	elif not resume and d<radius*.97 and (entered or s.tick-last_progress<90):
 		return
-	elif d<radius*.78:
+	elif d<radius*.97:
 		retry+=1
 	var dest=choose_slot(s,u)
 	if not dest.is_finite():
@@ -97,17 +111,6 @@ func plan(s,u):
 	u.assigned=post
 	s.route(u,dest,"攻占 "+title,true)
 	if u.order=="道路受阻":next_check=s.tick+16
-
-# An incidental encounter may interrupt travel. The old space check could
-# hold an assigned squad outside the zone for the entire match.
-func pause_for_contact(s,u) -> bool:
-	if catch_up:return false
-	if s.tick<resume_until:return s.tick<pause_until
-	if u.relay.active and u.relay.started and u.relay.remaining>.1:return false
-	pauses+=1
-	pause_until=s.tick+13+(u.id%5)
-	resume_until=pause_until+70
-	return true
 
 # Pick a reachable waypoint before attempting the step. Keep the path
 # across brief reactions or collision nudges instead of walking into the
@@ -163,10 +166,13 @@ func observe(s,u):
 	elif u.retreat>0.:stage="重整中"
 	elif u.medwork>0:stage="救护中"
 	elif u.order=="道路受阻":stage="重新寻路"
+	elif u.link.breach:stage=u.link.role
 	elif secured:stage="防守交火" if u.contact or opposed else "守卫中"
 	elif entered:stage="争夺中" if opposed else "占领中"
+	elif u.link.hold:stage=u.link.role
 	elif catch_up:stage="进入区域"
 	elif u.contact_hold:stage="隐蔽观察"
+	elif u.link.role!="":stage=u.link.role
 	elif u.relay.active:stage="交替前进" if u.relay.started else "掩护就位"
 	elif u.contact:stage="接敌中"
 	else:stage="接近目标"
