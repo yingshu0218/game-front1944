@@ -1,9 +1,11 @@
 extends RefCounted
+const Reflex=preload("res://src/near_miss.gd")
 ## Small, local decisions. Shared scene slots are indexed once and occupied by
 ## individual actors. No simulation object retains a reference to its owner.
 const BIN=8.
 var bins={}
 var spots=PackedVector2Array()
+var normals=PackedVector2Array()
 var source=PackedStringArray()
 var taken={}
 var count_claimed=0
@@ -23,7 +25,7 @@ func clamp_street(p:Vector2,team:int)->Vector2:
 	return Vector2(dir*x,p.y)
 
 
-func add(s,p:Vector2,label:String,unique):
+func add(s,p:Vector2,label:String,unique,normal=Vector2.ZERO):
 	if not s.valid(p):return
 	var key=Vector2i((p/1.36).round())
 	if unique.has(key):return
@@ -32,6 +34,7 @@ func add(s,p:Vector2,label:String,unique):
 	if not bins.has(b):bins[b]=[]
 	bins[b].append(spots.size())
 	spots.append(p)
+	normals.append(normal)
 	source.append(label)
 
 func index_scene(s):
@@ -52,10 +55,10 @@ func index_scene(s):
 		for i in amount:
 			for side in [-1,1]:
 				var p=center+dir*((i+.5)*length/amount-length*.5)+dir.orthogonal()*side*(1.9 if hedge else 1.24)
-				add(s,p,"树篱边" if hedge else "矮墙旁",unique)
+				add(s,p,"树篱边" if hedge else "矮墙旁",unique,dir.orthogonal()*side)
 	for t in s.land.trees:
 		for side in [-1,1]:
-			add(s,Vector2(t[0]+side*1.12,t[1]),"树旁",unique)
+			add(s,Vector2(t[0]+side*1.12,t[1]),"树旁",unique,Vector2(side,0.))
 
 func release(m):
 	if m.seat>=0:
@@ -65,13 +68,17 @@ func release(m):
 	m.best_gap=INF
 
 const Stride=preload("res://src/stride_action.gd")
-func reset_unit(u,t):
+func reset_unit(u,t,keep_reaction=false):
 	u.relay.reset(u,t,4)
 	u.shift_after=t+11
 	u.beat_after=t+14
 	for i in u.people.size():
 		var m=u.people[i]
+		# Replanning the route for the same order must not snap a
+		# prone member upright or give away a reserved shelter.
+		if keep_reaction and m.avoiding():continue
 		release(m)
+		if not keep_reaction:Reflex.cancel(self,m)
 		Stride.reset(m,t)
 		m.hesitate=0
 		m.farewell_until=-1
@@ -150,7 +157,7 @@ func allow_space(s,u):
 	u.contact_hold=not axis.is_zero_approx() and (not u.mission or u.mission.pause_for_contact(s,u))
 	return u.contact_hold
 
-func choose(s,u,m,q:Vector2,arrival=false):
+func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF):
 	var c=Vector2i((m.at/BIN).floor())
 	var best=86. if u.edge>0. else 67.
 	var selected=-1
@@ -168,6 +175,14 @@ func choose(s,u,m,q:Vector2,arrival=false):
 				if u.contact_hold and (p-u.pos).dot(u.line_dir)>3.5:continue
 				var d=m.at.distance_squared_to(p)
 				if d>(66. if u.edge>0. else 49.) or p.distance_squared_to(u.pos)>70.:continue
+				if from_point.is_finite():
+					# A free slot beside scenery may be on the exposed side.
+					# Only short, reachable detours count as a reaction.
+					if d>25. or not s.valid(p):continue
+					if normals[i]!=Vector2.ZERO:
+						if normals[i].dot((p-from_point).normalized())<.15:continue
+					elif s.sight.clear(from_point,p):continue
+					if not s.valid(m.at.lerp(p,.25)) or not s.valid(m.at.lerp(p,.75)):continue
 				var offset=q.distance_squared_to(p)
 				if arrival and (offset>3.5 or d<1. or d>q.distance_squared_to(m.at)+8.):continue
 				var score=(.23*d+offset) if arrival else (.75*d+.31*offset)

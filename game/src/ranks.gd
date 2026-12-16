@@ -262,9 +262,14 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 			var type=1 if m.work_kind==2 else 0
 			if m.hand==2:type=2
 			var brace=lerpf(m.old_brace,m.brace,alpha)
-			if brace>.01 and m.hand==0 and m.down<=0. and work<.01:
-				type=3
-				work=brace
+			var flinch=lerpf(m.old_flinch,m.flinch,alpha)
+			if m.hand==0 and m.down<=0. and work<.01:
+				if flinch>.01 and flinch>brace:
+					type=4 if m.evade_side<0. else 5
+					work=flinch
+				elif brace>.01:
+					type=3
+					work=brace
 			data[j+15]=1.
 			var stride=lerpf(m.previous_step,m.step_cycle,alpha)-lag_sample.z
 			var phase=fposmod(stride,TAU)

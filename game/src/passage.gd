@@ -90,6 +90,7 @@ func admit(s,u,m):
 	if m.farewell_until>s.tick or m.hand>0 or m.job!=0 or m.down>.04 or m.wounded>0. or u.waiting or u.dug or u.entrench>0. or m.yielding:
 		m.free_step=0.
 	if m.settled or m.brace>.3:m.free_step*=.22
+	if m.avoiding() and m.motion.y>.25:m.free_step=0.
 	if m.relay_role in [Relay.SUPPORT,Relay.WAIT,Relay.SETTLE] and m.relay_stop>0:m.free_step=0.
 	if v.length_squared()>.64:m.free_step=0.
 	m.gap=.39 if m.motion.y<.46 else .53

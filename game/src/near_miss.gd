@@ -1,0 +1,189 @@
+extends RefCounted
+## Local reactions to resolved scene events. No health changes, actor
+## references, or random draws. Time advances only on simulation steps.
+const Landing=preload("res://src/shot_landing.gd")
+const Relay=preload("res://src/squad_relay.gd")
+enum { CLEAR, TUCK, DUCK, DROP, SEEK, HIDE, RISE }
+const LABEL=["","缩头躲避","收步俯身","紧急卧倒","低身避让","隐蔽暂避","撑地起身"]
+const NEAR=2.05
+const PASS=.65
+var pending=[]
+var later=[]
+var counts=[0,0,0,0,0,0,0]
+var close_passes=0
+var landings=0
+
+# Only events added by this step. A render frame may drain several steps
+# together or clear the entire event list before the next one.
+func collect(s,first:int):
+	for i in range(first,s.events.size()):
+		var e=s.events[i]
+		if e.size()<12 or e[0] not in ["shot","vehicle_shot"] or not e[11] is Vector4:continue
+		var hit:Vector4=e[11]
+		if hit.w==Landing.ACTOR:continue
+		var b=Vector2(hit.x,hit.z)
+		var a:Vector2=e[1]
+		if a.distance_squared_to(b)<.25:continue
+		# Use the same game clock as the streak. A remote landing can take
+		# one extra simulation step. Queue positions, never a target ID.
+		var cue=[a,b,e[3],hit.w==Landing.WALL]
+		if a.distance_squared_to(b)>2500.:later.append(cue)
+		else:pending.append(cue)
+
+func begin(s):
+	for cue in pending:
+		notice(s,cue[0],cue[1],cue[2],cue[3])
+	pending=later
+	later=[]
+
+func notice(s,a:Vector2,b:Vector2,team:int,wall:bool):
+	var v=b-a
+	var length2=v.length_squared()
+	if length2<.25:return
+	var face=b-v.normalized()*.045 if wall else b
+	for u in s.units:
+		if u.team==team or u.aboard or u.alive<=0 or u.waiting:continue
+		var reach=u.extent+NEAR
+		if Geometry2D.get_closest_point_to_segment(u.pos,a,b).distance_squared_to(u.pos)>reach*reach:continue
+		for i in range(u.front,u.people.size()):
+			var m=u.people[i]
+			if not available(u,m) or m.farewell_until>s.tick or m.stagger_until>s.tick:continue
+			var t=clampf((m.at-a).dot(v)/length2,.0,1.)
+			var closest=a+v*t
+			var pass2=m.at.distance_squared_to(closest)
+			if pass2>NEAR*NEAR:continue
+			var gap2=m.at.distance_squared_to(b)
+			var beside=gap2<=NEAR*NEAR
+			var passing=t>.025 and t<1. and pass2<PASS*PASS
+			if not beside and not passing:continue
+			var source=face if beside else closest
+			if not s.sight.clear(source,m.at):continue
+			var amount=1.-.8*gap2/(NEAR*NEAR) if beside else .0
+			if passing:
+				amount=maxf(amount,.34+.36*(1.-pass2/(PASS*PASS)))
+			if beside:landings+=1
+			else:close_passes+=1
+			# Several cues in one step supply one impulse, not a sequence
+			# of restarts. Keep the direction of the strongest cue.
+			if amount>m.near_peak:
+				m.near_peak=amount
+				m.near_from=a
+				m.near_point=source
+			m.near_load=minf(1.6,m.near_load+amount*.63)
+
+static func available(u,m) -> bool:
+	return not m.lost and m.hp>0. and m.wounded<=0. and m.down<.01 and not m.on_bed and m.hand==0 and m.job==0 and not m.helping and not m.yielding and m.work_pose<.1 and not u.aboard and not u.waiting and u.entrench<=0.
+
+static func cancel(behavior,m):
+	if m.evade==SEEK or m.evade==HIDE:behavior.release(m)
+	m.evade=CLEAR
+	m.evade_until=-1
+	m.near_peak=.0
+	m.near_load=.0
+	m.flinch=.0
+	m.evade_stop=Vector2.INF
+
+func start(m,kind:int,t:int,span:int):
+	m.evade=kind
+	m.evade_at=t
+	m.evade_until=t+span
+	counts[kind]+=1
+
+func respond(s,u,m,i:int):
+	var t=s.tick
+	var variation=(u.id*13+i*7+int(m.stamina*25.))%5
+	var moving=m.walking.x>.3 or m.stride>.18 or m.relay_role==Relay.TRAVEL
+	# A reserved and reachable place is already the best response:
+	# retain it and approach low instead of abandoning it in the open.
+	var committed=m.seat>=0 and m.at.distance_squared_to(s.behavior.spots[m.seat])<39.
+	var sheltered=m.settled or committed or m.motion.y>.43 or u.dug or u.stance==s.Pose.GROUND
+	var strong=m.near_peak>.83*m.nerve or m.near_load>.89*m.nerve
+	var light=sheltered or (not moving and not strong) or u.retreat>0. or u.order in ["撤回","重整"]
+	m.evade_side=-1. if Vector2.from_angle(m.heading).cross(m.near_point-m.at)>0. else 1.
+	m.flinch=maxf(m.flinch,.55+.45*m.near_peak)
+	m.evade_next=t+16+variation*2
+	if light:
+		m.evade_next=t+11+variation*2
+		# A held position can absorb a short upper-body reaction without
+		# giving up the slot or starting another action from scratch.
+		start(m,TUCK,t,4+variation%2)
+		return
+	m.strain=minf(1.,m.strain+.23*m.near_peak/m.nerve)
+	Relay.clear_member(m)
+	m.on_route=false
+	m.tracking_step=false
+	m.beat_until=-1
+	m.move_style=0
+	m.shift_goal=Vector2.INF
+	m.coast_ticks=0
+	m.detour.clear()
+	s.contact_system.release(m,t+3)
+	m.evade_stop=Relay.stop_point(s,m)
+	if m.seat>=0 and not m.settled:s.behavior.release(m)
+	if strong and u.auto and u.stance==s.Pose.FREE:
+		s.behavior.choose(s,u,m,m.at,false,m.near_from)
+		if m.seat>=0:
+			start(m,SEEK,t,24+variation)
+			return
+	if strong and u.stance==s.Pose.FREE:
+		start(m,DROP,t,13+variation)
+		m.evade_next=t+36+variation*2
+	else:
+		start(m,DUCK,t,4+variation%3)
+
+# This pass precedes the relay decision, so a member taking cover cannot
+# simultaneously be counted as the replacement for a waiting teammate.
+func prepare(s,u):
+	var t=s.tick
+	var paused=0
+	for i in u.people.size():
+		var m=u.people[i]
+		m.old_flinch=m.flinch
+		if m.evade==CLEAR and m.near_peak<=0. and m.near_load<=0. and m.flinch<=0.:continue
+		if not available(u,m) or m.farewell_until>t or m.stagger_until>t:
+			cancel(s.behavior,m)
+			continue
+		m.flinch=move_toward(m.flinch,.0,.26)
+		if m.evade==SEEK:
+			if m.seat<0 or t>=m.evade_until or m.at.distance_squared_to(u.pos)>110.:
+				s.behavior.release(m)
+				m.evade=CLEAR
+				m.evade_next=t+8
+			elif m.at.distance_squared_to(s.behavior.spots[m.seat])<.16:
+				m.settled=true
+				s.behavior.count_arrived+=1
+				start(m,HIDE,t,6+(u.id+i)%5)
+				m.evade_next=m.evade_until+8
+		if m.evade!=CLEAR and t>=m.evade_until:
+			if m.evade==DROP:
+				# Match the time to lift off the ground. The ordinary
+				# idle pose must not ask for a second drop mid-recovery.
+				var span=ceili(1./(.183*m.stamina))
+				m.dip_after=t+span+10
+				if m.hit_tick<m.evade_at:m.dip_until=0
+				start(m,RISE,t,span)
+			else:
+				if m.evade==HIDE and not u.path.is_empty():
+					s.behavior.release(m)
+					m.recheck=t+9
+				m.evade=CLEAR
+		if m.near_peak>0.:
+			var escalate=m.evade in [DUCK,TUCK] and m.near_load>1.18*m.nerve and m.seat<0 and not u.dug and m.motion.y<.28 and t-m.evade_at>=2 and u.stance==s.Pose.FREE and u.retreat<=0.
+			if (m.evade==CLEAR and t>=m.evade_next) or escalate:respond(s,u,m,i)
+			elif m.evade==CLEAR and m.near_peak>.68 and m.flinch<.03 and m.motion.y<.24:
+				# During recovery allow a short neck/shoulder tuck, but
+				# never reset an actor's full fall or extend the recovery.
+				m.flinch=.57
+				m.evade_side=-1. if Vector2.from_angle(m.heading).cross(m.near_point-m.at)>0. else 1.
+			m.near_peak=.0
+		m.near_load=maxf(.0,m.near_load-.062)
+		if m.avoiding():paused+=1
+	return paused
+
+static func destination(s,m) -> Vector2:
+	m.on_route=false
+	m.tracking_step=false
+	m.strain=maxf(0.,m.strain-.025)
+	if m.evade==SEEK and s.tick-m.evade_at>=2 and m.seat>=0:return s.behavior.spots[m.seat]
+	if m.evade==HIDE or m.evade==RISE or s.tick-m.evade_at>1:return m.at
+	return m.evade_stop

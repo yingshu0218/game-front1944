@@ -20,7 +20,7 @@ static func prepare(s):
 		for i in row[3]:
 			var p=Vector2(row[0]+direction*1.03,row[1]+PITCH*(i+.5-row[3]*.5))
 			p=b.clamp_street(p,team)
-			b.add(s,p,TYPES[row[2]],unique)
+			b.add(s,p,TYPES[row[2]],unique,Vector2(direction,0.))
 
 static func ground_shade():
 	var quad=PlaneMesh.new()

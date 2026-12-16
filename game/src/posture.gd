@@ -1,4 +1,5 @@
 extends RefCounted
+const Reflex=preload("res://src/near_miss.gd")
 const Relay=preload("res://src/squad_relay.gd")
 ## Animation samples come from the same clock as movement. Camera distance
 ## only changes mesh density, never the pose or position of a character.
@@ -60,7 +61,7 @@ static func sample(s,u,m,i):
 	var leaning=free and moving and (u.contact or u.alert>s.tick) and (m.seat>=0 or m.strain>.18 or m.nerve<1.07)
 	if free and m.hesitate>s.tick and not moving and (u.path.is_empty() or m.settled) and m.nerve<1.08 and m.strain>.69:
 		m.dip_until=s.tick+18+(i*3+u.id)%17
-	var exposed=free and not moving and not m.settled and m.seat<0 and m.seek_after>=0 and s.tick>=m.seek_after+3 and u.contact
+	var exposed=free and not m.avoiding() and s.tick>=m.dip_after and not moving and not m.settled and m.seat<0 and m.seek_after>=0 and s.tick>=m.seek_after+3 and u.contact
 	if exposed and (m.nerve<.94 or m.strain>.34 or (i+u.id)%4==0):
 		m.dip_until=maxi(m.dip_until,s.tick+6)
 	var ground=not on_task and (m.preference==GROUND or (free and s.tick<m.dip_until and not moving))
@@ -70,6 +71,7 @@ static func sample(s,u,m,i):
 		# Unfold before shifting the next foot. Keep a manual posture.
 		if m.preference!=GROUND:ground=false
 		if free:low=true
+	if m.evade==Reflex.TUCK and free and moving:low=true
 	var sit=m.crouch
 	if not on_task:
 		if m.preference==TALL:sit=0.
@@ -85,6 +87,17 @@ static func sample(s,u,m,i):
 			sit=minf(sit,.12)
 		if m.relay_role in [Relay.SUPPORT,Relay.SETTLE] and m.relay_stop<2 and free:
 			sit=minf(sit,.185)
+	# The shoulders fold first. A fast duck can stop at the knees while
+	# an exposed actor continues into the existing hand-supported fall.
+	var reacting=not dead and not on_task and m.avoiding()
+	if reacting and m.preference!=GROUND:
+		ground=m.evade==Reflex.DROP and s.tick>m.evade_at
+		low=true
+		if m.evade==Reflex.SEEK:sit=.14 if moving else .48
+		elif m.evade==Reflex.RISE:sit=.58
+		elif m.evade==Reflex.HIDE:sit=.92
+		elif m.evade==Reflex.DUCK:sit=.54 if m.preference!=TALL else .22
+		else:sit=.7
 	if ground or m.motion.y>.08:sit=1.
 	if dead:sit=0.
 	# Keep the swing leg in motion across a single short path correction.
@@ -98,8 +111,10 @@ static func sample(s,u,m,i):
 	var sidestep=0.
 	if dist>.021 and not dead and m.hand!=2:
 		sidestep=clampf(Vector2.from_angle(m.heading).cross(movement.normalized()),-1.,1.)
-	var crouch=move_toward(m.motion.x,sit,(.17 if sit>m.motion.x else .21)*m.stamina)
-	var prone=move_toward(m.motion.y,1. if ground and crouch>.36 else 0.,(.157 if ground else .183)*m.stamina)
+	var lower=.25 if reacting else .17
+	var crouch=move_toward(m.motion.x,sit,(lower if sit>m.motion.x else .21)*m.stamina)
+	var descend=.205 if reacting else .157
+	var prone=move_toward(m.motion.y,1. if ground and crouch>.36 else 0.,(descend if ground else .183)*m.stamina)
 	var stoop=move_toward(m.motion.z,1. if low else 0.,.241)
 	if dead and (m.lost or m.wounded>0.):
 		# Preserve crouch and ground contact as the starting pose of a fall.
@@ -113,7 +128,7 @@ static func sample(s,u,m,i):
 	var direction=lerpf(m.motion.w,clampf(turn*2.34,-1.,1.),.55)
 	m.previous_gesture=m.gesture
 	var gesture=0.
-	if not on_task and not ground and m.mark==-1 and m.watching==-1 and m.brace<.1 and m.lift<.1 and prone<.06:
+	if not on_task and m.evade==Reflex.CLEAR and not ground and m.mark==-1 and m.watching==-1 and m.brace<.1 and m.lift<.1 and prone<.06:
 		if i==u.speaker and s.tick<u.signal_until and (u.path.is_empty() or u.gather>s.tick):
 			gesture=1.
 		elif not moving and not u.contact and (s.tick+u.id*57+i*39)%148<13:
@@ -143,6 +158,7 @@ static func label(u,m):
 	if m.hand==2:return "抬送伤员" if m.crouch<.08 else "抬放担架"
 	if m.work_pose>.27:return "构筑" if m.work_kind==2 else "照护同伴"
 	if m.yielding:return "让路"
+	if m.evade!=Reflex.CLEAR:return Reflex.LABEL[m.evade]
 	if m.relay_role!=Relay.FREE:return Relay.label(m)
 	if m.move_style>0 and m.lift>.7 and (m.mark!=-1 or m.watching!=-1):return Stride.NAMES[m.move_style]
 	if m.protect>.17 and m.walking.x>.24:return "跛行"

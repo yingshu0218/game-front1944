@@ -66,6 +66,7 @@ void vertex(){
 	bool dig=role==1.;
 	bool porter=role==2.;
 	bool brace=role==3.;
+	bool ducking=role==4.||role==5.;
 	float phase=INSTANCE_CUSTOM.x;
 	int row=int(INSTANCE_CUSTOM.w);
 	vec4 motion=texelFetch(pose_palette,ivec2(0,row),0);
@@ -176,7 +177,11 @@ void vertex(){
 	float bank=(weight_shift.b*255.-127.)/127.;
 	float change=(weight_shift.a*255.-127.)/127.;
 	float low=layer.z*(1.-prone)*(1.-down);
-	float work=layer.a*(1.-down);
+	// A local startle is independent of a work pose. Its upper-body
+	// motion can also play while the lower body is already kneeling.
+	float startle=ducking?layer.a*(1.-down)*(1.-.84*prone):0.;
+	float away=startle*(role==4.?-1.:1.);
+	float work=ducking?0.:layer.a*(1.-down);
 	// The eyes move first, followed by the shoulders and finally the hands.
 	// Keep the focus blend independent of the brief action accents.
 	float ready=hands.x*(1.-down)*(1.-smoothstep(.0,.68,work));
@@ -304,6 +309,7 @@ void vertex(){
 	torso_angle+=.091*recoil0*(1.-prone);
 	torso_angle-=.198*knee_brake+.131*sitting_load+.094*pant_guard+.092*favour;
 	torso_angle-=.23*stumble*loss;
+	torso_angle-=startle*(.204-.076*sit);
 	float recline=1.579+.019*side_fall-.018*forward_fall;
 	torso_angle=mix(torso_angle,-fall_dir*recline,chest_down);
 	torso_angle+=fall_dir*(.059*impact-.037*sin(PI*smoothstep(.56+slump,.782+slump,fall))*(1.-returning));
@@ -326,6 +332,8 @@ void vertex(){
 	tilt_body+=.175*bank+.152*crawl*crawl_wave-.12*palm+.029*stop_load;
 	yaw+=.431*glance_turn+falling_side*(.167*brace_hit+.081*recoil0)+tend*(.082-.164*assist_change);
 	yaw+=.153*checking-.11*falling_side*favour;
+	yaw+=.115*away;
+	tilt_body+=.142*away;
 	yaw=mix(yaw,sprawl,smoothstep(.16,.88,fall));
 	yaw+=falling_side*(rolling+.17*sitting_load+.111*knee_brake);
 	yaw+=.081*helper_turn+.117*falling_side*planting;
@@ -498,6 +506,8 @@ void vertex(){
 		level-=.216*reflex+.218*reflect+.128*shrink+.108*brace_hit;
 		level+=fall_dir*(.121*settle_head-.082*guard-.071*shallow)+.112*planting;
 		level-=tend*(.223-.106*assist_change);
+		level-=.356*startle;
+		look+=.14*away;
 		look+=tend*(.117*care_wave-.073);
 		mat3 neck=twist(look)*pitch(level)*roll(.037*calm*sin(.74*t)+.039*reply-.066*tuck-.48*tilt_body+.154*attentive+.11*down*falling_side);
 		p-=base;

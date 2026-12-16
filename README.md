@@ -2,7 +2,13 @@
 
 《西线 1944》是一款用 Godot 制作的单机即时战略游戏。你可以在圣弥村指挥 300 至 500 人的战斗，也可以跟拍一个步兵班或一辆坦克，观察同一场交火。
 
-## 0.26.0 自主攻占
+## 0.27.0 自主避弹
+
+选中一个步兵班，按 **X** 跟拍一名士兵，用 **[** 和 **]** 换人。子弹擦身而过或落在脚边时，可以看到他缩头偏肩、收步俯身，或撑地卧倒。附近有可用的掩体时，他也可能低身跑过去，躲一会儿再回到原来的任务。按 **F3** 查看班组中正在避弹的人数。
+
+[每名士兵各自判断](game/src/near_miss.gd)自己离弹道和落点有多近。连续的近处落弹会加重反应。墙体可以挡住来自另一侧的惊扰，落空的子弹不会额外扣血。暂时停步的士兵退出班组轮换，其余人继续行动。
+
+## 自主攻占
 
 进入「战术指挥」，选中步兵班或工兵班，**右键点击顶部的 A、B 或 C，再按空格开始**。也可以按下「攻占」后点击地图或小地图。小队会自行选择落脚点、寻找掩体和交火，占领后留守。按 **F3** 跟拍。
 
@@ -49,4 +55,5 @@ godot --headless --path game --script "$PWD/squad_test.gd"
 godot --headless --path game --script "$PWD/objective_test.gd"
 godot --headless --path game --script "$PWD/objective_ui_test.gd"
 godot --headless --path game --script "$PWD/landing_test.gd"
+godot --headless --path game --script "$PWD/near_miss_test.gd"
 ```

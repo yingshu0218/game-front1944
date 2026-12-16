@@ -1,4 +1,6 @@
 extends RefCounted
+const Reflex=preload("res://src/near_miss.gd")
+var reflex=Reflex.new()
 const AreaOrder=preload("res://src/area_order.gd")
 const Relay=preload("res://src/squad_relay.gd")
 ## Simulation time is independent of the display rate. Coordinates are map X/Z.
@@ -104,7 +106,20 @@ class Trooper:
 	var was_load := Vector4(0.,0.,0.,1.)
 	var left_plant := Vector4(0.,0.,0.,-8192.)
 	var right_plant := Vector4(0.,0.,0.,-8192.)
+	var evade := Reflex.CLEAR
+	var evade_at := -1
+	var evade_until := -1
+	var evade_next := 0
+	var evade_stop := Vector2.INF
+	var evade_side := 1.
+	var near_from := Vector2.ZERO
+	var near_point := Vector2.ZERO
+	var near_peak := .0
+	var near_load := .0
+	var flinch := .0
+	var old_flinch := .0
 	var dip_until := 0
+	var dip_after := 0
 	var preference := 0
 	var pending_stance := 0
 	var react_at := 0
@@ -218,6 +233,9 @@ class Trooper:
 	var pivot := 0
 	var planted := 1
 
+	func avoiding()->bool:
+		return evade>=Reflex.DUCK
+
 class Unit:
 	var mission=null
 	var relay=Relay.new()
@@ -255,6 +273,7 @@ class Unit:
 	var vigor := 1.
 	var sheltered := 0
 	var regaining := 0
+	var evading := 0
 	var hurrying := 0
 	var resting := 0
 	var hurt := 0
@@ -450,10 +469,13 @@ func refresh_numbers():
 	for u in units:
 		u.alive = 0
 		u.hurt = 0
+		u.evading = 0
 		for m in u.people:
 			if m.lost: continue
 			if m.wounded>0: u.hurt+=1
-			else: u.alive+=1
+			else:
+				u.alive+=1
+				if m.evade!=Reflex.CLEAR:u.evading+=1
 		troops[u.team]+=u.alive
 		injuries[u.team]+=u.hurt
 		if u.relay.active:u.relay.finish(u,tick)
@@ -477,7 +499,7 @@ func route(u,p,order,force=false):
 	u.walk = 0.
 	u.retreat = 0.
 	u.state = order
-	behavior.reset_unit(u,tick)
+	behavior.reset_unit(u,tick,u.auto and order not in ["撤回","重整"])
 
 func clear_objective(u):
 	if u.mission==null:return
@@ -561,6 +583,7 @@ func command(group,key):
 			fleet.cancel(self,fleet.car(u.team,0))
 		clear_objective(u)
 		u.relay.reset(u,tick,4)
+		for member in u.people:Reflex.cancel(behavior,member)
 		if key in ["dig","back"]:
 			relief.cancel(self,u)
 			behavior.reset_unit(u,tick)
@@ -805,6 +828,7 @@ func march(u):
 		return
 	if u.mission:u.mission.plan(self,u)
 	elif u.auto and u.medwork==0 and u.decision<=tick:auto_plan(u)
+	var paused=reflex.prepare(self,u)
 	u.last = u.pos
 	u.retreat=maxf(0.,u.retreat-STEP)
 	u.aid=maxf(0.,u.aid-STEP)
@@ -814,6 +838,10 @@ func march(u):
 			u.dug=true
 			events.append(["earth",u.pos,u.team])
 	var tempo=behavior.pace(self,u)*Pose.group_speed(u)
+	# A local flinch never stalls the squad. If most members have
+	# actually stopped, keep the moving formation within reach.
+	if u.auto and u.retreat<=0. and paused*2>u.alive:
+		tempo*=maxf(.0,2.*(u.alive-paused)/maxi(1,u.alive))
 	if u.gather==tick+13:Pose.signal_stop(u,tick)
 	var braking=behavior.allow_space(self,u)
 	u.relay.update(self,u,braking)
@@ -918,12 +946,14 @@ func follow(u,m,index):
 	if m.down>.14:
 		m.speed=0.
 		return
+	var evading=m.evade>=Reflex.DUCK
 	var q = formation_point(u,m,index)
 	if u.waiting:
 		var v=fleet.car(u.team,0)
 		if v.phase==Fleet.BOARD:
 			q=v.body+Vector2(-3.4-(index%4)*.38,(index-(u.people.size()-1)*.5)*.46).rotated(v.angle)
-	if m.relay_role!=Relay.FREE:
+	if evading:q=Reflex.destination(self,m)
+	elif m.relay_role!=Relay.FREE:
 		q=Relay.point(self,m)
 	else:q=m.at if farewell else behavior.adjust(self,u,m,q,index)
 	if u.edge>0.:
@@ -934,9 +964,9 @@ func follow(u,m,index):
 		if extra>0. and m.seat<0:q-=u.line_dir*extra
 	var stressed=m.hesitate>tick or m.stagger_until>tick
 	m.brace=move_toward(m.brace,1. if stressed else 0.,.38 if stressed else .24)
-	if m.relay_role==Relay.FREE:q=Stride.adjust(self,u,m,q,index)
+	if m.relay_role==Relay.FREE and not evading:q=Stride.adjust(self,u,m,q,index)
 	var watching_position=m.relay_role in [Relay.SUPPORT,Relay.SETTLE] and m.aim_at.is_finite()
-	var planted=m.relay_role==Relay.FREE and not m.tracking_step and m.mark!=-1 and tick<m.until and contact_system.eligible(u,m) and (u.path.is_empty() or m.at.distance_squared_to(u.pos)<82.)
+	var planted=not evading and m.relay_role==Relay.FREE and not m.tracking_step and m.mark!=-1 and tick<m.until and contact_system.eligible(u,m) and (u.path.is_empty() or m.at.distance_squared_to(u.pos)<82.)
 	if u.mission and not u.mission.contains(m.at) and u.mission.catch_up:planted=false
 	var attending=false
 	var carrying=m.hand==2
@@ -955,6 +985,8 @@ func follow(u,m,index):
 		q=m.at
 		if not u.mission:m.detour.clear()
 		planted=false
+	elif evading:
+		if m.evade!=Reflex.SEEK:m.face=m.heading
 	elif m.tracking_step or watching_position:
 		m.face=(m.aim_at-m.at).angle()
 	elif planted:
@@ -981,12 +1013,16 @@ func follow(u,m,index):
 	# A brief reaction from one nearby walker, with no break in a player order.
 	if m.check_until>tick and tick>=m.look_at_tick and u.auto and m.hand==0 and not u.waiting and not m.yielding and u.retreat<=0. and u.order not in ["撤回","重整"] and m.at.distance_squared_to(u.pos)<49.:
 		speed*=.41+.59*smoothstep(.0,4.,tick-m.look_at_tick)
-	var personal_route=u.mission!=null and not carrying and not attending and not m.helping and not m.yielding and u.retreat<=0.
+	var personal_route=not evading and u.mission!=null and not carrying and not attending and not m.helping and not m.yielding and u.retreat<=0.
 	if personal_route and q!=m.at:q=u.mission.waypoint(self,m,q)
 	var to_goal=m.at.distance_squared_to(q)
 	m.arrival_gap=to_goal
 	if to_goal>43.:speed*=1.22
 	speed*=Pose.travel(u,m)
+	if evading:
+		if m.evade==Reflex.SEEK:
+			speed*=lerpf(.48,.84,smoothstep(1.,5.,tick-m.evade_at))
+		else:speed=minf(speed,1.82)
 	if m.relay_role!=Relay.FREE:
 		# The first step grows out of a weight shift. Reduce stride before
 		# arrival instead of dropping the current gait at the endpoint.
@@ -996,7 +1032,7 @@ func follow(u,m,index):
 			speed*=1.-.54*m.motion.x
 			if m.motion.y>.32:speed=0.
 		elif to_goal>.0:speed=minf(speed,1.95)
-	if to_goal<.027 and not carrying and not m.slot.is_zero_approx():
+	if to_goal<.027 and not carrying and (evading or not m.slot.is_zero_approx()):
 		q=m.at
 		m.speed=0.
 	else:
@@ -1034,10 +1070,10 @@ func follow(u,m,index):
 			m.gait+=dist*3.36
 	var moving=m.at.distance_squared_to(m.prev)>.001
 	m.energy=clampf(m.energy+(.009 if not moving else -.0029/m.stamina),.17,1.)
-	var kneel=attending or stressed or m.settled or u.dug or u.entrench>0. or (u.shock>tick and m.nerve<1.1) or (u.contact and (m.nerve<1.02 or m.cover or m.seek_after>=0))
+	var kneel=attending or stressed or evading or m.settled or u.dug or u.entrench>0. or (u.shock>tick and m.nerve<1.1) or (u.contact and (m.nerve<1.02 or m.cover or m.seek_after>=0))
 	var working=attending or u.entrench>0.
 	if working:m.work_kind=1 if attending else 2
-	if not moving and not working and not planted and not m.tracking_step and not watching_position and not carrying:
+	if not evading and not moving and not working and not planted and not m.tracking_step and not watching_position and not carrying:
 		if m.watching!=-1 and m.aim_at.is_finite() and not stressed and not m.yielding:
 			m.face=(m.aim_at-m.at).angle()
 		elif u.contact or u.shock>tick:m.face=u.look+.11*sin(m.gait+index*5.)
@@ -1121,6 +1157,7 @@ func apply_pressure(other,person,points,force,strain=.47,heavy_stagger=false):
 	other.morale=maxf(0.,other.morale-loss*4.5*relative/person.nerve)
 	if force:events.append(["impact",person.at,true])
 	if person.hp<=0:
+		Reflex.cancel(behavior,person)
 		Relay.clear_member(person)
 		behavior.release(person)
 		contact_system.release(person,tick+10)
@@ -1172,6 +1209,7 @@ func step():
 	if tick%56==1:coordinate()
 	fleet.step(self)
 	relief.step(self)
+	reflex.begin(self)
 	for u in units:
 		if u.total()==0 or u.aboard:
 			if u.relay.active:u.relay.reset(u,tick)
@@ -1202,11 +1240,13 @@ func step():
 		if u.total()>0:recover(u)
 	relief.finish(self)
 	contact_system.prepare(self)
+	var first_event=events.size()
 	for u in units:
 		if u.total()>0 and not u.aboard:
 			contact_system.advance(self,u)
 			behavior.finish(self,u)
 	fleet.armor.step(self)
+	reflex.collect(self,first_event)
 	refresh_numbers()
 	if tick%30==0:
 		units=units.filter(func(u):return u.total()>0 or u.people.any(func(m):return m.fall>tick))

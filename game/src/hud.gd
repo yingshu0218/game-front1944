@@ -335,7 +335,7 @@ func main_menu():
 		mid(NAMES[i],c.x+10,c.y-1,17,IV)
 	large_btn(Rect2(x,y+648,mw,61),"launch","开始部署" if app.mode==2 else "进入战场")
 	tx("每方 %d 人，含 20 名后备兵员"%int(app.count/2) if app.mode==0 else "双方各 %d 人    /    单人  ·  本地模拟"%int(app.count/2),x,y+744,14,MUTE)
-	right("V 0.26.0",x+mw,y+744,16,MUTE,TALL)
+	right("V 0.27.0",x+mw,y+744,16,MUTE,TALL)
 	var xx=w-66
 	pixel_button(Rect2(xx-540,39,118,40))
 	btn(Rect2(xx-416,39,136,40),"season",("冬季" if f.season.winter else "夏季")+"    [ F6 ]",false,"切换冬夏景观，保留当前对局和视角")
@@ -715,6 +715,7 @@ func observe_buttons():
 				sub="掩护 %d    %s %d    已就位 %d"%[u.relay.support_count,"前进" if u.relay.started else "等待",u.relay.forward_count-u.relay.settled_count,u.relay.settled_count]
 			else:
 				sub="在掩体 %d    移动 %d    暂避 %d    让路 %d"%[u.sheltered,u.hurrying,u.regaining,yielding_count]
+			if u.evading>0:sub+="   避弹 %d"%u.evading
 		elif app.current_job:
 			var j=app.current_job
 			title=j.title()
@@ -1345,7 +1346,7 @@ func dialog():
 				["观察范围","选一个班组或一辆战斗车按 F2。绿区是标记位置的可见范围。"],
 				["测量距离","移动鼠标查看距离。红色表示建筑遮挡，金色表示超出射程。"],
 				["近景特写","按 F3 跟随正在交火的班组。再次按下退出，F9 隐藏界面。"],
-				["动作切换","士兵会停步、转身、站姿或跪姿交火。手动移动时优先行军。"],
+				["动作切换","近处有弹道或落点时，队员会缩头、卧倒或寻找掩体。"],
 				["任务动作","按 G 可观察构筑。救护人员靠近伤员，跪下照护并协助恢复。"],
 				["细看动作","主菜单按 X 进入动作演练。按 T 慢放，按句点逐帧查看。"]]
 		if app.help_page==4:
