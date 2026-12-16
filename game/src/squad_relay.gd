@@ -2,6 +2,7 @@ extends RefCounted
 ## A single per-unit decision, made before any member moves. Positions,
 ## activity and focus come from the previous completed simulation tick.
 ## No view state or random draws. Never retain a member or a unit reference.
+const Partner=preload("res://src/partner_motion.gd")
 enum { FREE, SUPPORT, WAIT, TRAVEL, SETTLE }
 var active=false
 var started=false
@@ -49,7 +50,7 @@ static func available(m,t:int) -> bool:
 	return not m.avoiding() and not m.lost and m.hp>.0 and m.wounded<=.0 and m.down<=.01 and m.job==0 and m.hand==0 and not m.on_bed and not m.helping and not m.yielding and m.work_pose<.12 and m.farewell_until<=t and m.stagger_until<=t and m.hesitate<=t
 
 static func ready(m) -> bool:
-	if m.relay_stop<2 or m.lift<.8 or m.brace>=.1 or not m.aim_at.is_finite():return false
+	if (m.seat>=0 and not m.settled) or m.relay_stop<2 or m.lift<.8 or m.brace>=.1 or not m.aim_at.is_finite():return false
 	return (m.mark!=-1 or m.watching!=-1) and absf(angle_difference(m.heading,(m.aim_at-m.at).angle()))<.29
 
 # Ease out of a stride without locking the boots to a moving formation.
@@ -69,7 +70,9 @@ func join(s,m,side:int):
 	m.shift_goal=Vector2.INF
 	m.beat_until=-1
 	m.move_style=0
-	if m.seat>=0 and not m.settled:s.behavior.release(m)
+	if m.relay_role==SUPPORT and m.seat>=0 and not m.settled:
+		m.relay_point=s.behavior.spots[m.seat]
+	elif m.seat>=0 and not m.settled:s.behavior.release(m)
 	if m.relay_role==WAIT:s.contact_system.release(m,s.tick+1)
 
 func begin(s,u):
@@ -95,7 +98,11 @@ func begin(s,u):
 		var m=u.people[(first+k)%u.people.size()]
 		if not available(m,s.tick) or m.at.distance_squared_to(u.pos)>72.:continue
 		join(s,m,ordinal%2)
+		if u.mission and m.relay_role==SUPPORT and m.seat<0 and ordinal!=0:
+			s.behavior.choose(s,u,m,m.at)
+			if m.seat>=0:m.relay_point=s.behavior.spots[m.seat]
 		ordinal+=1
+	Partner.pair(s,u)
 
 # Sample a fixed place on the current order's polyline. The shared unit
 # marker can advance only that far before the movers actually settle.
@@ -134,7 +141,8 @@ func start_step(s,u,swap:bool):
 		m.relay_stop=0
 		if m.seat>=0:s.behavior.release(m)
 		m.relay_start=m.at
-		m.relay_depart=s.tick+1+(rank+u.id+steps)%4
+		m.relay_depart=s.tick+1+mini(rank*2,8)+(u.id+steps)%2
+		if m.cue_role==Partner.ACK:m.relay_depart=maxi(m.relay_depart,m.cue_start+7)
 		rank+=1
 		# Limit formation corrections across corners. Preserve the requested
 		# route, formation and the original grid collision solver.
@@ -146,6 +154,10 @@ func start_step(s,u,swap:bool):
 			if m.seat>=0:m.relay_point=s.behavior.spots[m.seat]
 		m.relay_role=TRAVEL
 		s.contact_system.release(m,s.tick+1)
+	if swap:
+		Partner.pair(s,u)
+		for m in u.people:
+			if m.relay_role==TRAVEL and m.cue_start==s.tick and m.cue_role==Partner.ACK:m.relay_depart=s.tick+7
 
 func update(s,u,blocked:bool):
 	var t=s.tick
@@ -162,6 +174,7 @@ func update(s,u,blocked:bool):
 		return
 	var waiting=0
 	var safe=0
+	var engaged=0
 	var inbound=0
 	var stationary=0
 	var willing=0
@@ -176,15 +189,20 @@ func update(s,u,blocked:bool):
 		var still=m.at.distance_squared_to(m.prev)<.0016 and m.stride<.15
 		m.relay_stop=mini(m.relay_stop+1,10) if still else 0
 		if m.relay_role==SUPPORT:
+			if m.seat>=0 and not m.settled and m.at.distance_squared_to(m.relay_point)<.13:
+				m.settled=true
+				s.behavior.count_arrived+=1
 			waiting+=1
-			if ready(m):safe+=1
+			if ready(m):
+				safe+=1
+				if t-m.fired<=12:engaged+=1
 		else:
 			inbound+=1
 			var gap=m.at.distance_squared_to(m.relay_point)
 			if m.seat>=0 and not m.settled and gap<.19:
 				m.settled=true
 				s.behavior.count_arrived+=1
-			if m.relay_role==TRAVEL and t>=m.relay_depart and gap<.66:
+			if m.relay_role==TRAVEL and t>=m.relay_depart and gap<(.19 if m.seat>=0 else .62):
 				m.relay_role=SETTLE
 				m.next_scan=mini(t+1,m.next_scan)
 			if m.relay_role==SETTLE and m.relay_stop>=2 and gap<.23:
@@ -193,7 +211,7 @@ func update(s,u,blocked:bool):
 	if reserve:
 		for m in u.people:
 			if m.relay_role!=FREE or not available(m,t) or m.at.distance_squared_to(u.pos)>64.:continue
-			if waiting<=inbound or started:
+			if waiting<=inbound or (started and remaining<1.4):
 				join(s,m,1-moving_side)
 				waiting+=1
 			else:
@@ -203,11 +221,11 @@ func update(s,u,blocked:bool):
 		# Rebuild the two groups from the available members next tick.
 		reset(u,t,1)
 		return
-	if not started and safe>0:
+	if not started and safe>0 and (engaged>0 or t-since>=9):
 		start_step(s,u,false)
 	elif started and remaining<.025 and willing>0 and stationary*2>=inbound:
 		start_step(s,u,true)
-	elif t-since>=(47 if started else 17):
+	elif t-since>=(58 if started else 26):
 		# A blocked destination must not manufacture a successful handoff.
 		escapes+=1
 		reset(u,t,13)
@@ -242,7 +260,7 @@ static func point(s,m) -> Vector2:
 	m.move_style=0
 	m.strain=maxf(.0,m.strain-(.032 if m.cover else .021))
 	if m.relay_role==TRAVEL and s.tick<m.relay_depart:return m.at
-	if m.relay_role in [SUPPORT,WAIT] and m.relay_stop>0:m.relay_point=m.at
+	if m.relay_role in [SUPPORT,WAIT] and m.relay_stop>0 and (m.seat<0 or m.settled):m.relay_point=m.at
 	return m.relay_point
 
 static func label(m) -> String:

@@ -1,6 +1,6 @@
 extends Node3D
 ## Two mesh densities per uniform share a single procedural pose layout.
-const ROW_BYTES=60
+const ROW_BYTES=68
 const Response=preload("res://src/reaction_motion.gd")
 const Reactions=preload("res://src/companions.gd")
 var companion=null
@@ -285,6 +285,16 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 				for k in 20:dest[offset+k]=data[j+k]
 				equipped[slot]+=1
 			var w=shade*ROW_BYTES
+			pixels[w+60]=127+roundi(127.*lerpf(m.was_peek,m.peek,alpha))
+			pixels[w+61]=roundi(255.*lerpf(m.was_rise,m.rise,alpha))
+			var shelter=m.was_shelter.lerp(m.shelter_pose,alpha)
+			pixels[w+62]=roundi(255.*shelter.x)
+			pixels[w+63]=127+roundi(127.*shelter.y)
+			var cue=m.previous_cue.lerp(m.cue,alpha)
+			pixels[w+64]=127+roundi(127.*cue.x)
+			pixels[w+65]=roundi(255.*cue.y)
+			pixels[w+66]=roundi(255.*cue.z)
+			pixels[w+67]=roundi(255.*cue.w)
 			pixels[w]=roundi(move.x*255.)
 			pixels[w+1]=roundi(move.y*255.)
 			pixels[w+2]=roundi(pose.w*127.)+127

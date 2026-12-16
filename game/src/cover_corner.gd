@@ -1,0 +1,182 @@
+extends RefCounted
+## A corner has a sheltered foot position and a short, walkable sidestep.
+## Both use the map's actual building and navigation geometry. No per-map tags.
+enum { FREE, TUCKED, OUT, LOOK, BACK }
+const LABEL=["","贴墙隐蔽","墙角探身","探身观察","收身隐蔽"]
+const EYE_SHIFT=.31
+var exits={}
+var conflicts=[]
+var reserved={}
+var looks=0
+var returns=0
+var signals=0
+
+func add_edges(s,b,rect:Rect2,unique):
+	for sx in [-1.,1.]:
+		for sy in [-1.,1.]:
+			var edge=rect.get_center()+Vector2(sx,sy)*rect.size*.5
+			for wall in [Vector2(sx,0.),Vector2(0.,sy)]:
+				var slide=Vector2(sx,sy)-wall
+				for offset in [1.25,1.65,2.05,2.45]:
+					var root=edge+wall*offset-slide*1.05
+					var tip=edge+wall*offset+slide*1.52
+					if not s.valid(root) or not s.valid(tip) or not s.valid(root.lerp(tip,.5)):continue
+					if not s.sight.clear(root,tip+slide*EYE_SHIFT):continue
+					var index=b.spots.size()
+					b.add(s,root,"建筑墙角",unique,wall)
+					if b.spots.size()>index:exits[index]=tip
+					break
+
+# A reservation also covers the short travel segment. Neighbours can share
+# an obstruction but cannot stand inside someone else's animation.
+func index_slots(b):
+	conflicts.resize(b.spots.size())
+	for i in b.spots.size():conflicts[i]=PackedInt32Array()
+	for i in b.spots.size():
+		var p=b.spots[i]
+		var q=exits.get(i,p)
+		var cell=Vector2i((p/b.BIN).floor())
+		for dx in range(-1,2):
+			for dy in range(-1,2):
+				var slots=b.bins.get(cell+Vector2i(dx,dy))
+				if slots==null:continue
+				for j in slots:
+					if j>=i:continue
+					var a=b.spots[j]
+					if a.distance_squared_to(p)>56.25:continue
+					var z=exits.get(j,a)
+					if segment_gap(p,q,a,z)<3.29:
+						conflicts[i].append(j)
+						conflicts[j].append(i)
+
+static func segment_gap(p,q,a,z):
+	if p==q and a==z:return p.distance_squared_to(a)
+	if p==q:return p.distance_squared_to(Geometry2D.get_closest_point_to_segment(p,a,z))
+	if a==z:return a.distance_squared_to(Geometry2D.get_closest_point_to_segment(a,p,q))
+	var pair=Geometry2D.get_closest_points_between_segments(p,q,a,z)
+	return pair[0].distance_squared_to(pair[1])
+
+func reserve(i,delta):
+	if i<0 or i>=conflicts.size():return
+	for j in conflicts[i]:
+		var n=reserved.get(j,0)+delta
+		if n>0:reserved[j]=n
+		else:reserved.erase(j)
+
+static func clear(m):
+	m.edge=FREE
+	m.edge_axis=Vector2.ZERO
+	m.edge_tick=0
+	m.edge_deadline=0
+	m.edge_view=Vector2.ZERO
+
+static func can_show(m):
+	if m.barrier and m.rise<.74:return false
+	return m.edge==FREE or (m.edge==LOOK and absf(m.peek)>.74)
+
+# A shared focus is just a hint. The actual sight check still occurs at
+# every action, after footsteps and crowd movement have been resolved.
+func usable(s,b,i,direction:Vector2):
+	if b.normals[i].dot(direction)>-.32:return false
+	var root=b.spots[i]
+	var exit=exits[i]
+	var outside=exit+root.direction_to(exit)*EYE_SHIFT
+	return not s.sight.clear(root,root+direction*9.) and s.sight.clear(outside,outside+direction*6.)
+
+func pose(s,u,m,index,q:Vector2)->Vector2:
+	m.was_peek=m.peek
+	var target=.0
+	var t=s.tick
+	var allowed=m.seat>=0 and m.settled and exits.has(m.seat) and u.kind==0 and u.auto and not u.waiting and u.retreat<=0. and m.job==0 and not m.yielding and m.farewell_until<=t and m.relay_role not in [s.Relay.WAIT,s.Relay.TRAVEL] and m.preference!=s.Pose.GROUND
+	if not allowed:
+		clear(m)
+	else:
+		var rest=s.behavior.spots[m.seat]
+		var tip=exits[m.seat]
+		var interrupted=m.evade!=s.Reflex.CLEAR or m.hesitate>t or m.stagger_until>t or m.brace>.2
+		if m.edge==FREE:
+			m.edge_axis=rest.direction_to(tip)
+			m.edge_view=-s.behavior.normals[m.seat]
+			m.edge=TUCKED
+			m.edge_tick=t+3+(u.id+index)%5
+		if interrupted and m.edge in [OUT,LOOK]:
+			m.edge=BACK
+			m.edge_deadline=t+24
+		if m.edge==TUCKED and not interrupted and t>=m.edge_tick and (u.contact or u.alert>t):
+			m.edge=OUT
+			m.edge_deadline=t+23
+			m.detour.clear()
+		if m.edge==OUT:
+			if m.at.distance_squared_to(tip)<.07:
+				m.edge=LOOK
+				m.edge_tick=t
+				m.edge_deadline=t+23+(u.id+index*3)%8
+				m.next_scan=mini(m.next_scan,t+2)
+				m.seat_until=maxi(m.seat_until,m.edge_deadline+16)
+				looks+=1
+			elif t>m.edge_deadline:
+				m.edge=BACK
+				m.edge_deadline=t+24
+		if m.edge==LOOK:
+			var finished=m.fired>=m.edge_tick and m.sequence_left==0 and t-m.fired>=3
+			if finished or t>=m.edge_deadline or m.at.distance_squared_to(tip)>.52:
+				m.edge=BACK
+				m.edge_deadline=t+24
+		if m.edge==BACK:
+			if m.at.distance_squared_to(rest)<.1:
+				m.edge=TUCKED
+				m.edge_tick=t+6+(index+u.id)%7
+				returns+=1
+			elif t>m.edge_deadline:
+				s.behavior.release(m)
+				m.recheck=t+9
+				m.peek=move_toward(m.peek,.0,.32)
+				return m.at
+		if not m.avoiding():q=tip if m.edge in [OUT,LOOK] else rest
+		if m.edge==LOOK or (m.edge==OUT and m.at.distance_squared_to(tip)<.7):
+			target=clampf(Vector2.from_angle(m.heading).cross(m.edge_axis)*1.35,-1.,1.)
+	m.peek=move_toward(m.peek,target,.26 if target!=.0 else .35)
+	return q
+
+# The camera reads this interpolated lean, while contact tests use the same
+# offset at the current tick. Never move an origin through a wall.
+static func origin(s,m)->Vector2:
+	if (m.edge!=LOOK and m.barrier!=2) or absf(m.peek)<.02:return m.at
+	var eye=m.at+Vector2(-sin(m.heading),cos(m.heading))*m.peek*EYE_SHIFT
+	return eye if s.sight.clear(m.at,eye) else m.at
+
+# Low obstacles use the existing kneeling and standing skeletons. A tree
+# uses a shoulder shift instead of a vertical rise. Keep each actor's
+# cadence tied to its own completed action and any interruptions.
+static func low_pose(s,u,m,index):
+	m.was_rise=m.rise
+	var b=s.behavior
+	var t=s.tick
+	if not m.settled or not b.bounds.has(m.seat) or u.kind!=0 or not u.auto or m.job or m.yielding or m.preference!=s.Pose.FREE:
+		m.barrier=0
+		m.rise=move_toward(m.rise,.0,.25)
+		return
+	if not m.barrier:
+		m.barrier=2 if b.source[m.seat]=="树旁" else 1
+		m.rest_until=t+2+(u.id+index)%4
+		m.expose_at=0
+	var pause=m.evade!=s.Reflex.CLEAR or m.hesitate>t or m.stagger_until>t or m.brace>.1 or m.relay_role==s.Relay.WAIT
+	if pause:
+		m.rest_until=maxi(t+4,m.rest_until)
+		m.expose_at=0
+	elif t>=m.rest_until:
+		if m.expose_at==0:
+			m.expose_at=t
+			m.next_scan=mini(m.next_scan,t+3)
+		var finished=m.fired>=m.expose_at and m.sequence_left<=0 and t-m.fired>=3
+		if finished or t-m.expose_at>32+(index*5+u.id)%12:
+			m.rest_until=t+5+(u.id+index*3)%6
+			m.expose_at=0
+	m.rise=move_toward(m.rise,1. if m.expose_at>0 else .0,.235 if m.expose_at>0 else .31)
+	if m.barrier==2:
+		var sign0=1. if (index+u.id)%2==0 else -1.
+		m.peek=lerpf(m.was_peek,.79*sign0*m.rise,.54)
+
+static func screened(s,m,from:Vector2):
+	if not m.barrier or m.rise>.53 or not m.settled or m.seat<0:return false
+	return s.behavior.bounds[m.seat].intersects_segment(Vector3(m.at.x,0.,m.at.y),Vector3(from.x,0.,from.y))!=null

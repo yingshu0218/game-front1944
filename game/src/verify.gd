@@ -1,6 +1,8 @@
 extends SceneTree
 const Match=preload("res://src/simulation.gd")
 
+var transported=[false,false]
+
 # A full match, including the default opener, with no manual interventions.
 func run(seed_value:int):
 	var s=Match.new()
@@ -46,7 +48,12 @@ func run(seed_value:int):
 		if s.winner>=0:break
 	for u in s.units:relays+=u.relay.handoffs
 	assert(s.winner>=0 and s.tick<=2400)
-	assert(care==[true,true] and s.relief.deliveries.min()>0)
+	# A nearby patient may be treated on the spot. Require actual
+	# recoveries on both sides every time, plus successful transport
+	# by each side across the different initial conditions.
+	assert(care==[true,true] and s.rescued.min()>0)
+	for side in 2:
+		if s.relief.saves[side]>0:transported[side]=true
 	# Supporting groups may finish the entire match outside the area.
 	# Check every squad's participation and the actual control result.
 	assert(participated.size()==6 and held.size()==6 and closest>8.)
@@ -62,5 +69,6 @@ func _initialize():
 	assert(initial==run(194407))
 	assert(initial!=run(194408))
 	run(194409)
+	assert(transported==[true,true])
 	print("Encounter roster, independent decisions, repeatability and finish PASS")
 	quit()

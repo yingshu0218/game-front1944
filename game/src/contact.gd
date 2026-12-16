@@ -1,4 +1,5 @@
 extends RefCounted
+const Corner=preload("res://src/cover_corner.gd")
 const Landing=preload("res://src/shot_landing.gd")
 const Relay=preload("res://src/squad_relay.gd")
 ## Distances and timing are fictional scores for this 288 x 216 game board.
@@ -65,7 +66,7 @@ func legal(s,a:Vector2,b:Vector2,reach:float)->bool:
 	return gap>.000001 and gap<=reach*reach and s.sight.clear(a,b)
 
 func eligible(u,m):
-	return not m.avoiding() and m.relay_role not in [Relay.WAIT,Relay.TRAVEL] and u.kind!=2 and not u.aboard and not u.waiting and u.entrench<=0. and u.retreat<=0. and not m.lost and m.wounded<=0. and m.down<.01 and not m.helping and not m.yielding and m.brace<.1 and (m.seat<0 or m.settled) and m.work_pose<.12 and m.job==0 and (u.path.is_empty() or m.on_route or (u.auto and u.order!="撤回" and u.order!="重整"))
+	return Corner.can_show(m) and not m.avoiding() and m.relay_role not in [Relay.WAIT,Relay.TRAVEL] and u.kind!=2 and not u.aboard and not u.waiting and u.entrench<=0. and u.retreat<=0. and not m.lost and m.wounded<=0. and m.down<.01 and not m.helping and not m.yielding and m.brace<.1 and (m.seat<0 or m.settled) and m.work_pose<.12 and m.job==0 and (u.path.is_empty() or m.on_route or (u.auto and u.order!="撤回" and u.order!="重整"))
 
 # Opponents refer to stable roster indices, never to owning references.
 func find_infantry(s,team:int,at:Vector2,reach:float,salt:int)->int:
@@ -92,19 +93,21 @@ func find_infantry(s,team:int,at:Vector2,reach:float,salt:int)->int:
 			var i=(salt+turn)%u.people.size()
 			if i<u.front:continue
 			var target=u.people[i]
-			if not target.lost and target.wounded<=0. and legal(s,at,target.at,reach):
+			if not target.lost and target.wounded<=0. and not Corner.screened(s,target,at) and legal(s,at,Corner.origin(s,target),reach):
 				return u.id*BLOCK+i
 		pool[choice]=pool[-1]
 		pool.pop_back()
 		choice=pool.size()-1
 	return NONE
 
-func point(s,team:int,tag:int)->Vector2:
+func point(s,team:int,tag:int,observer=Vector2.INF)->Vector2:
 	if tag>=0:
 		var u=by_id.get(tag/BLOCK)
 		if u!=null and u.team!=team and not u.aboard and tag%BLOCK>=u.front and tag%BLOCK<u.people.size():
 			var m=u.people[tag%BLOCK]
-			if not m.lost and m.wounded<=0.:return m.at
+			if not m.lost and m.wounded<=0.:
+				if observer.is_finite() and Corner.screened(s,m,observer):return Vector2.INF
+				return Corner.origin(s,m)
 	return Vector2.INF
 
 func falloff(d:float,reach:float)->float:
@@ -129,9 +132,9 @@ func update_focus(s,u,m,i,allow,reach):
 	var resting=m.watching!=NONE
 	var tag=m.watching if resting else m.mark
 	if tag==NONE:return
-	var p=point(s,u.team,tag)
+	var p=point(s,u.team,tag,Corner.origin(s,m))
 	var steady=m.tracking_step or (m.stride<.15 and m.at.distance_squared_to(m.prev)<.005)
-	var valid=allow and p.is_finite() and legal(s,m.at,p,reach)
+	var valid=allow and p.is_finite() and legal(s,Corner.origin(s,m),p,reach)
 	if not valid or (resting and not steady):
 		if not resting and s.tick<m.until and m.sequence_left>0:interrupted+=1
 		release(m,maxi(m.rest,s.tick+1+(i%3)))
@@ -165,7 +168,8 @@ func advance(s,u):
 	var nearest=INF
 	for i in u.people.size():
 		var m=u.people[i]
-		var mobile=not u.path.is_empty() and not u.link.hold
+		var origin=Corner.origin(s,m)
+		var mobile=not u.path.is_empty() and not u.link.hold and not m.settled
 		var allow=eligible(u,m) and s.tick>=m.hit_tick+6 and s.tick>=m.stagger_until and (not mobile or m.at.distance_squared_to(u.pos)<82.)
 		var nearby=m.rival!=NONE and m.at.distance_squared_to(m.rival_pos)<CLOSE*CLOSE
 		if nearby and m.watching!=NONE and m.aim_at.distance_squared_to(m.at)>CLOSE*CLOSE:
@@ -173,8 +177,8 @@ func advance(s,u):
 		if m.mark!=NONE or m.watching!=NONE:update_focus(s,u,m,i,allow,reach)
 		if allow and m.mark==NONE and m.watching==NONE and s.tick>=maxi(m.next_scan,m.rest):
 			var salt=s.rng.randi_range(0,39)
-			var p=point(s,u.team,m.rival) if nearby else Vector2.INF
-			m.mark=m.rival if p.is_finite() and legal(s,m.at,p,reach) else find_infantry(s,u.team,m.at,reach,salt)
+			var p=point(s,u.team,m.rival,origin) if nearby else Vector2.INF
+			m.mark=m.rival if p.is_finite() and legal(s,origin,p,reach) else find_infantry(s,u.team,origin,reach,salt)
 			if m.mark==NONE:
 				m.next_scan=s.tick+5+(i+u.id+s.tick)%6
 			else:
@@ -203,7 +207,7 @@ func advance(s,u):
 		u.contact=true
 		u.alert=maxi(u.alert,s.tick+30)
 		u.aiming+=1
-		var dist=m.at.distance_to(m.aim_at)
+		var dist=origin.distance_to(m.aim_at)
 		var direction=(m.aim_at-m.at).angle()
 		if dist<nearest:
 			nearest=dist
@@ -238,9 +242,9 @@ func advance(s,u):
 		actions[u.team][m.kit]+=1
 		var bias=(.56+.0044*u.morale)*falloff(dist,reach)
 		var score=chance(m.kit,bias)*lerpf(5.,1.,smoothstep(6.,26.,dist))
-		var landing=Landing.sample(s,m.at,m.aim_at,minf(.8,score),s.rng.randf(),u.id*BLOCK+i,target_height(m.mark))
+		var landing=Landing.sample(s,origin,m.aim_at,minf(.8,score),s.rng.randf(),u.id*BLOCK+i,target_height(m.mark))
 		var success=landing.w==Landing.ACTOR
-		s.events.append(["shot",m.at,m.aim_at,u.team,lerpf(m.motion.x,2.58,m.motion.y),success,s.tick,m.kit,m.series_step,u.id*BLOCK+i,m.mark,landing])
+		s.events.append(["shot",origin,m.aim_at,u.team,lerpf(m.motion.x,2.58,m.motion.y),success,s.tick,m.kit,m.series_step,u.id*BLOCK+i,m.mark,landing])
 		if not success:continue
 		m.successes+=1
 		hits[u.team]+=1

@@ -147,7 +147,7 @@ func start_screen():
 	tx("开始遭遇战",x+64,y+185,24,INK,BOLD)
 	box(Rect2(x+267,y+172,68,27),Color.TRANSPARENT,Color("22281877"),1.)
 	mid("ENTER",x+301,y+185,18,INK,TALL)
-	tx("单机    /    0.29.0",x,h-43,15,Color("d6d8caac"),BOLD)
+	tx("单机    /    0.30.0",x,h-43,15,Color("d6d8caac"),BOLD)
 
 func objective():
 	var s=app.s
@@ -264,8 +264,8 @@ func roster():
 		box(rect,HOT if selected or hot else DEEP,GOLD if selected else LINE)
 		mid(labels[i],rect.get_center().x,y+22,17,PALE if selected else IV)
 		mid(hints[i],rect.get_center().x,y+46,14,WEAK,REG)
-	var help="1–4 选队     Tab 换阵营     右键指定目标     B 返回村口     滚轮缩放     T 变速     F9 隐藏界面"
-	if app.individual:help="[   ] 切换队员      回车切换镜头      空格暂停      句点单步      F9 隐藏界面"
+	var help="1–4 选队     Tab 换阵营     右键指定目标     B 返回村口     C 掩体跟拍     滚轮缩放     T 变速     F9 隐藏界面"
+	if app.individual:help="[   ] 切换队员      C 掩体跟拍      回车切换镜头      空格暂停      句点单步      F9 隐藏界面"
 	mid(help,w*.5,h-20,15,IV,REG)
 
 func readout():

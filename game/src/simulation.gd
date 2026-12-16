@@ -37,6 +37,25 @@ const Response=preload("res://src/reaction_motion.gd")
 const Reactions=preload("res://src/companions.gd")
 var resting=[]
 class Trooper:
+	var edge := 0
+	var edge_tick := 0
+	var edge_deadline := 0
+	var edge_axis := Vector2.ZERO
+	var edge_view := Vector2.ZERO
+	var peek := .0
+	var was_peek := .0
+	var barrier := 0
+	var rest_until := 0
+	var expose_at := 0
+	var rise := .0
+	var was_rise := .0
+	var shelter_pose := Vector2.ZERO
+	var was_shelter := Vector2.ZERO
+	var cue_start := -100
+	var cue_peer := -1
+	var cue_role := 0
+	var cue := Vector4.ZERO
+	var previous_cue := Vector4.ZERO
 	var rival := -1
 	var rival_pos := Vector2.INF
 	var friend_pos := Vector2.INF
@@ -361,6 +380,7 @@ func _init():
 	for t in land.trees:
 		cover_tiles[cell(Vector2(t[0],t[1]))] = true
 
+	preload("res://src/roadside.gd").index_scene(self)
 	behavior.index_scene(self)
 
 func _mark(rect,solid):
@@ -622,6 +642,8 @@ func follow(u,m,index):
 	m.old_pose=Vector4(m.stride,m.crouch,m.work_pose,m.down)
 	if m.lost and m.fall<=tick:return
 	if m.wounded>0. or m.lost:
+		m.was_peek=m.peek
+		m.peek=move_toward(m.peek,.0,.32)
 		m.on_route=false
 		m.tracking_step=false
 		m.move_style=0
@@ -671,9 +693,12 @@ func follow(u,m,index):
 	var stressed=m.hesitate>tick or m.stagger_until>tick
 	m.brace=move_toward(m.brace,1. if stressed else 0.,.38 if stressed else .24)
 	if m.relay_role==Relay.FREE and not evading:q=Stride.adjust(self,u,m,q,index)
+	q=behavior.corner.pose(self,u,m,index,q)
+	behavior.corner.low_pose(self,u,m,index)
 	var watching_position=m.relay_role in [Relay.SUPPORT,Relay.SETTLE] and m.aim_at.is_finite()
 	var planted=not evading and m.relay_role==Relay.FREE and not m.tracking_step and m.mark!=-1 and tick<m.until and contact_system.eligible(u,m) and (u.path.is_empty() or m.at.distance_squared_to(u.pos)<82.)
 	if u.mission and not u.mission.contains(m.at) and u.mission.catch_up:planted=false
+	if m.edge!=0 and m.edge!=behavior.Corner.LOOK:planted=false
 	var attending=false
 	var carrying=m.hand==2
 	if farewell:
@@ -725,6 +750,7 @@ func follow(u,m,index):
 	m.arrival_gap=to_goal
 	if to_goal>43.:speed*=1.22
 	speed*=Pose.travel(u,m)
+	if m.edge!=0:speed=minf(speed,2.34 if m.edge==behavior.Corner.OUT else 2.87)
 	if evading:
 		if m.evade==Reflex.SEEK:
 			speed*=lerpf(.48,.84,smoothstep(1.,5.,tick-m.evade_at))
@@ -775,13 +801,16 @@ func follow(u,m,index):
 					m.face=(m.rival_pos-m.at).angle()
 				else:m.face=(m.at-m.prev).angle()
 			m.gait+=dist*3.36
+	if m.edge!=0 and not m.aim_at.is_finite() and not m.avoiding():
+		m.face=m.edge_view.angle()
 	var moving=m.at.distance_squared_to(m.prev)>.001
 	m.energy=clampf(m.energy+(.009 if not moving else -.0029/m.stamina),.17,1.)
 	var kneel=attending or stressed or evading or m.settled or u.dug or u.entrench>0. or (u.shock>tick and m.nerve<1.1) or (u.contact and (m.nerve<1.02 or m.cover or m.seek_after>=0))
 	var working=attending or u.entrench>0.
 	if working:m.work_kind=1 if attending else 2
 	if not evading and not moving and not working and not planted and not m.tracking_step and not watching_position and not carrying:
-		if m.watching!=-1 and m.aim_at.is_finite() and not stressed and not m.yielding:
+		if m.edge!=0 and not m.aim_at.is_finite():m.face=m.edge_view.angle()
+		elif m.watching!=-1 and m.aim_at.is_finite() and not stressed and not m.yielding:
 			m.face=(m.aim_at-m.at).angle()
 		elif u.contact or u.shock>tick:m.face=u.look+.11*sin(m.gait+index*5.)
 		elif u.alert>tick:m.face=u.look+.21*sin(m.gait+index*4.3)
@@ -806,7 +835,7 @@ func follow(u,m,index):
 	elif m.work_kind==3:m.work_kind=1
 	if not carrying:
 		if not attending:occupied[Vector2i((m.at/.97).round())]=m.at
-	m.cover = m.settled or cover_tiles.has(cell(m.at))
+	m.cover = (m.settled or cover_tiles.has(cell(m.at))) and m.edge in [behavior.Corner.FREE,behavior.Corner.TUCKED] and (not m.barrier or m.rise<.53)
 
 func recover(u):
 	var med=u.aid>0. or (u.kind==2 and u.alive>0)

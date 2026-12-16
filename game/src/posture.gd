@@ -1,4 +1,6 @@
 extends RefCounted
+const Corner=preload("res://src/cover_corner.gd")
+const Partner=preload("res://src/partner_motion.gd")
 const Reflex=preload("res://src/near_miss.gd")
 const Relay=preload("res://src/squad_relay.gd")
 ## Animation samples come from the same clock as movement. Camera distance
@@ -43,6 +45,7 @@ static func signal_stop(u,tick):
 		return
 
 static func sample(s,u,m,i):
+	Partner.sample(s,u,m)
 	m.previous_pose=m.motion
 	m.previous_walk=m.walking
 	m.previous_step=m.step_cycle
@@ -52,6 +55,15 @@ static func sample(s,u,m,i):
 	var turn=angle_difference(m.old_heading,m.heading)
 	var dead=m.lost or m.wounded>0. or m.down>0.
 	var on_task=m.hand>0 or s.tick<m.farewell_until or m.yielding or duty(u) or dead
+	# Keep a signed shoulder turn while folding back against a corner.
+	# Fade it independently from the lean so the feet finish the sidestep.
+	m.was_shelter=m.shelter_pose
+	var fold=.0
+	if not on_task and m.edge!=Corner.FREE and m.edge!=Corner.LOOK:
+		var amount=.54 if m.edge==Corner.OUT else .95
+		fold=m.edge_view.cross(m.edge_axis)*amount
+	m.shelter_pose.x=move_toward(m.shelter_pose.x,1. if m.barrier==1 and not on_task else .0,.32)
+	m.shelter_pose.y=move_toward(m.shelter_pose.y,fold,.32)
 	if m.pending_stance!=u.stance:
 		m.pending_stance=u.stance
 		m.react_at=s.tick+(u.id+3*i+int(m.nerve*7.))%5
@@ -98,6 +110,27 @@ static func sample(s,u,m,i):
 		elif m.evade==Reflex.HIDE:sit=.92
 		elif m.evade==Reflex.DUCK:sit=.54 if m.preference!=TALL else .22
 		else:sit=.7
+	# Lower the hips before shifting, then bring the shoulders up only
+	# after the last support foot reaches the edge.
+	if free and not reacting and (m.barrier or m.edge):
+		ground=false
+		low=true
+		if m.barrier==1:
+			sit=lerpf(1.,.16+.13*float((u.id+i)%3),smoothstep(.0,1.,m.rise))
+			low=m.rise<.63
+		elif m.barrier==2:
+			sit=lerpf(.91,.22 if i%2 else .85,m.rise)
+		elif m.edge in [Corner.OUT,Corner.BACK]:
+			sit=.2 if moving else .57
+		elif m.edge==Corner.LOOK:
+			sit=.86 if i%3==0 else .18
+			low=false
+		else:sit=.95
+	elif free and not reacting and m.seat>=0 and not m.settled and moving:
+		low=true
+		sit=.13
+	if m.cue_role==Partner.ACK and m.cue.w>.05 and not moving and free and not reacting:
+		sit=maxf(sit,.54*m.cue.w)
 	if ground or m.motion.y>.08:sit=1.
 	if dead:sit=0.
 	# Keep the swing leg in motion across a single short path correction.
@@ -129,7 +162,8 @@ static func sample(s,u,m,i):
 	m.previous_gesture=m.gesture
 	var gesture=0.
 	if not on_task and m.evade==Reflex.CLEAR and not ground and m.mark==-1 and m.watching==-1 and m.brace<.1 and m.lift<.1 and prone<.06:
-		if i==u.speaker and s.tick<u.signal_until and (u.path.is_empty() or u.gather>s.tick):
+		if m.cue_role!=0:gesture=.0
+		elif i==u.speaker and s.tick<u.signal_until and (u.path.is_empty() or u.gather>s.tick):
 			gesture=1.
 		elif not moving and not u.contact and (s.tick+u.id*57+i*39)%148<13:
 			gesture=-1.
@@ -159,6 +193,20 @@ static func label(u,m):
 	if m.work_pose>.27:return "构筑" if m.work_kind==2 else "照护同伴"
 	if m.yielding:return "让路"
 	if m.evade!=Reflex.CLEAR:return Reflex.LABEL[m.evade]
+	if m.cue.y>.22:return "示意交接"
+	if m.cue.z>.12:return "点头接应"
+	if m.edge==Corner.LOOK and m.lift>.76:
+		if m.kick>.0:return "墙角探射"
+		return "探身掩护" if m.relay_role==Relay.SUPPORT else "探身瞄准"
+	if m.edge!=Corner.FREE:return Corner.LABEL[m.edge]
+	if m.barrier:
+		if m.rise<.43:return "缩回树后" if m.barrier==2 else "伏低隐蔽"
+		if m.rise<.98:return "收身避让" if m.rise<m.was_rise else "抬身观察"
+		if m.lift>.78:
+			if m.barrier==2:return "树侧射击" if m.kick>.0 else "树侧探身"
+			if m.kick>.0:return "越过掩体射击"
+			return "依托掩护" if m.relay_role==Relay.SUPPORT else "抬身瞄准"
+	if m.seat>=0 and not m.settled and m.walking.x>.2:return "低身靠近掩体"
 	if m.relay_role!=Relay.FREE:return Relay.label(m)
 	if m.move_style>0 and m.lift>.7 and (m.mark!=-1 or m.watching!=-1):return Stride.NAMES[m.move_style]
 	if m.protect>.17 and m.walking.x>.24:return "跛行"

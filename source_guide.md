@@ -5,6 +5,9 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 - `game/src/simulation.gd` 的 `start` 直接按两方各四个单位创建编制。三班步兵收到村口目标，第四个单位由 `aid_follow.gd` 和 `relief.gd` 接管。
 - `coordination.gd` 在每次移动之前读取双方在队人员位置。以目标分组，决定各班何时跟进、停下和交接，单独下达的目标可独立执行。每方只有一个突入名额。队长资格、成员状态、友班进度和目标争夺都会影响决定，路线受阻时会撤销突入。
 - `contact.gd` 与移动间距分开判断目标是否可见。近距离也走 `shot_landing.gd` 的落点判定。地图距离和概率都是游戏参数。
+- `roadside.gd` 给石墙和柴垛提供共用的位置数据。`behavior.gd` 索引可达位置，`cover_corner.gd` 预留墙角侧移所需的空间，管理贴墙、侧移、探身和收回，以及树旁、低掩体的姿态和方向遮挡。开火前再次检查实际位置与视线。
+- `partner_motion.gd` 从正在交替移动的班里选择一对队员，保存示意和回应的时间。动作可被受伤、救护、避弹或队伍重整中断。`posture.gd` 采样动作，`ranks.gd` 将插值后的姿态传给近景和远景着色器。
+- C 键跟拍只读取本方队员正在进行的动作。跟拍切换当前选中的班组，不消耗模拟随机数，不覆盖目标。
 - `area_order.gd`、`squad_relay.gd` 和 `near_miss.gd` 管理区域任务、人员轮换和避弹反应。相机与播放速度不干预这些计算。
 - `main.gd` 和 `hud.gd` 处理输入、视角及对局读数。重开会创建新模拟，同一开局与同一输入可重现结果。新一局使用下一个随机种子。
 - `make_map.py` 和 `make_winter.py` 生成村庄与冬季场景数据，导入工程时无需运行。保留的独立车辆素材和制作工具没有接入遭遇战。
@@ -16,11 +19,15 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 ```sh
 godot --headless --path game --import
 godot --headless --path game --script res://src/verify.gd
-for name in encounter_ui_test coordination_test objective_test near_miss_test landing_test balance_test footing_test passage_test
+for name in encounter_ui_test cover_test coordination_test objective_test near_miss_test landing_test balance_test footing_test passage_test
 do
     godot --headless --path game --script "$PWD/$name.gd"
 done
 ```
+
+`cover_test.gd` 验证墙角通道、位置互斥、低掩体方向遮挡、担架遇阻改道，以及一局中双方的探身、收回、射击视线和交接动作。`encounter_ui_test.gd` 还会核对 C 键切换镜头前后的目标、时钟与随机状态。
+
+医疗组可能在原地救护。每个种子均要求双方医疗组接到任务、双方均有成功救护，另在多局中检查双方都完成过担架转运并救回伤员。独立测试还会检查双方在畅通路面上的担架转运与归队。
 
 `coordination_test.gd` 验证缺少班长时持续保持距离、副班长接任与撤销、近处遭遇时自主分开、遮挡与打偏、救护完毕后恢复跟随，并运行一场无输入的完整遭遇战。测试中的局部初始状态只用于检查，不会创建额外的游戏场景。
 

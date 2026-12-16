@@ -77,6 +77,8 @@ void vertex(){
 	vec4 step_data=texelFetch(pose_palette,ivec2(7,row),0);
 	vec4 weight_shift=texelFetch(pose_palette,ivec2(8,row),0);
 	vec4 trail=texelFetch(pose_palette,ivec2(9,row),0);
+	vec4 shelter=texelFetch(pose_palette,ivec2(15,row),0);
+	vec4 exchange=texelFetch(pose_palette,ivec2(16,row),0);
 	vec3 follow=(trail.xyz*255.-vec3(127.))/127.;
 	float head_turn=(attention.x*255.-127.)/116.;
 	float reply=attention.y;
@@ -210,6 +212,16 @@ void vertex(){
 	float reflex=(.61*shrink+.64*recoil0)*(1.-prone)*(1.-down);
 	float signal_motion=(hands.w*(255./127.)-1.)*(1.-work)*(1.-aim)*(1.-prone)*(1.-down);
 	float wave=smoothstep(.02,1.,signal_motion);
+	float living=(1.-work)*(1.-prone)*(1.-down);
+	float edge_roll=(shelter.r*255.-127.)/127.*living;
+	float offer=exchange.g*living*(1.-aim);
+	float partner_look=(exchange.r*255.-127.)/127.*living*(1.-aim);
+	float listen=exchange.b*living;
+	float poised=exchange.a*living;
+	float low_rest=shelter.b*(1.-shelter.g)*living;
+	float wall_turn=(shelter.a*255.-127.)/127.*living*(1.-aim);
+	float close_in=max(abs(wall_turn),low_rest)*(1.-offer);
+	float over_wall=shelter.b*shelter.g*living*aim;
 	float strap=smoothstep(.02,1.,-signal_motion);
 	float job=porter||brace?0.:work;
 	float speed=walk*(1.-down);
@@ -341,8 +353,15 @@ void vertex(){
 	tilt_body=mix(tilt_body,falling_side*(.099+.79*side_roll+.133*seed+.126*guard),chest_down);
 	tilt_body+=falling_side*(.146*curve-.095*impact+.193*rolling+.192*drift_roll);
 	tilt_body+=falling_side*(.105*pant_guard-.118*favour+.18*curl*chest_down-.084*folded*chest_down);
+	// The pelvis stays over the planted feet. The ribcage moves first;
+	// the neck and both hand targets inherit its offset.
+	tilt_body+=.398*edge_roll+.064*partner_look;
+	yaw+=.28*partner_look-.116*edge_roll+.38*wall_turn;
+	torso_angle-=.093*abs(wall_turn)+.084*over_wall;
+	torso_angle-=.11*poised+.139*low_rest+.045*listen;
 	mat3 chest=twist(yaw)*roll(tilt_body)*pitch(torso_angle);
 	vec3 center=hip+vec3(-.013*accent*(1.-prone),breathing*.62+.004*shallow+.014*side_roll,.004*poise);
+	center+=vec3(.043*poised,-.026*abs(edge_roll),.068*edge_roll);
 	vec3 waist=vec3(0.,.917,0.);
 	// A shared animation frame for the head, hands and rigid accessory.
 	// Keep it in character space. Recover from a turn over the last part
@@ -509,7 +528,9 @@ void vertex(){
 		level-=.356*startle;
 		look+=.14*away;
 		look+=tend*(.117*care_wave-.073);
-		mat3 neck=twist(look)*pitch(level)*roll(.037*calm*sin(.74*t)+.039*reply-.066*tuck-.48*tilt_body+.154*attentive+.11*down*falling_side);
+		look+=.76*partner_look+.227*wall_turn;
+		level-=.28*listen+.123*low_rest+.096*abs(wall_turn);
+		mat3 neck=twist(look)*pitch(level)*roll(-.168*edge_roll+.037*calm*sin(.74*t)+.039*reply-.066*tuck-.48*tilt_body+.154*attentive+.11*down*falling_side);
 		p-=base;
 		float width=.925+.126*seed;
 		float depth=.962+.075*fract(id*.238);
@@ -607,9 +628,13 @@ void vertex(){
 		float free_arm=(1.-aim)*(1.-work)*(1.-down);
 		float yaw0=mix(-.679-.114*short_form+.061*heft-.065*speed-.107*sway,.0,aim);
 		pitch0+=(-.098*push+.072*stop_load+.067*weight_lag-.088*knee_bend+.154*wave)*free_arm;
+		// The same short arc draws both wrists in as the torso tucks.
+		yaw0-=.36*close_in;
+		pitch0+=.207*close_in;
 		float lift_arc=sin(PI*aim);
 		vec3 approach=vec3(.284,1.211+.102*sit+.058*short_form,.124);
 		vec3 held=focus_at+axis_frame*vec3(-.029*kick+.008*recovery,.002*poise-.004*heft,0.);
+		approach+=vec3(-.057,.068,-.041)*close_in;
 		vec3 holder=center+chest*(approach-waist);
 		vec3 lift_path=vec3(.064*lift_arc-.016*seat,.024*lift_arc-.009*seat,.025*lift_arc);
 		holder+=vec3(-.055*sway+.038*stop_load-.027*push,.034*weight_lag+.027*surge-.028*landing,.036*bank-.06*sway)*free_arm;
@@ -664,6 +689,10 @@ void vertex(){
 			if(side>.0){
 				vec3 signal_hand=shoulder+vec3(.182+.042*sin(5.2*t),.396+.018*sin(4.7*t),.267+.046*sin(5.5*t));
 				hand=mix(hand,signal_hand,wave);
+				// A low hand-off cue arcs from the chest to the partner.
+				vec3 pass_hand=shoulder+vec3(.275+.213*poised,.118-.164*poised,.218-.124*poised);
+				hand=mix(hand,pass_hand,offer);
+				palm_lock*=1.-offer;
 				hand+=sin(PI*wave)*vec3(.18,-.086,.164);
 				hand=mix(hand,center+chest*vec3(.226,.412+.043*sin(8.*t),.158),strap);
 
@@ -733,6 +762,8 @@ void vertex(){
 			tucked+=lead*wrist_curve*vec3(-.21,.38,.32)+vec3(.068*accent,.029*pant,-.043*accent*side);
 			tucked+=vec3(-.088,.023,.163*side)*lift_arc;
 			pole=mix(pole,axis_frame*tucked,align_body);
+			pole=mix(pole,vec3(-.68,-.97,side*.18),.73*close_in);
+			pole+=vec3(.209,-.187,-.148*side)*over_wall*lead;
 			pole=mix(pole,vec3(-.29*fall_dir,-.76,1.19*side),palm_down);
 			pole+=vec3(-.13,-.25,side*.4)*(tend+planting);
 			pole+=vec3(.17,-.49,.39*side)*catch_arm;
@@ -753,7 +784,7 @@ void vertex(){
 			elbow=mix(elbow,on_ground,.65*prone*(1.-aim)*(1.-down));
 			if(mat_id==16.){
 				float along=clamp((.801-p.y)/.089,0.,1.1);
-				float close=(1.-lead*wave)*(1.-.61*job)*(1.-.81*prone)*(1.-.61*down)*(1.-brace_arm*hands_free);
+				float close=(1.-lead*max(wave,offer))*(1.-.61*job)*(1.-.81*prone)*(1.-.61*down)*(1.-brace_arm*hands_free);
 				close=mix(close,.89-.32*wrist_curve*lead,palm_lock);
 				if(medic)close*=.43;
 				// Blend the fingertips from a relaxed curl to an open hand.

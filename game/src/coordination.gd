@@ -270,6 +270,6 @@ static func limit_step(s,u,m,p:Vector2)->Vector2:
 	if aid and gap<6. and u.order=="返回队后" and (u.dest-m.at).dot(p-m.at)>0.:return p
 	var step_back=buffer-.6 if aid else (7. if u.link.breach else 16.)
 	if gap<step_back and not m.avoiding() and m.motion.y<.24 and m.stagger_until<=s.tick and m.hesitate<=s.tick and m.farewell_until<=s.tick:
-		var back=away*minf(.22 if aid else .14,(step_back-gap)*.32)
+		var back=away*minf(.22 if aid else (.14 if u.link.breach else .23),(step_back-gap)*.32)
 		if s.valid(m.at+back) and delta.dot(away)<back.length():delta=back
 	return m.at+delta

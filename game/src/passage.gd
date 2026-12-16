@@ -4,7 +4,7 @@ const Relay=preload("res://src/squad_relay.gd")
 ## each pair, including pairs that straddle a cell boundary. Only near neighbours
 ## are retained for the short second pass. Units on a stretcher share its path.
 const CELL=2.65
-const NEAR=1.47
+const NEAR=2.02
 const NEIGHBORS=[Vector2i(-1,-1),Vector2i(0,-1),Vector2i(1,-1),Vector2i(-1,0),Vector2i.ZERO,Vector2i(1,0),Vector2i(-1,1),Vector2i(0,1),Vector2i(1,1)]
 var bins={}
 var nearby=[]
@@ -94,6 +94,11 @@ func admit(s,u,m):
 	if m.relay_role in [Relay.SUPPORT,Relay.WAIT,Relay.SETTLE] and m.relay_stop>0:m.free_step=0.
 	if v.length_squared()>.64:m.free_step=0.
 	m.gap=.39 if m.motion.y<.46 else .53
+	# Walking squads leave room for staggered starts. Keep the smaller
+	# existing body radius for helpers, casualties and transfer jobs.
+	if u.mission and u.auto and u.link.gap>=16. and m.job==0 and m.wounded<=0. and m.down<.1 and not m.yielding:
+		m.gap=.83 if m.motion.y<.46 else .94
+		if m.settled and m.edge==0:m.free_step=.0
 	var cell=Vector2i((m.at/CELL).floor())
 	if m.free_step>.95 and not bodies.is_empty():step_aside(s,m,v,cell)
 	for delta in NEIGHBORS:

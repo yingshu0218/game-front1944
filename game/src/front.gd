@@ -58,6 +58,7 @@ func _ready():
 	add_child(scene)
 	var ornament=preload("res://assets/trim.glb").instantiate()
 	add_child(ornament)
+	ornament.add_child(preload("res://src/roadside.gd").build())
 	for component in scene.get_children()+ornament.get_children():
 		if component.name=="Orchard":season.orchard=component
 		var detail=ShaderMaterial.new()
@@ -323,7 +324,8 @@ func set_view(dt):
 				lens_heading=turn
 				var head=portrait_height(pose)
 				if lens==1:
-					at+=Vector2.from_angle(turn)*head.x
+					var lean=lerpf(actor.was_peek,actor.peek,saved_alpha)
+					at+=Vector2(head.x,.29*lean).rotated(turn)
 					follow_height=head.y+lerpf(.147,.061,pose.y)
 				else:
 					at+=Vector2.from_angle(turn)*lerpf(-.056,-.73,pose.y)

@@ -79,11 +79,26 @@ func run():
 	assert(game.clean)
 	press(KEY_ESCAPE)
 	assert(not game.clean)
+	var found=false
 	for i in 2400:
 		game.s.step()
+		if not found and game.s.groups[0].any(func(u):return u.people.any(func(m):return m.edge==game.s.behavior.Corner.OUT)):
+			var current=game.s.tick
+			var state=game.s.rng.state
+			var orders=game.s.groups[0].map(func(u):return u.mission)
+			press(KEY_C)
+			assert(game.individual and game.team==0 and game.f.actor.edge!=0)
+			assert(game.f.actor==game.unit().people[game.person])
+			var subject=game.f.actor
+			press(KEY_C)
+			assert(game.f.actor!=subject and game.team==0)
+			press(KEY_HOME)
+			assert(game.view==game.WIDE and game.s.tick==current and game.s.rng.state==state)
+			assert(game.s.groups[0].map(func(u):return u.mission)==orders)
+			found=true
 		game.s.events.clear()
 		if game.s.winner>=0:break
-	assert(game.s.winner>=0)
+	assert(game.s.winner>=0 and found)
 	await click("new")
 	assert(game.runner==game.SEED+1 and game.s.tick==0 and game.s.units.size()==8)
 	await click("home")

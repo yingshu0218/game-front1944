@@ -142,9 +142,14 @@ func pick(s,u,host,patient):
 	# If a medic group is already next to the patient, stay there. For an
 	# outlying patient, draw a short unobstructed return path to the group.
 	if u.kind==2 and u!=host and d>=4. and u.alive>=2:
-		j.axis=(u.pos-j.center).normalized()
-		j.destination=j.center+j.axis*minf(8.6,d-.7)
-		if open_span(s,j.center,j.destination,j.axis):
+		var home=j.center.direction_to(u.pos)
+		# Test the whole bed, including the helper at each end. If a new
+		# roadside object blocks the route, try a shorter arc towards home.
+		for offset in [.0,.48,-.48,.92,-.92]:
+			j.axis=home.rotated(offset)
+			var length=minf(8.6 if offset==.0 else 5.3,d-.7)
+			j.destination=j.center+j.axis*length
+			if not open_span(s,j.center,j.destination,j.axis):continue
 			var back=best_helper(s,u,j.center-j.axis*END,null)
 			var front=best_helper(s,u,j.center+j.axis*END,back)
 			if front and back:
@@ -152,6 +157,7 @@ func pick(s,u,host,patient):
 				j.bed=true
 				back.job_spot=j.center-j.axis*END
 				front.job_spot=j.center+j.axis*END
+				break
 	if not j.bed:
 		var m=best_helper(s,u,j.center,null)
 		if m==null:return false

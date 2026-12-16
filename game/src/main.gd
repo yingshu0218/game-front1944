@@ -260,6 +260,44 @@ func watch_squad():
 	f.focus=unit().visible_center(f.saved_alpha)
 	f.target_zoom=12. if squad<3 else 7.8
 
+func follow_member(u,index,lens):
+	disengage()
+	squad=u.lane
+	view=PERSON
+	person=index
+	f.track_unit=u
+	f.actor=u.people[index]
+	f.focus=f.actor.visible_at(f.saved_alpha)
+	f.use_lens(lens)
+
+# Only inspect the current side. Camera changes never query the RNG,
+# move an actor or issue orders. Repeat to pick another active member.
+func watch_cover():
+	var best=-1
+	var selected=null
+	var index=-1
+	for u in s.groups[team]:
+		if u.kind!=Match.Roster.INF or u.waiting:continue
+		for i in u.people.size():
+			var m=u.people[i]
+			if m.lost or m.wounded>0. or m.job or m.down>.01 or m.avoiding() or m==f.actor:continue
+			var score=0
+			if m.edge in [s.behavior.Corner.OUT,s.behavior.Corner.LOOK]:score=9
+			elif m.edge:score=8
+			elif m.cue.y>.2 or m.cue.z>.15:score=7
+			elif m.barrier:score=5 if m.lift>.65 or m.rise!=m.was_rise else 4
+			elif m.seat>=0 and not m.settled:score=2
+			elif m.settled:score=1
+			else:continue
+			if score<=best:continue
+			best=score
+			selected=u
+			index=i
+	if selected==null:
+		notify_user("当前阵营暂无其他掩体动作")
+		return
+	follow_member(selected,index,0)
+
 func watch_person(dir):
 	var u=unit()
 	var start=person+dir if dir!=0 else 0
@@ -268,13 +306,7 @@ func watch_person(dir):
 		var n=posmod(start+j*(-1 if dir<0 else 1),u.people.size())
 		var member=u.people[n]
 		if member.lost:continue
-		disengage()
-		view=PERSON
-		person=n
-		f.track_unit=u
-		f.actor=member
-		f.focus=member.visible_at(f.saved_alpha)
-		f.use_lens(lens)
+		follow_member(u,n,lens)
 		return
 	overview()
 	notify_user("该单位已退出战斗")
@@ -371,6 +403,7 @@ func handle(key):
 		"person":
 			if view==PERSON:overview()
 			else:watch_person(0)
+		"cover":watch_cover()
 		"prev":watch_person(-1)
 		"next":watch_person(1)
 		"lens":
@@ -449,7 +482,7 @@ func keyboard(code):
 		return "home"
 	if code>=KEY_1 and code<=KEY_4:return "slot"+str(code-KEY_1)
 	return {KEY_SPACE:"pause",KEY_T:"speed",KEY_PERIOD:"step",KEY_R:"restart",
-		KEY_F3:"squad",KEY_F4:"care",KEY_F9:"hide",KEY_X:"person",KEY_TAB:"team",
+		KEY_F3:"squad",KEY_F4:"care",KEY_F9:"hide",KEY_X:"person",KEY_C:"cover",KEY_TAB:"team",
 		KEY_BRACKETLEFT:"prev",KEY_BRACKETRIGHT:"next",KEY_HOME:"wide",
 		KEY_ENTER:"lens",KEY_B:"objective",KEY_F10:"pixel"}.get(code,"")
 

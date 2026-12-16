@@ -100,7 +100,9 @@ void vertex(){
 		float turn=mix((.245*focus+.125*slide)*(1.-ground),tilt,fall);
 		turn+=walk_focus*(.065*lateral-.073*slide);
 		bow+=.088*walk_focus;
-		mat3 chest=spin(turn)*lean(bow);
+		float edge=(texelFetch(pose_palette,ivec2(15,row),0).r*255.-127.)/127.*(1.-fall);
+		float cs=cos(.44*edge),sn=sin(.44*edge);
+		mat3 chest=spin(turn)*mat3(vec3(1.,0.,0.),vec3(0.,cs,sn),vec3(0.,-sn,cs))*lean(bow);
 		if(part<.5){
 			p=hip+chest*(p-vec3(.0,.917,0.));
 			n=chest*n;

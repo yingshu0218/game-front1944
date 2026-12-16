@@ -3,17 +3,20 @@ const Reflex=preload("res://src/near_miss.gd")
 ## Small, local decisions. Shared scene slots are indexed once and occupied by
 ## individual actors. No simulation object retains a reference to its owner.
 const BIN=8.
+const Corner=preload("res://src/cover_corner.gd")
+var corner=Corner.new()
 var bins={}
 var spots=PackedVector2Array()
 var normals=PackedVector2Array()
 var source=PackedStringArray()
 var taken={}
+var bounds={}
 var count_claimed=0
 var count_arrived=0
 var count_waits=0
 var count_ducks=0
 var count_reforms=0
-func add(s,p:Vector2,label:String,unique,normal=Vector2.ZERO):
+func add(s,p:Vector2,label:String,unique,normal=Vector2.ZERO,boundary=Rect2()):
 	if not s.valid(p):return
 	var key=Vector2i((p/1.36).round())
 	if unique.has(key):return
@@ -21,12 +24,15 @@ func add(s,p:Vector2,label:String,unique,normal=Vector2.ZERO):
 	var b=Vector2i((p/BIN).floor())
 	if not bins.has(b):bins[b]=[]
 	bins[b].append(spots.size())
+	if boundary.has_area():bounds[spots.size()]=AABB(Vector3(boundary.position.x,-1.,boundary.position.y),Vector3(boundary.size.x,2.,boundary.size.y))
 	spots.append(p)
 	normals.append(normal)
 	source.append(label)
 
 func index_scene(s):
 	var unique={}
+	for r:Rect2 in s.blockers:corner.add_edges(s,self,r,unique)
+	preload("res://src/roadside.gd").seats(s,self,unique)
 	for r:Rect2 in s.blockers:
 		var mid=r.get_center()
 		for sign0 in [-1,1]:
@@ -40,16 +46,25 @@ func index_scene(s):
 		var hedge=minf(piece[2],piece[3])>1.
 		var dir=Vector2.RIGHT if piece[2]>piece[3] else Vector2.DOWN
 		var amount=maxi(1,int(length/2.12))
+		var boundary=Rect2(center-Vector2(piece[2],piece[3])*.5,Vector2(piece[2],piece[3]))
 		for i in amount:
 			for side in [-1,1]:
 				var p=center+dir*((i+.5)*length/amount-length*.5)+dir.orthogonal()*side*(1.9 if hedge else 1.24)
-				add(s,p,"树篱边" if hedge else "矮墙旁",unique,dir.orthogonal()*side)
+				add(s,p,"树篱边" if hedge else "矮墙旁",unique,dir.orthogonal()*side,boundary)
 	for t in s.land.trees:
 		for side in [-1,1]:
-			add(s,Vector2(t[0]+side*1.12,t[1]),"树旁",unique,Vector2(side,0.))
+			var p=Vector2(t[0],t[1])
+			add(s,p+Vector2(side*1.12,0.),"树旁",unique,Vector2(side,0.),Rect2(p-Vector2.ONE*.4,Vector2.ONE*.8))
+
+	corner.index_slots(self)
 
 func release(m):
+	Corner.clear(m)
+	m.barrier=0
+	m.rest_until=0
+	m.expose_at=0
 	if m.seat>=0:
+		corner.reserve(m.seat,-1)
 		taken.erase(m.seat)
 		m.seat=-1
 	m.settled=false
@@ -151,20 +166,27 @@ func allow_space(s,u):
 
 func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF):
 	var c=Vector2i((m.at/BIN).floor())
-	var best=67.
+	var best=92.
+	var direction=Vector2.from_angle(u.look)
+	if m.aim_at.is_finite():direction=m.at.direction_to(m.aim_at)
+	elif u.link.other.is_finite():direction=m.at.direction_to(u.link.other)
+	var organized=u.kind==0 and u.mission!=null
+	var forward=(u.dest-u.pos).normalized()
 	var selected=-1
 	for dx in range(-1,2):
 		for dy in range(-1,2):
 			var cell=c+Vector2i(dx,dy)
 			if not bins.has(cell):continue
 			for i in bins[cell]:
-				if taken.has(i):continue
+				if taken.has(i) or corner.reserved.has(i):continue
 				var p=spots[i]
 				if u.mission and u.mission.contains(u.pos) and not u.mission.contains(p):continue
 				if u.contact_hold and (p-u.pos).dot(u.line_dir)>3.5:continue
 				if m.rival_pos.is_finite() and not u.link.breach and p.distance_squared_to(m.rival_pos)<minf(s.Coordination.BUFFER*s.Coordination.BUFFER,m.at.distance_squared_to(m.rival_pos)):continue
 				var d=m.at.distance_squared_to(p)
-				if d>49. or p.distance_squared_to(u.pos)>70.:continue
+				if d>85. or p.distance_squared_to(u.pos)>89.:continue
+				var edge=corner.exits.has(i)
+				if edge and (not organized or not corner.usable(s,self,i,direction)):continue
 				if from_point.is_finite():
 					# A free slot beside scenery may be on the exposed side.
 					# Only short, reachable detours count as a reaction.
@@ -174,19 +196,33 @@ func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF):
 					elif s.sight.clear(from_point,p):continue
 					if not s.valid(m.at.lerp(p,.25)) or not s.valid(m.at.lerp(p,.75)):continue
 				var offset=q.distance_squared_to(p)
-				if arrival and (offset>3.5 or d<1. or d>q.distance_squared_to(m.at)+8.):continue
-				var score=(.23*d+offset) if arrival else (.75*d+.31*offset)
-				if source[i]=="建筑旁":score+=2.9
+				var gain=(p-m.at).dot(forward)
+				if arrival and (offset>42. or d<1. or gain<.36 or d>q.distance_squared_to(m.at)+43.):continue
+				var score=(.2*d+.76*offset-.84*gain) if arrival else (.56*d+.32*offset)
+				if edge:score-=32.
+				elif bounds.has(i) and normals[i].dot(direction)<-.3:score-=9.
+				elif normals[i]!=Vector2.ZERO:
+					score+=normals[i].dot(direction)*4.2
 				if selected>=0 and score>=best:continue
 				# Do not reserve an apparently close slot behind a map corner.
 				if not s.valid(m.at.lerp(p,.5)):continue
+				if organized and (not s.valid(m.at.lerp(p,.25)) or not s.valid(m.at.lerp(p,.75))):continue
 				if score>=best or not s.sight.clear(m.at,p):continue
 				if s.occupied.has(Vector2i((p/.97).round())) and d>1.:continue
+				if organized:
+					var busy=false
+					for peer in u.people:
+						if peer==m or peer.lost or peer.wounded>0.:continue
+						if peer.at.distance_squared_to(p)<2.25 and peer.relay_role!=s.Relay.TRAVEL:
+							busy=true
+							break
+					if busy:continue
 				selected=i
 				best=score
 	if selected>=0:
 		m.seat=selected
 		taken[selected]=true
+		corner.reserve(selected,1)
 		m.seat_until=s.tick+34+int(m.nerve*12.)
 		m.best_gap=INF
 		m.stalled=s.tick+16
@@ -197,7 +233,7 @@ func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF):
 func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 	m.strain=maxf(0.,m.strain-(.032 if m.cover else .021))
 	var advancing=not u.path.is_empty()
-	var catch_up=u.pos.distance_squared_to(m.at)>78.
+	var catch_up=u.pos.distance_squared_to(m.at)>(93. if m.seat>=0 else 78.)
 	var obey=advancing and (not u.auto or u.order in ["撤回","重整","赶往救护","返回队后"])
 	var free=not (obey or u.waiting or u.dug or u.entrench>0. or u.retreat>0 or m.job!=0 or m.down>.01 or catch_up)
 	if not free:
@@ -229,10 +265,11 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 			u.shift_after=s.tick+11
 			return q
 		var stale=not m.settled and (s.tick>=m.stalled or s.tick>=m.seat_until)
-		if p.distance_squared_to(u.pos)>76. or (waiting and s.tick>=m.seat_until) or stale:
+		if p.distance_squared_to(u.pos)>91. or (waiting and s.tick>=m.seat_until) or stale:
 			release(m)
 			m.recheck=s.tick+3+index%4
 			return q
+		if m.edge!=Corner.FREE:return p
 		if not m.settled and gap<.19:
 			m.settled=true
 			count_arrived+=1
@@ -246,7 +283,7 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 	# Stagger responses and preserve explicit movement, aid and work orders.
 	if m.seek_after<0:
 		m.seek_after=s.tick+index%4
-	var searching=not advancing or u.contact_hold or u.gather>s.tick or m.strain>.18 or (index+u.id)%3==0
+	var searching=u.mission!=null or not advancing or u.contact_hold or u.gather>s.tick or m.strain>.18 or (index+u.id)%3==0
 	if s.tick>=maxi(m.recheck,m.seek_after) and searching:
 		m.recheck=s.tick+6+(u.id+index)%6
 		choose(s,u,m,q)
@@ -260,7 +297,7 @@ func finish(s,u):
 	u.resting=0
 	for m in u.people:
 		if m.lost or m.wounded>0. or m.job!=0:continue
-		if m.settled or (u.dug and m.stride<.1):u.sheltered+=1
+		if (m.settled and m.edge in [Corner.FREE,Corner.TUCKED] and m.rise<.53) or (u.dug and m.stride<.1):u.sheltered+=1
 		elif m.seat>=0:u.hurrying+=1
 		if m.hesitate>s.tick:u.regaining+=1
 		if m.energy<.34:u.resting+=1

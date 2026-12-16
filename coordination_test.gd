@@ -158,18 +158,30 @@ func unexpected_contact(seed_value):
 	assert(first>0 and first<37)
 	return first
 
-func aid_returns():
+func aid_returns(side,transport):
 	var s=Sim.new()
 	s.start()
-	var squad=s.groups[0][1]
-	var med=s.groups[0][3]
+	var squad=s.groups[side][1]
+	var med=s.groups[side][3]
 	var m=squad.people[0]
 	for u in s.units:
-		if u.team==1:u.waiting=true
+		if u.team!=side:u.waiting=true
 		elif u.kind==Sim.Roster.INF:
 			s.clear_objective(u)
 			u.path.clear()
 			u.waiting=true
+	if transport:
+		# Keep all three groups together on clear ground to exercise
+		# stretcher transport separately from the village opening.
+		var flip=1. if side else -1.
+		for unit in s.groups[side]:
+			unit.pos=Vector2((42. if unit==med else 32.)*flip,-92.+(unit.lane-1)*9. if unit!=med else -92.)
+			unit.last=unit.pos
+			for person in unit.people:
+				person.at=unit.pos+person.slot
+				person.prev=person.at
+		m.at=squad.pos
+		m.prev=m.at
 	m.wounded=16.
 	m.hp=0.
 	s.refresh_numbers()
@@ -181,14 +193,17 @@ func aid_returns():
 		if med.medwork>0:
 			helped=true
 			assert(med.care)
-		if helped and s.rescued[0]>0 and not med.care and med.link.aid_gap>6. and med.order=="随队待命":
+		if helped and s.rescued[side]>0 and not med.care and med.link.aid_gap>6. and med.order=="随队待命":
 			returned=true
 			break
 	assert(returned and med.medwork==0 and m.job==0 and med.mission==null)
-	print("Crew approached, completed care and returned to a separate standby position PASS")
+	if transport:assert(s.relief.deliveries[side]>0 and s.relief.saves[side]>0)
+	print("Crew ",side," completed care and returned to standby, transport ",transport," PASS")
 
 func _initialize():
-	aid_returns()
+	for side in 2:
+		aid_returns(side,false)
+		aid_returns(side,true)
 	var times=[]
 	for i in range(101,109):times.append(unexpected_contact(i))
 	print("Autonomous close contacts. First casualties in ticks ",times," PASS")
