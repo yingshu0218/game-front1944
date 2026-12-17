@@ -313,6 +313,24 @@ func equipment(m,y):
 			b.size.x*=clampf(float(m.ammo)*cells/capacity-i,.0,1.)
 			if b.size.x>.0:box(b,c)
 
+	line(Vector2(40,y+61),Vector2(392,y+61))
+	var team=app.team
+	# Match the silhouette, counter and physical item in flight.
+	var c0=GOLD if m.grenades else MUTE
+	for i in Model.Grenades.STOCK:
+		var col=c0 if i<m.grenades else HOT
+		var point=Vector2(51+i*25,y+78)
+		if team==0:
+			draw_circle(point,6.,col)
+			line(point+Vector2(-1,-6),point+Vector2(-1,-9),col,4)
+			line(point+Vector2(-5,0),point+Vector2(5,0),DEEP,1)
+			line(point+Vector2(0,-5),point+Vector2(0,5),DEEP,1)
+		else:
+			line(point+Vector2(-3,7),point+Vector2(1,-2),col,3)
+			line(point+Vector2(0,0),point+Vector2(4,-8),col,8)
+	tx(Model.Grenades.NAME[team],100,y+78,15,IV,BOLD)
+	right(("投掷中   " if m.cast else "剩余   ")+"%d / %d"%[m.grenades,Model.Grenades.STOCK],392,y+78,15,c0,BOLD)
+
 func readout():
 	var u=app.unit()
 	var s=app.s
@@ -348,12 +366,12 @@ func readout():
 	var width=maxf(285.,maxf(BOLD.get_string_size(head,0,-1,17).x,REG.get_string_size(text,0,-1,16).x)+40.)
 	var armed=app.individual and f.actor.kit!=Org.BAG
 	if app.individual:width=maxf(width,385.)
-	box(Rect2(23,78,width,131 if armed else 73),DEEP,LINE)
+	box(Rect2(23,78,width,164 if armed else 73),DEEP,LINE)
 	tx(head,40,100,17,PALE,BOLD)
 	tx(text,40,128,16,IV)
 	if app.individual:
 		if armed:equipment(f.actor,145)
-		var row=213 if armed else 155
+		var row=246 if armed else 155
 		tab("prev","上一人",Rect2(23,row,80,38),false,false,15)
 		tab("next","下一人",Rect2(108,row,80,38),false,false,15)
 		tab("lens","镜头 · "+LENSES[f.lens],Rect2(193,row,115,38),false,false,15)

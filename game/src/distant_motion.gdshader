@@ -161,6 +161,9 @@ void vertex(){
 			mat3 orient=spin(mix(-.679+.42*turn,.0,max(focus,ground)))*lean(mix(-.405+.245*sit,.031*hand.y,max(focus,ground)));
 			vec2 change=texelFetch(pose_palette,ivec2(20,row),0).rg;
 			float tuck_item=change.y*sin(3.141593*change.x)*(1.-focus)*(1.-work)*(1.-fall)*(1.-jump);
+			vec4 toss=texelFetch(pose_palette,ivec2(22,row),0);
+			float throwing=toss.r*(1.-work)*(1.-fall)*(1.-jump);
+			holder+=throwing*vec3(-.073,-.097+.14*ground,-.153);
 			holder+=tuck_item*vec3(-.056,.128-.073*ground,-.088);
 			orient=spin(-.39*tuck_item)*orient*lean(1.03*jump+tuck_item*(.63-.44*ground));
 			if(part<5.5){
@@ -174,6 +177,10 @@ void vertex(){
 				b=mix(b,hip+chest*vec3(.201,.13,side*.067),pain.x+same_side*(pain.y+pain.w));
 				b=mix(b,hip+chest*vec3(.174,.26+.191*pain.w,hurt_side*.16),(1.-same_side)*(pain.y+pain.w));
 				b=mix(b,hip+vec3(-heading*.204,.06,hurt_side*.15),same_side*pain.z);
+				vec3 arc_point=mix(vec3(.184,-.31,-.149),vec3(-.316,.337,.206),toss.g);
+				arc_point=mix(arc_point,vec3(.513,.226,.045),toss.b);
+				arc_point=mix(arc_point,vec3(.456,-.316,-.197),toss.a);
+				b=mix(b,a+arc_point,throwing*right);
 				b.y=max(.095,b.y);
 				vec3 joint0=(a+b)*.5+vec3(-.111,-.197,.084*side);
 				joint0.y=max(.082,joint0.y);

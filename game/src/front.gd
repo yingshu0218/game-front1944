@@ -476,6 +476,34 @@ func ground_contact(p):
 		var dir=Vector3(.34-i*.63,.217+i*.054,.18-i*.23)
 		puff(point(p,.065)+dir*.38,dir,size,.41+i*.14,c)
 
+func rebound(p:Vector2,y:float,surface:int,speed:float):
+	if p.distance_to(focus)>zoom:return
+	var tint=Color("caaf90a0") if surface else (Color("e1e9f1bf") if season.winter else Color("afa283aa"))
+	puff(point(p,y),Vector3.UP*.72,.19+.012*speed,.34,tint)
+
+func grenade_burst(p:Vector2,y:float):
+	var center=point(p,maxf(.16,y))
+	if y<.47:
+		var mark=create_sprite(earth_mesh,point(p,.041),Color(.15,.108,.073,.83))
+		mark.rotation.x=-PI/2
+		mark.scale=Vector3.ONE*vfx_rng.randf_range(1.9,2.8)
+		stains.append(mark)
+		if stains.size()>95:stains.pop_front().queue_free()
+	if p.distance_to(focus)>zoom*1.35:return
+	var cold=season.winter or skies.weights.y>.5
+	skies.flash(p,.45)
+	aftermath.scatter(center,true,cold,lite)
+	puff(center,Vector3.UP*2.7,3.54,.18,Color("ffbf64f7"))
+	puff(center+Vector3.UP*.14,Vector3.UP,2.44,.125,Color("fff3d4"))
+	for i in (5 if lite else 9):
+		var angle=i*2.4
+		var radial=Vector3(cos(angle),.27+vfx_rng.randf()*.46,sin(angle))
+		var dusty=Color("bbcad7a4") if cold else Color("b39b74b9")
+		puff(center,radial*vfx_rng.randf_range(1.77,3.5),1.69,.67+vfx_rng.randf()*.48,dusty)
+	for i in 3:
+		var rise=Vector3(.32-i*.39,1.58+.59*i,-.37+.17*i)
+		puff(center,rise,2.46+.33*i,2.37+.42*i,Color("38352fcd").lerp(Color("877e72a8"),.32*i))
+
 func hit(p,heavy):
 	if heavy:soot(p)
 	skies.flash(p,.65 if heavy else .21)

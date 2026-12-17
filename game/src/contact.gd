@@ -11,7 +11,11 @@ const PRECISION=[74,92,65,41,63,58,48,61,0]
 const IMPACT=[1.11,1.14,.55,.31,.76,.83,.33,.79,0.]
 # Travel buffers govern movement only. Close encounters still resolve
 # against the same visible actor, obstruction and landing checks.
-const CLOSE=18.
+const CLOSE=30.
+# More sustained fire at range, with a separate, continuous close band.
+# Each value is the best chance for one visible shot, not a damage timer.
+const NEAR_CHANCE=[.73,.79,.55,.37,.60,.45,.39,.47,0.]
+const DISTANT=[.47,.66,.54,.79,.74,.83,.80,.79,0.]
 const FIELD_WEIGHT=[.00122,.00122,.00122,.00039,.00048,.00036,.00039,.00036,0.]
 static func is_rifle(k:int)->bool:
 	return k==Roster.SEMI or k==Roster.LONG
@@ -30,6 +34,18 @@ static func chance(kit:int,quality:float)->float:
 static func effect(kit:int,quality:float,variance:float)->float:
 	var result=IMPACT[kit]*(.59+.41*clampf(quality,0.,1.))*lerpf(.72,1.28,clampf(variance,0.,1.))
 	return result*(1.12 if is_rifle(kit) else 1.)
+
+static func proximity(distance:float)->float:
+	return 1.-smoothstep(8.,34.,distance)
+
+static func hit_score(kit:int,quality:float,distance:float)->float:
+	var field=chance(kit,quality)*DISTANT[kit]
+	var near=NEAR_CHANCE[kit]*(.71+.29*clampf(quality,.0,1.))
+	return lerpf(field,near,pow(proximity(distance),1.45))
+
+static func contact_loss(kit:int,distance:float,energy:float,draw:float)->float:
+	var close_bonus=1.09 if kit in [Roster.COMPACT,Roster.US_COMPACT] else (.15 if is_rifle(kit) else .43)
+	return effect(kit,energy,draw)*(1.+close_bonus*proximity(distance))
 
 const REACH=[96.,68.,0.]
 const NONE=-1
@@ -174,14 +190,25 @@ func advance(s,u):
 		var m=u.people[i]
 		var origin=Corner.origin(s,m)
 		var mobile=not u.path.is_empty() and not u.link.hold and not m.settled
+		if m.cast!=null:s.grenades.wind(s,u,m)
+		elif m.threw+s.Grenades.RECOVER<=s.tick:s.grenades.consider(s,u,m)
+		if m.cast!=null or m.threw+s.Grenades.RECOVER>s.tick:
+			m.lift=move_toward(m.lift,.0,.28)
+			m.kick=.0
+			continue
 		var busy=m.refill_left>0
 		if busy:
 			if m.mark!=NONE or m.watching!=NONE:release(m,maxi(s.tick,m.rest))
 			Gear.advance(m,s.tick)
 		var allow=not busy and m.ammo>0 and m.spread_until<=s.tick and m.hide_until<=s.tick and eligible(u,m) and s.tick>=m.hit_tick+6 and s.tick>=m.stagger_until and (not mobile or m.at.distance_squared_to(u.pos)<82.)
 		var nearby=m.rival!=NONE and m.at.distance_squared_to(m.rival_pos)<CLOSE*CLOSE
-		if nearby and m.watching!=NONE and m.aim_at.distance_squared_to(m.at)>CLOSE*CLOSE:
-			release(m,maxi(s.tick,m.rest))
+		if nearby and allow and m.aim_at.is_finite() and m.aim_at.distance_squared_to(m.at)>CLOSE*CLOSE:
+			# Keep a burst intact but stop watching a distant actor when a
+			# visible close threat crosses the lane. Preserve weapon recovery.
+			if m.watching!=NONE or m.sequence_left==0 or m.sequence_left==TRAIN[m.kit]:
+				var closer=point(s,u.team,m.rival,origin)
+				if closer.is_finite() and legal(s,origin,closer,CLOSE):
+					release(m,s.tick)
 		if m.mark!=NONE or m.watching!=NONE:update_focus(s,u,m,i,allow,reach)
 		if allow and m.mark==NONE and m.watching==NONE and s.tick>=m.next_scan and (m.settled or s.tick>=m.rest):
 			var salt=s.rng.randi_range(0,39)
@@ -189,12 +216,16 @@ func advance(s,u):
 			var observer=m if m.settled and m.seat>=0 and u.auto else null
 			m.mark=m.rival if p.is_finite() and legal(s,origin,p,reach) else find_infantry(s,u.team,origin,reach,salt,observer)
 			if m.mark==NONE:
-				m.next_scan=s.tick+5+(i+u.id+s.tick)%6
+				m.next_scan=s.tick+(2+i%3 if nearby else 3+(i+u.id+s.tick)%5)
 			else:
 				m.aim_at=point(s,u.team,m.mark)
 				# Looking for a replacement after losing sight may start
 				# during recovery, but cannot shorten the weapon cycle.
-				m.ready=maxi(m.rest,s.tick+s.rng.randi_range(5,10))
+				var gap=m.aim_at.distance_to(origin)
+				var acquire=s.rng.randi_range(4,8)
+				if gap<CLOSE or (s.tick<m.shoulder_until and m.lift>.76):
+					acquire=2+acquire%3
+				m.ready=maxi(m.rest,s.tick+acquire)
 				m.sequence_left=TRAIN[m.kit]
 				m.until=m.ready+9
 		var focused=m.mark!=NONE or m.watching!=NONE
@@ -274,7 +305,10 @@ func advance(s,u):
 		rounds[u.team]+=1
 		actions[u.team][m.kit]+=1
 		var bias=(.56+.0044*u.morale)*falloff(dist,reach)
-		var score=chance(m.kit,bias)*lerpf(5.,1.,smoothstep(6.,26.,dist))
+		var score=hit_score(m.kit,bias,dist)
+		var target=actors[m.mark]
+		var sheltered=target.cover and s.behavior.faces(target,origin)
+		if sheltered:score*=1.-.39*proximity(dist)
 		var landing=Landing.sample(s,origin,m.aim_at,minf(.8,score),s.rng.randf(),m.identity,target_height(m.mark))
 		var success=landing.w==Landing.ACTOR
 		s.events.append(["shot",origin,m.aim_at,u.team,lerpf(m.motion.x,2.58,m.motion.y),success,s.tick,m.kit,m.series_step,m.identity,m.mark,landing])
@@ -283,12 +317,12 @@ func advance(s,u):
 		hits[u.team]+=1
 		var unit=owners[m.mark]
 		var person=actors[m.mark]
-		var loss=effect(m.kit,falloff(dist,reach),s.rng.randf())
+		var loss=contact_loss(m.kit,dist,falloff(dist,reach),s.rng.randf())
 		var before=person.hp
 		person.notice_origin=origin
 		person.notice_until=s.tick+14
 		s.Injury.record(person,landing,m.aim_at,target_height(m.mark))
-		s.apply_pressure(unit,person,loss,false,STRESS[m.kit],is_rifle(m.kit))
+		s.apply_pressure(unit,person,loss,false,STRESS[m.kit],is_rifle(m.kit),proximity(dist))
 		endured[unit.team]+=before-person.hp
 	if u.aiming>0 and u.entrench<=0 and not u.waiting:
 		u.state="交火中" if u.last_shot+5>=s.tick else "瞄准中"

@@ -21,6 +21,8 @@ var relief=Relief.new()
 var traffic=preload("res://src/passage.gd").new()
 var behavior=preload("res://src/behavior.gd").new()
 const Formation=preload("res://src/formation.gd")
+const Grenades=preload("res://src/grenades.gd")
+var grenades=Grenades.new()
 const Gear=preload("res://src/gear.gd")
 const Contact=preload("res://src/contact.gd")
 var contact_system=Contact.new()
@@ -112,6 +114,10 @@ class Trooper:
 	var number := -1
 	var home_slot := Vector2.ZERO
 	var kit := 0
+	var grenades:=0
+	var cast=null
+	var try_cast:=0
+	var threw:=-100
 	var ammo := int(Gear.CAPACITY[0])
 	var refill_left := 0
 	var refilling := false
@@ -428,6 +434,7 @@ func _init():
 	preload("res://src/roadside.gd").index_scene(self)
 	behavior.index_scene(self)
 	walls.index_scene(self)
+	grenades.index_scene(self)
 
 func _mark(rect,solid):
 	var a = cell(rect.position)
@@ -503,6 +510,7 @@ func spawn(team,kind,p,lane,amount=0):
 		m.number=i
 		m.identity=u.id*Roster.BLOCK+i
 		Gear.equip(m,Roster.outfit(team,kind,i,lane))
+		m.grenades=Grenades.STOCK if kind==Roster.INF else 0
 		m.duty=Roster.role_of(team,kind,i,lane)
 		var columns=span if i<span else amount-span
 		var lateral=float(i%span)-.5*(columns-1)
@@ -617,6 +625,7 @@ func set_objective(group,p:Vector2,issuer:int=0,point_order=false,defending=fals
 			count+=1
 			continue
 		clear_objective(u)
+		for m in u.people:Grenades.cancel(m,tick)
 		u.mission=task
 		u.auto=true
 		u.care=false
@@ -831,6 +840,10 @@ func follow(u,m,index):
 		planted=false
 	elif evading:
 		if m.evade!=Reflex.SEEK:m.face=m.heading
+	elif m.cast!=null and not spreading and m.relay_role not in [Relay.WAIT,Relay.TRAVEL]:
+		q=m.at
+		m.face=m.at.angle_to_point(m.cast.aim)
+		m.detour.clear()
 	elif m.tracking_step or watching_position:
 		m.face=(m.aim_at-m.at).angle()
 	elif planted:
@@ -926,7 +939,7 @@ func follow(u,m,index):
 	var kneel=attending or stressed or evading or m.settled or u.dug or u.entrench>0. or (u.shock>tick and m.nerve<1.1) or (u.contact and (m.nerve<1.02 or m.cover or m.seek_after>=0))
 	var working=attending or u.entrench>0.
 	if working:m.work_kind=1 if attending else 2
-	if not evading and not moving and not working and not planted and not m.tracking_step and not watching_position and not carrying:
+	if m.cast==null and not evading and not moving and not working and not planted and not m.tracking_step and not watching_position and not carrying:
 		if tick<m.shoulder_until and not m.aim_at.is_finite() and not stressed:
 			m.face=m.at.angle_to_point(m.sightline)
 		elif m.edge!=0 and not m.aim_at.is_finite():m.face=m.edge_view.angle()
@@ -992,12 +1005,14 @@ func recover(u):
 				fallen[u.team]+=1
 	u.morale=minf(100.,u.morale+STEP*((3.5 if not u.contact else .46)+(2.4 if med else 0.)))
 
-func apply_pressure(other,person,points,force,strain=.47,heavy_stagger=false):
+func apply_pressure(other,person,points,force,strain=.47,heavy_stagger=false,close_factor=.0,blast=false):
 	var protection=.59 if other.dug else 1.
-	if person.cover:protection*=.77
+	if blast:protection=1. # The actual blast path already accounts for cover.
+	elif person.cover and (person.notice_until<=tick or behavior.faces(person,person.notice_origin)):protection*=.77
 	if person.lost or person.wounded>0.:return
 	var loss=points*protection
 	var was_fresh=person.hp>=.99
+	Grenades.cancel(person,tick)
 	person.hit_tick=tick
 	other.shock=tick+8
 	behavior.shock(self,other,person.at,.63 if force else strain)
@@ -1008,7 +1023,9 @@ func apply_pressure(other,person,points,force,strain=.47,heavy_stagger=false):
 		person.strain=maxf(person.strain,.73)
 	if person.hp>.0 and not person.helping and not other.waiting:
 		person.hesitate=maxi(person.hesitate,tick+4+int((1.-person.hp)*4))
-		contact_system.release(person,maxi(person.rest,person.hesitate))
+		# Preserve a shot already emitted earlier in this same step. The
+		# hit gate breaks acquisition on the next step before any new shot.
+		if person.fired!=tick:contact_system.release(person,maxi(person.rest,person.hesitate))
 	# Use the fraction of the full squad affected. Identical proportional
 	# losses should not penalize the larger squad more often per person.
 	var relative=10./maxf(8.,other.people.size())
@@ -1022,6 +1039,7 @@ func apply_pressure(other,person,points,force,strain=.47,heavy_stagger=false):
 		contact_system.release(person,tick+10)
 		other.morale=maxf(0.,other.morale-6.*relative)
 		var exit_chance=.07 if heavy_stagger and was_fresh else clampf(.23+loss*.18,.25,.44)
+		exit_chance=lerpf(exit_chance,.52,close_factor)
 		if rng.randf()<exit_chance:
 			person.lost=true
 			person.fall=tick+13
@@ -1060,6 +1078,7 @@ func step():
 	while not resting.is_empty() and resting[0].until<=tick:resting.pop_front()
 	age=tick*STEP
 	occupied.clear()
+	grenades.advance(self)
 	relief.step(self)
 	reflex.begin(self)
 	# Resolve new paths before allocating movement, including a squad

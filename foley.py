@@ -141,3 +141,24 @@ for n in range(2):
         output('valley',filterbank(drum+room(drum,.44),830,'lowpass'),2.1,.82)
 debris=sum(shift(.35*dust(790,6220)*env(.014),rng.uniform(.016,.32)) for _ in range(7))
 output('bloom',np.tanh(.76*kick+.64*dust(93,458)*env(.101,.004)+.81*late+debris*.54),1.68,.78)
+
+# Close passes, grit, and a short outdoor report for the thrown items.
+# These have no fixed tempo. The mixer triggers them from actual contacts.
+rng=np.random.default_rng(1937812)
+for i in range(2):
+    impulse=dust(750,11200)*env(.006,.00008)+.67*note(440+i*190,.009,880)
+    air=signal.chirp(t,2450-i*250,.17,530)*.23+dust(930,5600)*.24
+    air*=np.exp(-((t-.052-i*.013)/.036)**2)
+    output('pass'+str(i),np.tanh(.94*impulse+air+room(impulse,.105)*.6),.33,.79)
+    grit=dust(2200,10300)*env(.009,.0001)+dust(360,2200)*env(.028,.001)*.5
+    taps=sum(shift(dust(1000,4600)*env(.004),rng.uniform(.016,.14))*.25 for k in range(6))
+    chip=grit+taps+(.41*glint(.54) if i else .71*note(153,.035,149))
+    output('chip'+str(i),np.tanh(chip+.57*room(chip,.09)),.31,.86)
+    bass=note(75+9*i,.095,118)+.58*dust(57,225)*env(.139,.004)
+    head=dust(294,3400)*env(.03,.00017)+dust(1740,10200)*env(.009)
+    snap=np.tanh(bass+1.23*head+.65*dust(115,831)*env(.084))
+    echo=room(snap,.316)+.22*shift(filterbank(snap,1900,'lowpass'),.17+i*.043)
+    gravel=sum(shift(grit,rng.uniform(.09,.56))*.095 for k in range(11))
+    output('grenade'+str(i),np.tanh(snap+echo+gravel),1.52,.9)
+tap=.75*note(345,.025,301)+.36*glint(.62)+dust(377,2400)*env(.021)*.69
+output('clink',np.tanh(tap+room(tap,.129)*.56),.36,.91)

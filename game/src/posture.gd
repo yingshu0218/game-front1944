@@ -197,6 +197,7 @@ static func label(u,m):
 	if m.yielding:return "让路"
 	if m.vault:return "翻越围墙"
 	if m.evade!=Reflex.CLEAR:return Reflex.LABEL[m.evade]
+	if m.cast!=null:return "投掷手榴弹"
 	if m.refilling:return "换弹中"
 	if m.seat>=0 and not m.settled and m.spread_until<=0:return "赶往掩体"
 	if m.action.mode and m.lift>.67 and (m.mark>=0 or m.watching>=0 or m.kick>.0):

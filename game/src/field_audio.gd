@@ -9,6 +9,13 @@ const VOICES=40
 const THUNDER=[preload("res://assets/foley/steel0.wav"),preload("res://assets/foley/steel1.wav")]
 const BURST=preload("res://assets/foley/bloom.wav")
 const ECHO=preload("res://assets/foley/valley.wav")
+const PASSES=[preload("res://assets/foley/pass0.wav"),preload("res://assets/foley/pass1.wav")]
+const CHIPS=[preload("res://assets/foley/chip0.wav"),preload("res://assets/foley/chip1.wav")]
+const DETONATION=[preload("res://assets/foley/grenade0.wav"),preload("res://assets/foley/grenade1.wav")]
+const CLINK=preload("res://assets/foley/clink.wav")
+const THROW=preload("res://assets/rustle.wav")
+var pass_tick=-10
+var chip_tick=-10
 var armor_counts=[0,0,0]
 var bank=[]
 var distant=[]
@@ -60,6 +67,8 @@ func stop():
 	cursor=[0,FORE]
 	variations.clear()
 	armor_counts=[0,0,0]
+	pass_tick=-10
+	chip_tick=-10
 	followed_pulses=0
 	heard_cycles=0
 	heard_falls=0
@@ -104,6 +113,35 @@ func armor_mix(view,e):
 		armor_counts[1]+=1
 		emit(front,clip,-10.34-loss,.836+.013*((e[6]*7)%9),pan)
 
+func nearby(view,e):
+	if e.size()<12 or e[5]:return
+	var p=Vector2(e[11].x,e[11].z)
+	var delta=p-view.focus
+	var gap=delta.length()
+	var side=clampf(delta.rotated(view.yaw).x/maxf(3.,gap),-1.,1.)
+	if gap<minf(18.,view.zoom*.49+4.) and e[6]>chip_tick:
+		var hard=int(e[11].w==1.)
+		emit(false,CHIPS[hard],-15.-.53*gap,.83+.037*((e[9]+e[6])%11),side)
+		chip_tick=e[6]
+		return
+	if view.zoom>42. or e[6]<pass_tick+2 or e[1].distance_squared_to(view.focus)<16.:return
+	var close=Geometry2D.get_closest_point_to_segment(view.focus,e[1],p)
+	if close.distance_squared_to(p)<1. or close.distance_squared_to(view.focus)>6.25:return
+	var axis=(close-view.focus).rotated(view.yaw)
+	emit(false,PASSES[e[9]%2],-12.5-axis.length()*2.,.92+.03*(e[6]%7),clampf(axis.x*.86,-1.,1.))
+	pass_tick=e[6]
+
+func thrown_sound(view,e):
+	var offset=e[1]-view.focus
+	var d=offset.length()
+	var pan=offset.rotated(view.yaw).x/maxf(5.,maxf(view.zoom*.5,d))
+	if e[0]=="blast":
+		emit(true,DETONATION[e[3]] if d<56. else ECHO,-5.7-minf(22.,d*.245),.955+.027*(e[6]%5),pan)
+	elif e[0]=="bounce" and d<32.:
+		emit(false,CLINK if e[3] else CHIPS[0],-12.-.38*d,1.08 if e[3] else .72,pan)
+	elif e[0]=="toss" and d<19.:
+		emit(false,THROW,-10.-d*.65,1.23,pan)
+
 func render(view,sim,enabled):
 	if not enabled or sim.events.is_empty():return
 	var room=[]
@@ -114,7 +152,11 @@ func render(view,sim,enabled):
 		if kind=="tank_bloom" or (kind=="vehicle_shot" and e.size()>7):
 			armor_mix(view,e)
 			continue
+		if kind in ["toss","bounce","blast"]:
+			thrown_sound(view,e)
+			continue
 		if kind not in ["shot","cycle","drop"]:continue
+		if kind=="shot":nearby(view,e)
 		var tag=e[9] if kind=="shot" else e[2]
 		var front=follow!=null and sim.contact_system.actors.get(tag)==follow
 		var offset=e[1]-focus
@@ -141,7 +183,7 @@ func render(view,sim,enabled):
 	room.sort_custom(func(a,b):return a[0]<b[0])
 	var sides=[0,0]
 	var limit=2 if follow!=null else 3
-	var level=-17.5 if follow!=null else -13.2
+	var level=-15.4 if follow!=null else -11.8
 	for item in room:
 		var side=int(item[2]>.0)
 		if sides[side]>=limit:continue
@@ -158,6 +200,6 @@ func play_report(event,gap,pan,front,level):
 	var idx=variations.get(key,tag%n)
 	variations[key]=(idx+1)%n
 	var pitch=.967+.007*((event[6]*7+tag*5+event[8]*3+idx)%11)
-	var vol=(-5.8 if front else level-minf(17.,.295*gap))+LOUDNESS[k]
-	var sample0=bank[k][idx] if gap<23. else distant[k]
+	var vol=(-5.8 if front else level-minf(13.,.213*gap))+LOUDNESS[k]
+	var sample0=bank[k][idx] if gap<34. else distant[k]
 	return emit(front,sample0,vol,pitch,pan)

@@ -1,6 +1,7 @@
 extends Node3D
 ## Two mesh densities per uniform share a single procedural pose layout.
-const ROW_BYTES=88
+const ROW_BYTES=92
+const ThrowMesh=preload("res://src/grenade_mesh.gd")
 const Response=preload("res://src/reaction_motion.gd")
 const Reactions=preload("res://src/companions.gd")
 var companion=null
@@ -69,14 +70,14 @@ func _ready():
 		add_child(inst)
 		ranks.append(mm)
 		if i<6:far_batches.append(inst)
-	for i in 16:
+	for i in 18:
 		# Independent prop instances copy the pose index and transform of their
 		# owner, so no extra skeletons, per-frame node allocation or pose clocks.
 		var prop=MultiMesh.new()
 		prop.transform_format=MultiMesh.TRANSFORM_3D
 		prop.use_colors=true
 		prop.use_custom_data=true
-		prop.mesh=load("res://assets/company/prop_%d.res"%i)
+		prop.mesh=load("res://assets/company/prop_%d.res"%i) if i<16 else ThrowMesh.build(i-16)
 		prop.instance_count=320
 		prop.visible_instance_count=0
 		prop.custom_aabb=ranks[0].custom_aabb
@@ -217,7 +218,7 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 	mat.set_shader_parameter("elapsed",preview_time if preview_time>=0 else maxf(0.,sim.age-(1.-alpha)*.1))
 	sync_litters(sim,alpha)
 	var counts=[0,0,0,0,0,0,0,0,0,0,0,0]
-	var equipped=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+	var equipped=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
 	var shade=0
 	var vapours=0
 	if mist_on:vapour_mat.set_shader_parameter("elapsed",maxf(0.,sim.age-(1.-alpha)*.1))
@@ -286,6 +287,26 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 				equipped[slot]+=1
 			var w=shade*ROW_BYTES
 			m.action.write(pixels,w,m,alpha)
+			var time=now-(m.cast.start if m.cast else m.threw-sim.Grenades.WINDUP)
+			var windup=sim.Grenades.WINDUP
+			var recover=sim.Grenades.RECOVER
+			pixels[w+88]=0
+			pixels[w+89]=0
+			pixels[w+90]=0
+			pixels[w+91]=0
+			if not m.lost and m.wounded<=0. and time>=0. and time<windup+recover:
+				if time>=1.8 and time<windup:
+					var held_item=16+u.team
+					var row_at=equipped[held_item]*20
+					var item_buffer=mounts[held_item]
+					for k in 20:item_buffer[row_at+k]=data[j+k]
+					equipped[held_item]+=1
+				# Gather, draw the arm back, release, and follow through.
+				var weight=smoothstep(.0,2.4,time)*(1.-smoothstep(windup+.65,windup+recover,time))
+				pixels[w+88]=roundi(255.*weight)
+				pixels[w+89]=roundi(255.*smoothstep(2.2,5.6,time))
+				pixels[w+90]=roundi(255.*smoothstep(5.6,windup+.4,time))
+				pixels[w+91]=roundi(255.*smoothstep(windup,windup+3.1,time))
 			var progress=sim.Gear.progress(m)
 			if m.refilling:progress=maxf(.0,progress-(1.-alpha)/sim.Gear.REFILL[m.kit])
 			pixels[w+80]=roundi(255.*progress)
@@ -382,7 +403,7 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 	for i in 12:
 		if counts[i]>0:ranks[i].buffer=staging[i]
 		ranks[i].visible_instance_count=counts[i]
-	for i in 16:
+	for i in props.size():
 		if equipped[i]>0:props[i].buffer=mounts[i]
 		props[i].visible_instance_count=equipped[i]
 	if shade>0:

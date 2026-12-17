@@ -7,7 +7,24 @@ const Contact=preload("res://src/contact.gd")
 var rays=[]
 var streams=[]
 var counts=[0,0,0]
+var thrown_mesh=[]
+const ThrowMesh=preload("res://src/grenade_mesh.gd")
 func _ready():
+	for team in 2:
+		var node=MultiMeshInstance3D.new()
+		var items=MultiMesh.new()
+		items.transform_format=MultiMesh.TRANSFORM_3D
+		items.mesh=ThrowMesh.build(team)
+		items.instance_count=48
+		items.visible_instance_count=0
+		items.custom_aabb=AABB(Vector3(-156,-2,-120),Vector3(312,12,240))
+		var casing=StandardMaterial3D.new()
+		casing.vertex_color_use_as_albedo=true
+		casing.vertex_color_is_srgb=true
+		node.multimesh=items
+		node.material_override=casing
+		add_child(node)
+		thrown_mesh.append(items)
 	for i in 3:
 		var inst=MultiMeshInstance3D.new()
 		var mm=MultiMesh.new()
@@ -45,7 +62,7 @@ func _ready():
 
 func reset():
 	rays.clear()
-	for mm in streams:mm.visible_instance_count=0
+	for mm in streams+thrown_mesh:mm.visible_instance_count=0
 
 func remember(view,event):
 	var vehicle=event[0]=="vehicle_shot"
@@ -73,7 +90,7 @@ func remember(view,event):
 	var b=view.point(end,landing.y)
 	if resolved and (b-a).dot(view.point(dir))<=0.:return
 	var rapid=mount or (not vehicle and event.size()>7 and Contact.TRAIN[event[7]]>1)
-	var lit=big or rapid or view.zoom<32. or view.vfx_rng.randf()<(.16 if view.lite else .29)
+	var lit=big or rapid or view.zoom<32. or view.vfx_rng.randf()<(.48 if view.lite else .69)
 	var dust=resolved and landing.w!=Landing.ACTOR and (view.zoom<32. or lit or view.vfx_rng.randf()<.18)
 	if rays.size()>=MAX_COUNT:rays.pop_front()
 	rays.append([a,b,event[6],big,lit,dust,false,false,rapid,start,event[9] if not vehicle else -1,main,mount,event[10] if main else 0,int(landing.w)])
@@ -85,11 +102,43 @@ func show_mesh(i,basis,at,col):
 	streams[i].set_instance_color(k,col)
 	counts[i]+=1
 
+func projectiles(view,s,alpha,now):
+	for mesh in thrown_mesh:mesh.visible_instance_count=0
+	for g in s.grenades.live:
+		if now<g.born:continue
+		var pos=g.previous.lerp(g.position,alpha)
+		var d=Vector2(pos.x,pos.z).distance_to(view.focus)
+		if d>view.zoom*1.35:continue
+		var size=clampf(view.zoom*.073,1.08,4.7)
+		var phase=maxf(.0,now-g.born)
+		var spin=1.48 if g.resting else (.72*phase+g.actor*.4)*(-1 if g.team else 1)
+		var items=thrown_mesh[g.team]
+		var n=items.visible_instance_count
+		if n>=items.instance_count:continue
+		var turn=Basis(Vector3.FORWARD,spin)*Basis(Vector3.UP,spin*.54)
+		items.set_instance_transform(n,Transform3D(turn.scaled(Vector3.ONE*size),pos))
+		items.visible_instance_count=n+1
+		var shade=Vector3(pos.x,.049,pos.z)
+		show_mesh(1,Basis.IDENTITY.scaled(Vector3(.22,.017,.19)*size),shade,Color("474138"))
+		# A brief glint and a short trace follow the interpolated item.
+		# Mark its current position only. Never predict the landing here.
+		var streak=g.position-g.previous
+		if streak.length_squared()>.105:
+			var dir=streak.normalized()
+			var side=dir.cross(Vector3.UP).normalized()
+			if side.length_squared()<.2:continue
+			var h=.021*size
+			show_mesh(0,Basis(streak*.39,side*h,side.cross(dir)*h),pos-streak*.238,Color("e4c78d"))
+		elif not g.resting:continue
+		var hot=Color("f7ce77") if g.due-now>6. else Color("fc8945")
+		show_mesh(1,Basis.IDENTITY.scaled(Vector3.ONE*size*.062),pos+Vector3.UP*.135*size,hot)
+
 func sync(view,s,alpha):
 	var now=s.tick-1.+alpha
 	counts[0]=0
 	counts[1]=0
 	counts[2]=0
+	projectiles(view,s,alpha,now)
 	for k in range(rays.size()-1,-1,-1):
 		var r=rays[k]
 		var time=(now-r[2])*.1+(.094 if r[8] else .056)
@@ -98,12 +147,12 @@ func sync(view,s,alpha):
 		var a:Vector3=r[0]
 		var b:Vector3=r[1]
 		var distance=a.distance_to(b)
-		var lifetime=r[13]*.1 if r[11] else .09+.13*minf(1.,distance/76.)
+		var lifetime=r[13]*.1 if r[11] else .116+.16*minf(1.,distance/76.)
 		var t=clampf(time/lifetime,0.,1.)
 		var dir=(b-a).normalized()
 		var side=dir.cross(Vector3.UP).normalized()
 		var top=side.cross(dir)
-		var fleck=clampf(view.zoom*.00088,.021,.12)*(1.6 if big else 1.)
+		var fleck=clampf(view.zoom*.00118,.024,.153)*(1.6 if big else 1.)
 		# When close-ups hide a foreground actor, hide its stray light and dust.
 		# The primary flash for infantry now moves with the actor's own mesh.
 		if r[10]>=0 and view.ranks.subject!=null and view.ranks.occludes_subject(r[9]):
@@ -131,8 +180,8 @@ func sync(view,s,alpha):
 					view.puff(a+dir*.52,dir*2.51+Vector3.UP*.53,1.89,.21,Color("ffbb59ed"))
 				else:view.puff(a,dir*.44+Vector3.UP*.43,.77 if big else .29,.45 if big else .25,Color(1.,.84,.61,.43))
 		if r[4] and t<1.:
-			var tail=clampf(t-.21,0.,1.)
-			var length=minf(distance*(t-tail),4.3 if big else 2.8)
+			var tail=clampf(t-.29,0.,1.)
+			var length=minf(distance*(t-tail),4.3 if big else clampf(view.zoom*.068,2.95,6.45))
 			if r[11]:
 				length=minf(distance*(t-tail),3.7)
 				fleck*=2.6
@@ -150,7 +199,7 @@ func sync(view,s,alpha):
 				view.puff(b,lift,.49 if wall else .58,.36,Color(color,.65))
 			# A few short-lived flecks let the eye follow the streak to
 			# the exact landing, even against the winter ground.
-			if age<.225 and view.zoom<55.:
+			if age<.225 and view.zoom<68.:
 				for i in (2 if view.lite else 4):
 					var part=Vector3.UP*(1.32+.45*i)+side*(float(i)-1.5)*.88-dir*(1.15 if wall else .32)
 					var q=b+part*age-Vector3.UP*6.*age*age

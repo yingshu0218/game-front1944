@@ -157,6 +157,10 @@ func render_events(audible=true):
 	for event in s.events:
 		if event[0]=="shot":
 			f.bursts.remember(f,event)
+		elif event[0]=="blast":
+			f.grenade_burst(event[1],event[2])
+		elif event[0]=="bounce":
+			f.rebound(event[1],event[2],event[3],event[4])
 		elif event[0]=="impact":
 			f.hit(event[1],event[2])
 			if audible and thud_time<=0 and event[1].distance_to(f.focus)<f.zoom:

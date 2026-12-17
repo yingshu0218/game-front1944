@@ -116,6 +116,7 @@ static func apply(s,team,ids,operation,point=Vector2.INF,defending=false):
 			reset_links(s,u)
 		u.people.erase(m)
 		s.behavior.release(m)
+		s.Grenades.cancel(m,s.tick)
 		s.Stride.reset(m,s.tick)
 		s.contact_system.release(m,s.tick+1)
 		m.detour.clear()

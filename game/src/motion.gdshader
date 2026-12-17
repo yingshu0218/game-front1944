@@ -386,6 +386,10 @@ void vertex(){
 	tilt_body+=.175*bank+.152*crawl*crawl_wave-.12*palm+.029*stop_load;
 	yaw+=.431*glance_turn+falling_side*(.167*brace_hit+.081*recoil0)+tend*(.082-.164*assist_change);
 	yaw+=.153*checking-.11*falling_side*favour;
+	vec4 toss=texelFetch(pose_palette,ivec2(22,row),0);
+	float throwing=toss.r*(1.-work)*(1.-down)*(1.-jump);
+	yaw+=throwing*(.37*toss.g-.68*toss.b)*(1.-.56*prone);
+	torso_angle+=throwing*(.19*toss.b-.069*toss.g);
 	yaw+=.115*away;
 	tilt_body+=.142*away;
 	yaw=mix(yaw,sprawl,smoothstep(.16,.88,fall));
@@ -754,6 +758,7 @@ void vertex(){
 		float fold=change.y*(1.-aim)*(1.-work)*(1.-down)*(1.-jump);
 		float tuck_item=fold*sin(PI*change.x);
 		holder+=vec3(-.056,.128-.073*prone,-.088)*tuck_item;
+		holder+=throwing*vec3(-.073,-.097+.14*prone,-.153);
 		float turn_prop=mix(mix(yaw0+.42*yaw,target_yaw+axial_sway,aim),-.035-.094*arm_pull,transfer_prop*(1.-aim));
 		float incline=mix(pitch0,.014+.07*arm_return,transfer_prop*(1.-aim));
 		turn_prop=mix(turn_prop,-.38,jump)-.39*tuck_item;
@@ -899,6 +904,16 @@ void vertex(){
 			pole=mix(pole,vec3(-.29*fall_dir,-.76,1.19*side),palm_down);
 			pole+=vec3(-.13,-.25,side*.4)*(tend+planting);
 			pole+=vec3(.17,-.49,.39*side)*catch_arm;
+			// The supporting hand keeps the gun. The opposite elbow leads
+			// while winding up, then extends and folds back into the grip.
+			float free_throw=throwing*lead;
+			vec3 arc_point=mix(vec3(.184,-.31,-.149),vec3(-.316,.337,.206),toss.g);
+			arc_point=mix(arc_point,vec3(.513,.226,.045),toss.b);
+			arc_point=mix(arc_point,vec3(.456,-.316,-.197),toss.a);
+			arc_point.y+=.105*prone;
+			hand=mix(hand,shoulder+arc_point,free_throw);
+			pole=mix(pole,vec3(-.38,.22-toss.b,.81),free_throw);
+			palm_lock*=1.-free_throw;
 			vec3 reach=hand-shoulder;
 			float excess=max(0.,length(reach)-.611);
 			shoulder+=reach*(min(.059,excess)*palm_lock/max(.001,length(reach)));
@@ -913,11 +928,12 @@ void vertex(){
 			elbow.y=max(.081,elbow.y);
 			// A planted elbow travels backward as the shoulder moves over it.
 			vec3 on_ground=vec3(crawl_hand.x-.275,.095+.156*folded_arm,.328*side);
-			elbow=mix(elbow,on_ground,.65*prone*(1.-aim)*(1.-down));
+			elbow=mix(elbow,on_ground,.65*prone*(1.-aim)*(1.-down)*(1.-free_throw));
 			if(mat_id==16.){
 				float along=clamp((.801-p.y)/.089,0.,1.1);
 				float close=(1.-lead*max(wave,offer))*(1.-.61*job)*(1.-.81*prone)*(1.-.61*down)*(1.-brace_arm*hands_free);
 				close=mix(close,.89-.32*wrist_curve*lead,palm_lock)*(1.-plant_hand);
+				close=mix(close,.96-.88*toss.b,free_throw);
 				if(medic)close*=.43;
 				// Blend the fingertips from a relaxed curl to an open hand.
 				p.z-=side*(.015+.072*close)*sin(along*1.69);
@@ -930,7 +946,12 @@ void vertex(){
 				p.z+=.021*side*wave*lead;
 				mat_id=1.;
 			}
-			if(limb<4.5)bone(p,n,vec3(0.,1.433,.232*side),shoulder,elbow,.298);
+			if(mat_id==25.) {
+				mat3 grip=pitch(-.52+.83*toss.g-.94*toss.b)*roll(-.12);
+				p=hand+normalize(hand-elbow)*.064+grip*VERTEX;
+				n=grip*NORMAL;
+			}
+			else if(limb<4.5)bone(p,n,vec3(0.,1.433,.232*side),shoulder,elbow,.298);
 			else {
 				vec3 relative=p-vec3(.0,.833,.227*side);
 				vec3 hand_normal=n;

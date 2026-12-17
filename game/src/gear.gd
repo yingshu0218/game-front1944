@@ -2,8 +2,8 @@ extends RefCounted
 ## Game-only timing. Each event in the simulation costs one counter.
 ## All durations use the match clock, including while the camera is offscreen.
 const TRAIN=[1,1,1,10,5,16,8,13,0]
-const CYCLE=[11,24,14,17,16,22,15,20,0]
-const JITTER=[2,3,2,2,2,2,2,2,0]
+const CYCLE=[6,17,8,15,13,19,14,18,0]
+const JITTER=[1,2,1,1,1,1,1,1,0]
 const BEATS=[[1],[1],[1],[1,1,1,1,2],[2],[1],[1,2],[1,1,2],[]]
 const CAPACITY=[9,6,14,27,18,46,23,36,0]
 const REFILL=[21,26,18,28,31,43,24,38,0]
