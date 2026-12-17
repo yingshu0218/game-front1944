@@ -360,7 +360,7 @@ func set_view(dt):
 			env.fog_depth_begin=lerpf(195.,186.25,cinematic)
 			env.fog_depth_end=lerpf(340.,204.,cinematic)
 		focus+=direct.rotated(-yaw)*dt*zoom*.88
-		focus=focus.clamp(Vector2(-78,-48),Vector2(78,48))
+		focus=focus.clamp(Vector2(-100,-48),Vector2(100,48))
 	if zoom<21. or closeup:
 		closeup=zoom<21.
 		for mat in cutaways:

@@ -47,7 +47,6 @@ static func contact_loss(kit:int,distance:float,energy:float,draw:float)->float:
 	var close_bonus=1.09 if kit in [Roster.COMPACT,Roster.US_COMPACT] else (.15 if is_rifle(kit) else .43)
 	return effect(kit,energy,draw)*(1.+close_bonus*proximity(distance))
 
-const REACH=[96.,68.,0.]
 const NONE=-1
 var by_id={}
 var actors={}
@@ -131,6 +130,13 @@ func falloff(d:float,reach:float)->float:
 	var f=clampf(d/reach,0.,1.)
 	return 1.-.49*f*f
 
+static func infantry_quality(d:float,reach:float)->float:
+	# Keep the existing near and middle bands. Extend them with a
+	# lower accuracy tail so a longer sightline is not a flat damage buff.
+	var f=clampf(d/Gear.FIELD,0.,1.)
+	var edge=smoothstep(Gear.FIELD,maxf(Gear.FIELD+24.,reach),d)
+	return (1.-.49*f*f)*(1.-.54*edge)
+
 func release(m,t:int):
 	m.mark=NONE
 	m.watching=NONE
@@ -198,7 +204,7 @@ func cover_throw(s,u,caster):
 		if not active:tag=order.target
 		var from=Corner.origin(s,m)
 		var p=point(s,u.team,tag,from)
-		if not p.is_finite() or not legal(s,from,p,REACH[u.kind]) or p.distance_squared_to(order.aim)>169.:continue
+		if not p.is_finite() or not legal(s,from,p,Gear.REACH[m.kit]) or p.distance_squared_to(order.aim)>169.:continue
 		if m.seat>=0 and not s.behavior.faces(m,p):continue
 		var angle=absf(angle_difference(m.heading,m.at.angle_to_point(p)))
 		if angle>1.17:continue
@@ -241,12 +247,12 @@ func advance(s,u):
 	u.contact=u.shock>s.tick
 	u.range_now=-1.
 	u.aiming=0
-	var reach=REACH[u.kind]
 	var nearest=INF
 	if u.kind==Roster.INF:prepare_throws(s,u)
 	for i in u.people.size():
 		var m=u.people[i]
 		var origin=Corner.origin(s,m)
+		var reach=Gear.REACH[m.kit]
 		var mobile=not u.path.is_empty() and not u.link.hold and not m.settled
 		if m.cast!=null or m.threw+s.Grenades.RECOVER>s.tick:
 			m.lift=move_toward(m.lift,.0,.28)
@@ -337,6 +343,9 @@ func advance(s,u):
 		# hurrying to join the group cannot fire while still in transit.
 		var velocity=m.at.distance_squared_to(m.prev)
 		if not s.Default.can_act(s,u,m,velocity):continue
+		# Outside the normal field band, a bounding member can keep
+		# tracking, but needs to plant both feet before releasing a shot.
+		if dist>Gear.FIELD and velocity>.0016:continue
 		if velocity>.0016:
 			if u.relay.active and (not m.tracking_step or velocity>.026):continue
 			if u.alive>1 and velocity>.0676:continue
@@ -362,7 +371,8 @@ func advance(s,u):
 		m.exchanges+=1
 		rounds[u.team]+=1
 		actions[u.team][m.kit]+=1
-		var bias=(.56+.0044*u.morale)*falloff(dist,reach)
+		var quality=infantry_quality(dist,reach)
+		var bias=(.56+.0044*u.morale)*quality
 		var score=hit_score(m.kit,bias,dist)
 		var target=actors[m.mark]
 		var sheltered=target.cover and s.behavior.faces(target,origin)
@@ -375,7 +385,7 @@ func advance(s,u):
 		hits[u.team]+=1
 		var unit=owners[m.mark]
 		var person=actors[m.mark]
-		var loss=contact_loss(m.kit,dist,falloff(dist,reach),s.rng.randf())
+		var loss=contact_loss(m.kit,dist,quality,s.rng.randf())
 		var before=person.hp
 		person.notice_origin=origin
 		person.notice_until=s.tick+14

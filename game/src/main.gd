@@ -7,7 +7,7 @@ const HUD=preload("res://src/hud.gd")
 const SPEEDS=[.25,.5,1.,2.]
 const SPEED_TEXT=["0.25×","0.5×","1×","2×"]
 const SQUARE=Vector2.ZERO
-const MAX_ORDER=Vector2(71,40)
+const MAX_ORDER=Vector2(90,40)
 const SEED=194407
 enum { WIDE, SQUAD, PERSON, CARE }
 var s
@@ -238,7 +238,12 @@ func overview():
 	disengage()
 	var viewport=get_viewport().get_visible_rect().size
 	f.focus=SQUARE+Vector2(0.,3.)
-	f.zoom=maxf(60.,130./viewport.aspect())
+	# Fit the actual formation, including the aid teams on the outskirts.
+	# Home can return to the tighter village view once both sides move in.
+	var half_width=65.
+	for u in s.units:
+		if u.total()>0:half_width=maxf(half_width,absf(u.visible_center(1.).x)+10.)
+	f.zoom=maxf(60.,2.*half_width/viewport.aspect())
 	f.target_zoom=f.zoom
 	f.target_yaw=.0
 	f.yaw=.0
@@ -672,7 +677,7 @@ func _input(event):
 		assign(loc,false,event.shift_pressed)
 	elif event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 		if individual:f.lens=0
-		f.target_zoom=clampf(f.target_zoom*(.83 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1.2),2.75,116.)
+		f.target_zoom=clampf(f.target_zoom*(.83 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1.2),2.75,maxf(116.,186./get_viewport().get_visible_rect().size.aspect()))
 	elif event.button_index==MOUSE_BUTTON_LEFT and key=="":
 		var best=30.*30.
 		var selected=null

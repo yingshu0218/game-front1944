@@ -2,13 +2,14 @@ extends RefCounted
 ## All squads read the same pre-move positions. Retain numbers and points only,
 ## never references back to the match or squad.
 const Roster=preload("res://src/roster.gd")
-const HOLD=37.
-const RELEASE=43.
-const BUFFER=28.
+const HOLD=56.
+const RELEASE=64.
+const BUFFER=40.
 const ENTRY_BUFFER=9.
 const AID_BUFFER=7.
 const TURN=74
 const ENTRY_TIME=145
+const ENTRY_DISTANCE=23.
 class Link:
 	var center=Vector2.ZERO
 	var gap=INF
@@ -17,6 +18,7 @@ class Link:
 	var hold=false
 	var blocked=false
 	var blocked_at=-1
+	var bound_until=-1
 	var lost_at=-1
 	var permitted=false
 	var origin=Vector2.ZERO
@@ -130,6 +132,15 @@ func assess(s,u):
 	# let the ordinary scheduler allocate another step toward the zone.
 	var settling=c.blocked and (s.tick-c.blocked_at<38 or c.breach or u.mission.entered)
 	var blocked=moving and toward and c.gap<=(RELEASE if settling else HOLD)
+	# On the outer approaches, give covering fire one full turn before
+	# offering a short bound to the squad scheduler. Nobody gets to close
+	# inside the personal buffer without the usual leader authorisation.
+	if blocked and not c.breach and not u.mission.defending and not u.mission.entered and c.gap>BUFFER+2.:
+		var post=u.mission.post
+		var advancing=post<0 or s.owner[post]!=u.team or u.mission.opposed
+		if advancing and c.blocked and s.tick-c.blocked_at>=TURN:
+			c.bound_until=s.tick+TURN
+		if advancing and s.tick<c.bound_until:blocked=false
 	if blocked:
 		if not c.blocked:c.blocked_at=s.tick
 		c.lost_at=-1
@@ -163,7 +174,10 @@ func consider(s,u,peers):
 	if m.avoiding() or m.hesitate>s.tick or m.stagger_until>s.tick:return -INF
 	var wait=s.tick-c.blocked_at
 	var remaining=c.center.distance_to(u.mission.center)-u.mission.radius
-	if wait<38 or remaining>23. or m.at.distance_to(c.center)>10.:return -INF
+	# When both lines still have room, give the covering squad more
+	# time to engage before the leader considers committing to entry.
+	var observe=roundi(lerpf(38.,64.,smoothstep(BUFFER,HOLD,c.gap)))
+	if wait<observe or remaining>ENTRY_DISTANCE or m.at.distance_to(c.center)>10.:return -INF
 	var ready=0
 	var allies=0
 	for peer in peers:

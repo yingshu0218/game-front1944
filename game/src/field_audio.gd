@@ -161,7 +161,10 @@ func render(view,sim,enabled):
 		var front=follow!=null and sim.contact_system.actors.get(tag)==follow
 		var offset=e[1]-focus
 		var gap=offset.length()
-		if not front and gap>minf(126.,view.zoom+82.):continue
+		# Keep distant reports audible from the receiving end too. A
+		# far-off fight elsewhere still leaves the local voices free.
+		if not front and gap>minf(126.,view.zoom+82.):
+			if kind!="shot" or e[2].distance_squared_to(focus)>22.*22.:continue
 		var pan=0. if front else offset.rotated(view.yaw).x/maxf(5.,maxf(view.zoom*.55,gap))
 		if kind=="cycle":
 			if not front and gap>6.:continue
@@ -200,6 +203,6 @@ func play_report(event,gap,pan,front,level):
 	var idx=variations.get(key,tag%n)
 	variations[key]=(idx+1)%n
 	var pitch=.967+.007*((event[6]*7+tag*5+event[8]*3+idx)%11)
-	var vol=(-5.8 if front else level-minf(13.,.213*gap))+LOUDNESS[k]
+	var vol=(-5.8 if front else level-minf(13.,.213*gap)-.09*maxf(.0,gap-86.))+LOUDNESS[k]
 	var sample0=bank[k][idx] if gap<34. else distant[k]
 	return emit(front,sample0,vol,pitch,pan)

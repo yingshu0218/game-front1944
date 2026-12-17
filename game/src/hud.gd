@@ -149,7 +149,7 @@ func start_screen():
 	tx("开始遭遇战",x+64,y+185,24,INK,BOLD)
 	box(Rect2(x+267,y+172,68,27),Color.TRANSPARENT,Color("22281877"),1.)
 	mid("ENTER",x+301,y+185,18,INK,TALL)
-	tx("单机    /    0.31.0",x,h-43,15,Color("d6d8caac"),BOLD)
+	tx("单机    /    "+str(ProjectSettings.get_setting("application/config/version")),x,h-43,15,Color("d6d8caac"),BOLD)
 
 func objective():
 	var s=app.s
@@ -341,6 +341,10 @@ func readout():
 		head+="   /   "+Org.call_sign(m)+"   ·   "+m.duty
 		text=Model.Pose.label(u,m)
 		if not m.lost:text+="     "+Org.condition(m)
+		if m.kit!=Org.BAG and not m.lost and m.wounded<=0.:
+			text+="     射程 %.0f"%Model.Gear.REACH[m.kit]
+			if s.tick-m.fired<24 and m.last_span>.0:
+				text+="     开火距离 %.0f"%m.last_span
 	elif app.view==app.CARE:
 		var j=app.current_job
 		if j:
@@ -357,6 +361,11 @@ func readout():
 	else:
 		text="避弹 %d     隐蔽 %d     掩护 %d     前进 %d"%[u.evading,u.sheltered,u.relay.support_count,maxi(0,u.relay.forward_count-u.relay.settled_count)]
 		if is_finite(u.link.gap) and u.alive:text+="     最近敌距 %.0f"%u.link.gap
+		elif u.alive and s.tick-u.last_shot<24:
+			for m in u.people:
+				if m.fired==u.last_shot and m.last_span>.0:
+					text+="     开火距离 %.0f"%m.last_span
+					break
 	if app.view!=app.CARE and not app.individual:
 		head+="   ·   "+state(u)
 		if u.kind==Org.INF:head+="   /   "+Model.Default.NAME

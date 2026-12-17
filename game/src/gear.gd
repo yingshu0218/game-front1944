@@ -1,6 +1,10 @@
 extends RefCounted
 ## Game-only timing. Each event in the simulation costs one counter.
 ## All durations use the match clock, including while the camera is offscreen.
+# Effective in-game firing limits in roster order. A weapon retains its
+# reach when its owner changes squads or operates independently.
+const FIELD=96.
+const REACH=[168.,176.,124.,104.,160.,204.,100.,196.,0.]
 const TRAIN=[1,1,1,10,5,16,8,13,0]
 const CYCLE=[6,17,8,15,13,19,14,18,0]
 const JITTER=[1,2,1,1,1,1,1,1,0]

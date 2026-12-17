@@ -2,6 +2,7 @@ extends RefCounted
 ## A single sample in the game's stylized target space. The event keeps
 ## both the intended aim (slot 2) and the resolved landing (slot 11).
 ## x/y/z are scene coordinates, w is the surface. No rendering RNG here.
+const Gear=preload("res://src/gear.gd")
 const FLOOR=0
 const WALL=1
 const ACTOR=2
@@ -26,7 +27,7 @@ static func sample(s,origin:Vector2,focus:Vector2,score:float,draw:float,key:int
 		y=height+depth*.13
 	else:
 		var spread=sqrt(clampf((draw-score)/maxf(1.-score,.0001),0.,1.))
-		var width=(.96+2.44*smoothstep(6.,92.,d))*(.21+.79*spread)
+		var width=(.96+2.44*smoothstep(6.,92.,d)+maxf(.0,d-Gear.FIELD)*.024)*(.21+.79*spread)
 		point=focus+across*side*(rim+.19+width*(.5+.5*wobble))+along*depth*(.62+width*1.33)
 		y=.09
 	# Keep the same direction at the playable map boundary.

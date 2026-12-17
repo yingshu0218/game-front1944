@@ -92,7 +92,7 @@ static func cover_focus(s,u,m)->Vector2:
 	if u.alert>s.tick or u.contact:
 		if u.last_focus.is_finite():return u.last_focus
 		# A squad may only have a shared direction for its first frame.
-		return u.pos+Vector2.from_angle(u.look)*s.Contact.REACH[u.kind]
+		return u.pos+Vector2.from_angle(u.look)*s.Gear.REACH[m.kit]
 	return Vector2.INF
 
 func faces(m,focus:Vector2)->bool:
@@ -199,7 +199,7 @@ func allow_space(s,u):
 	if s.tick<u.check_space:return u.contact_hold
 	u.check_space=s.tick+4
 	var forward=(u.path[0]-u.pos).normalized()
-	var limit=42. if u.contact_hold else 37.
+	var limit=s.Coordination.RELEASE if u.contact_hold else s.Coordination.HOLD
 	var nearest=limit*limit
 	var axis=Vector2.ZERO
 	for other in s.units:

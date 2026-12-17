@@ -141,14 +141,19 @@ func guard_controls():
 	assert(s.tick==0 and s.rng.state==state and game.paused)
 	press(KEY_R)
 	press(KEY_ENTER)
-	for i in 60:
+	# A longer opening can delay the first wound. Follow a real casualty
+	# as soon as one is available, without requiring a hit at six seconds.
+	for i in 600:
 		game.step_once()
 		game.s.events.clear()
+		if game.s.injuries[game.team]>0:break
+	var before_watch=game.s.tick
+	assert(game.s.injuries[game.team]>0)
 	var old=game.s.groups[game.team].map(func(u):return u.mission)
 	state=game.s.rng.state
 	await click("injury")
 	assert(game.individual and game.f.actor.wounded>0. and not game.f.actor.lost)
-	assert(game.s.tick==60 and game.s.rng.state==state)
+	assert(game.s.tick==before_watch and game.s.rng.state==state)
 	assert(old==game.s.groups[game.team].map(func(u):return u.mission))
 	press(KEY_R)
 	press(KEY_ENTER)

@@ -52,6 +52,12 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 - `shot_pose.gd` 保留同一位置的姿态和膝部弯曲程度。`low_wall.gd` 校正墙体中心的浮点误差。`motion.gdshader` 在收身时让髋部后移、上身前倾，双手随枪回收。
 - `cover_test.gd` 覆盖持续瞄准、视线中断、局部压制、同伴继续射击、等待交接和单兵墙角还击。
 
+## 交火距离
+
+- `gear.gd` 中的 `REACH` 按随身武器编号取值。索敌、瞄准续接、投弹掩护都使用同一个射程上限。目标离开射程或失去视线会取消余下连射。`contact.gd` 单独计算步兵射击的距离衰减，超过 96 后要等本步位移稳定才能开火，打偏的落点也会随距离展开。
+- `coordination.gd` 只用近处的可见距离控制前进。班组在 56 附近停步，64 为恢复移动的外界限，个人通常保留 40 的间隔。外侧掩护持续一轮后，可以重新参加交替前进。突入仍须由班长或副班长决定。手榴弹独立使用原有投掷范围。
+- `range_test.gd` 逐一检查八种武器的射程边界、越界停火、建筑遮挡与班组推进。另在正常遭遇战中检查双方的首发距离、超出原射程的射击、掩体利用和未命中记录。`encounter_ui_test.gd` 在出现本方伤员后检查跟拍，不再假设第六秒已有伤员。
+
 ## 射击、散开和翻墙
 
 - `shot_pose.gd` 根据已经发生的接触、位移、姿态和掩体选取全身动作。用同一时钟混合骨架、特写镜头和视觉起点。Z 和 C 只切换观察对象。
@@ -69,7 +75,7 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 ```sh
 godot --headless --path game --import
 godot --headless --path game --script res://src/verify.gd
-for name in encounter_ui_test default_behavior_test injury_test formation_test spacing_test grenade_test infantry_response_test medevac_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test landing_test balance_test footing_test passage_test
+for name in encounter_ui_test default_behavior_test injury_test formation_test spacing_test grenade_test infantry_response_test medevac_test range_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test landing_test balance_test footing_test passage_test
 do
     godot --headless --path game --script "$PWD/$name.gd"
 done
