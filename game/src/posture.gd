@@ -163,7 +163,13 @@ static func sample(s,u,m,i):
 		# Preserve crouch and ground contact as the starting pose of a fall.
 		crouch=m.impact_pose.x
 		prone=m.impact_pose.y
-		stoop=move_toward(m.motion.z,0.,.16)
+		# The next footfall never arrives. Keep the loaded stride and
+		# forward lean until the knee buckles instead of returning to idle.
+		var give=smoothstep(.13,.42,m.down)
+		blend=move_toward(m.walking.x,0.,.31*give)
+		run=move_toward(m.walking.y,0.,.31*give)
+		stoop=move_toward(m.motion.z,0.,.26*give)
+		sidestep=lerpf(m.walking.z,.0,give)
 	m.was_carry=m.carry_pose
 	var hauling=m.hand==3 and not dead
 	m.carry_pose.x=move_toward(m.carry_pose.x,1. if hauling else .0,.24)

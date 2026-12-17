@@ -11,7 +11,7 @@ void vertex(){
 	shape=INSTANCE_CUSTOM;
 	cast_axis=mix(vec2(-.794,-1.018),vec2(-1.028,-1.315),winter);
 	float height=shape.w;
-	vec2 size=vec2(2.73)+abs(cast_axis)*height;
+	vec2 size=vec2(2.73+.58*(1.-smoothstep(.43,1.28,height)))+abs(cast_axis)*height;
 	world=VERTEX.xz*size+cast_axis*(height*.49);
 	VERTEX.xz=world;
 }

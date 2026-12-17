@@ -224,6 +224,9 @@ class Trooper:
 	# Capture the incoming pose once. Never infer it again from the moving
 	# camera or the fading locomotion state.
 	var impact_pose := Vector4.ZERO
+	var impact_lift := 0.
+	var impact_fatal := false
+	var fall_start := -1
 	var fall_ticks := 8
 	var collapse := 0
 	var preview_form := -1
@@ -412,6 +415,7 @@ var owner=[-1]
 var events := []
 var dispatch := []
 var winner := -1
+var aftermath := 0.
 var rng := RandomNumberGenerator.new()
 var grid := AStarGrid2D.new()
 var cover_tiles := {}
@@ -775,20 +779,23 @@ func follow(u,m,index):
 		if m.on_bed or m.dragged:
 			m.at=m.job_spot
 			m.heading=rotate_toward(m.heading,m.job_face,.47)
-		if m.down<=0.:
-			Response.begin(self,u,m,index,m.preview_form)
-			m.preview_form=-1
+		if m.fall_start<0 and m.down<=0.:
+			Response.begin(self,u,m,index)
 		m.speed=0.
 		m.brace=0.
-		m.down=move_toward(m.down,1.,1./m.fall_ticks)
-		if m.down>.9999:m.down=1.
-		if m.down>=.66 and m.old_pose.w<.66 and m.hit_tick>=0:
-			events.append(["drop",m.at,m.identity,tick,m.number%2])
+		if tick>m.fall_start:
+			m.down=move_toward(m.down,1.,1./m.fall_ticks)
+			if m.down>.9999:m.down=1.
+		if Response.touched_ground(m,m.old_pose.w) and m.hit_tick>=0:
+			var ground=Response.ground_pose(m,m.down)
+			var landing=m.at+Vector2(ground.x,ground.y).rotated(m.heading)*1.14
+			events.append(["drop",landing,m.identity,tick,m.number%2])
 		m.stride=move_toward(m.stride,0.,.48)
 		m.work_pose=0.
 		m.lift=move_toward(m.lift,0.,.26)
 		m.kick=0.
 		return
+	m.fall_start=-1
 	if m.down>.0 and m.rise_tick<0:m.rise_tick=tick
 	m.down=move_toward(m.down,0.,.154)
 	if m.job!=0 or u.waiting or u.retreat>0 or u.entrench>0. or not u.path.is_empty() or m.hit_tick>=m.look_at_tick:
@@ -1078,6 +1085,9 @@ func apply_pressure(other,person,points,force,strain=.47,heavy_stagger=false,clo
 	other.morale=maxf(0.,other.morale-loss*4.5*relative/person.nerve)
 	if force:events.append(["impact",person.at,true])
 	if person.hp<=0:
+		# Preserve the contact pose before releasing the cover slot, target
+		# or vault. A grenade can arrive before follow(), a bullet after it.
+		Response.begin(self,other,person,other.people.find(person))
 		walls.cancel(person)
 		Reflex.cancel(behavior,person)
 		Relay.clear_member(person)
@@ -1088,12 +1098,26 @@ func apply_pressure(other,person,points,force,strain=.47,heavy_stagger=false,clo
 		exit_chance=lerpf(exit_chance,.52,close_factor)
 		if rng.randf()<exit_chance:
 			person.lost=true
-			person.fall=tick+13
+			person.impact_fatal=true
+			person.fall=tick+person.fall_ticks+2
 			fallen[other.team]+=1
 		else:
 			person.wounded=16.
 			person.hp=0.
 		Reactions.event(self,other,person,person.lost)
+
+# The final shot can decide the match. Finish only the animation under the
+# results panel, without another AI step, medical action or scoring tick.
+func finish_falls(seconds:float)->bool:
+	if winner<0:return false
+	var changed=false
+	for u in units:
+		for m in u.people:
+			if m.fall_start<0 or m.down>=1. or not (m.lost or m.wounded>0.):continue
+			m.down=minf(1.,m.down+seconds/(STEP*m.fall_ticks))
+			changed=true
+	if changed:aftermath+=seconds/STEP
+	return changed
 
 func capture():
 	for n in POSTS.size():

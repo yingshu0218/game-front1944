@@ -1,5 +1,6 @@
 extends RefCounted
 const Relay=preload("res://src/squad_relay.gd")
+const Response=preload("res://src/reaction_motion.gd")
 ## Everyone proposes motion before anyone is steered. Work with both sides of
 ## each pair, including pairs that straddle a cell boundary. Only near neighbours
 ## are retained for the short second pass. Units on a stretcher share its path.
@@ -16,7 +17,7 @@ var bodies={}
 var diversions=0
 
 func note_body(m):
-	if m.down<.5 or m.on_bed or m.dragged:return
+	if m.on_bed or m.dragged or not Response.support_lost(m):return
 	var sign0=m.weight_side
 	var v=Vector2.from_angle(m.heading+sign0*(.64 if m.impact_pose.w==.5 else .18))
 	var p=m.at+Vector2(.29*m.impact_pose.z,sign0*.12).rotated(m.heading)

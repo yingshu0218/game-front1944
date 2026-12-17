@@ -122,6 +122,9 @@ func sample(s,u,m,i):
 	old_low=low
 	old_level=level
 	mode=resolve(s,u,m,i)
+	if m.fall_start==s.tick:
+		firing=false
+		return
 	# Retain the actual knee bend under the pose blend. A low shooter
 	# should never stand half way up while folding back behind a wall.
 	if m.seat<0 or fixed_seat!=m.seat:

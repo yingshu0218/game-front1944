@@ -36,6 +36,8 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 
 - `default_behavior.gd` 只启用 DEFAULT。其余两个枚举值预留，界面没有切换入口。预留位置和实际到位分别判断，最后用本步的实际位置、位移和姿势检查自主射击。空地上的行进动作只在实际移动时生效。
 - `area_order.gd` 区分防区、区域目标与指定地点。防区不吸附到地图据点，不申请突入，独立分队继承原命令。N 清除路线及轮换，保留正在执行的避让和救护。
+- `reaction_motion.gd` 在受击失去行动能力时保存射击姿势、持枪高度、运动趋势和支撑侧。单位的 `down` 在 8 到 17 个模拟步内从 0 走到 1，起身时递减。队友在失衡时就能赶往伤者或绕开，医疗组等身体落稳再接触。结算面板下只补完倒地动作。
+- `fall_motion.gdshaderinc` 给两种模型精度提供相同的髋部、肩部与触地时序。第 15 个纹素的红色通道低三位记录动作编号，第 4 位记录当场阵亡。伤员后续阵亡只停止挣扎。调整触地时刻时需同步 `reaction_motion.gd` 的 `touched_ground`。
 - `injury.gd` 从已有视觉落点估计动作部位，用角色方向区分左右。每行姿态数据 96 字节，第 22 个纹素保存腹、臂、腿和肩部动作强度，第 23 个纹素保存投掷姿态，第 24 个纹素的红色通道保存护头权重，另三个通道依次保存施救者拖行动作、伤员拖行动作和抬肩高度。近景和远景共享相同时间及救护衰减，切换镜头不消耗模拟随机数。部位不参与伤害、救护或存活判定。
 - `default_behavior_test.gd` 检查无任务、有无掩体、双方防守、拆分继承、重新派遣以及整场对局的实际动作。`injury_test.gd` 逐项检查左右侧、动作变化、照护与转运、起身及静止。`encounter_ui_test.gd` 也覆盖 H、Shift 右键、N、B 和 J。
 
@@ -53,6 +55,7 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 - `shot_pose.gd` 记录上次看见目标的位置和当时的立足点。短步调整期间，`simulation.gd` 优先保留上身朝向。`posture.gd` 按上次实际停步的位置判断是否继续卧射。换位、避险和照护优先。
 - `contact.gd` 重新选敌时优先考虑原朝向附近的可见敌人。目标失效会立即撤销剩余发数。两串射击之间受武器恢复时间和最后一发的最小间隔约束。
 - `gear.gd` 用每名士兵的拉栓进度驱动两次音效和 `ranks.gd` 的手腕插值。需要避弹时暂停进度，回到射姿再继续。空枪直接进入换弹。`motion.gdshader` 在计算手肘位置之前把托枪手放在臂长能触及的护木位置。
+- `collapse_test.gd` 检查八种倒地动作、持枪衔接、队友让路、落地声只触发一次、伤员后续阵亡和对局结束时的收尾。
 - `continuity_test.gd` 覆盖五种自动武器的两轮射击、选敌方向、遮挡停火、横挪与离开、受压后继续拉栓和空枪换弹。
 - `cover_test.gd` 覆盖持续瞄准、视线中断、局部压制、同伴继续射击、等待交接和单兵墙角还击。
 
@@ -85,7 +88,7 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 ```sh
 godot --headless --path game --import
 godot --headless --path game --script res://src/verify.gd
-for name in encounter_ui_test default_behavior_test injury_test formation_test spacing_test grenade_test infantry_response_test medevac_test range_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test continuity_test scatter_test landing_test balance_test footing_test passage_test
+for name in encounter_ui_test default_behavior_test injury_test formation_test spacing_test grenade_test infantry_response_test medevac_test range_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test collapse_test continuity_test scatter_test landing_test balance_test footing_test passage_test
 do
     godot --headless --path game --script "$PWD/$name.gd"
 done

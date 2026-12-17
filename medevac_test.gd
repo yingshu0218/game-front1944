@@ -79,6 +79,30 @@ func exposed(team):
 	assert(s.relief.saves[team]==1 and s.relief.secured[team]==1 and not p.lost)
 	assert(p.job==0 and m.job==0 and m.hand==0 and s.relief.jobs.is_empty())
 
+func arriving_during_fall():
+	var f=incident(0)
+	var s=f[0]
+	var p=f[3]
+	var m=f[4]
+	p.fall_start=s.tick-11
+	p.fall_ticks=15
+	p.down=11./15.
+	assert(s.relief.pick(s,f[1],f[2],p))
+	var j=s.relief.jobs[0]
+	assert(j.drag)
+	m.at=m.job_spot
+	m.prev=m.at
+	var face=p.heading
+	for i in 4:
+		advance(s,j)
+		assert(j.phase==Relief.MEET and p.at==START and p.heading==face)
+		assert(not p.dragged and not p.attended and not p.treated and p.hp==0.)
+	assert(p.down==1. and j.prepared==2 and m.work_pose>.9)
+	advance(s,j)
+	assert(j.phase==Relief.GRIP and p.dragged and j.lift==0.)
+	for i in 7:advance(s,j)
+	assert(j.phase==Relief.PULL and p.at==START and p.hp==0.)
+
 func protected_patient():
 	var f=incident(0,false)
 	var s=f[0]
@@ -143,6 +167,7 @@ func handover():
 
 func _initialize():
 	for team in 2:exposed(team)
+	arriving_during_fall()
 	protected_patient()
 	interrupted()
 	handover()

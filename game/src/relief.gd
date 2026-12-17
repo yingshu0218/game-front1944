@@ -36,6 +36,7 @@ class Job:
 	var lift=0.
 	var old_lift=0.
 	var waiting=0
+	var prepared=0
 	func title():
 		if phase==TEND and delivered:return "转移后急救"
 		if phase==PULL and drag.shield==Evac.FREE:return "拖离火线"
@@ -97,6 +98,7 @@ func cancel(s,u):
 func phase(s,j,p):
 	j.phase=p
 	j.since=s.tick
+	j.prepared=0
 
 func solo(s,j):
 	j.bed=false
@@ -247,7 +249,7 @@ func assign(s,u):
 	for other in s.units if u.kind==2 else [u]:
 		if other.team!=u.team or other.hurt==0 or other.aboard:continue
 		for patient in other.people:
-			if patient.lost or patient.wounded<=0. or patient.down<.24:continue
+			if patient.lost or patient.wounded<=0. or not s.Response.support_lost(patient,true):continue
 			if patient.job!=0 and (u.kind!=s.Roster.AID or not local_job(patient)):continue
 			var d=patient.at.distance_squared_to(u.pos)
 			if u.kind==2:
@@ -375,7 +377,14 @@ func update(s,j):
 		for m in j.crew:
 			m.job_face=(j.center-m.at).angle()
 			if m.at.distance_squared_to(m.job_spot)>.10 or not Evac.clear(s,m.at,p.at):here=false
+		if not here:j.prepared=0
 		if here:
+			# Kneel and reach during the last two ticks of settling. Credit
+			# that time only if the medic stays at the same pickup point.
+			# Do not rotate, lift, heal or move a falling patient.
+			if p.down<1.:
+				if j.drag and p.down>=.8:j.prepared=mini(2,j.prepared+1)
+				return
 			# Check the actual pickup point again after the approach. A
 			# casualty can be screened, or a new threat can arrive meanwhile.
 			if u.kind==s.Roster.AID and not j.bed and not j.transferred and not j.checked:
@@ -390,8 +399,9 @@ func update(s,j):
 					helper.job_spot=bedside(s,j.center,helper.at,j.source)
 					return
 			if j.drag:
-				if p.down<.98:return
+				var ready=j.prepared
 				phase(s,j,GRIP)
+				j.since-=ready
 				coupled(j)
 				s.events.append(["cloth",p.at,.9])
 			elif j.bed:

@@ -130,7 +130,8 @@ static func write_pose(buf:PackedByteArray,w:int,m,p:Vector2,angle:float,t:float
 	var rising=m.rise_tick>=0 and t>=m.rise_tick-1. and m.wounded<=0. and not m.lost and down>.0
 	if down>.01 and (m.wounded>0. or rising or (m.lost and m.lost_at>m.hit_tick+12)):
 		var remain=1.-smoothstep(-.4,6.,t-m.lost_at) if m.lost else (smoothstep(.56,1.,down) if rising else 1.)
-		var settled=smoothstep(.61,.96,down)*remain*(1.-m.height)
+		var weight=smoothstep(.61,.96,down) if rising else smoothstep(.80,1.,down)
+		var settled=weight*remain*(1.-m.height)
 		var strain=t*(.28+.014*(identity%7))+identity*.82
 		alive=settled
 		breath=settled*smoothstep(-.77,1.,sin(strain+.37*sin(strain*.413)))*smoothstep(.0,6.,m.wounded)

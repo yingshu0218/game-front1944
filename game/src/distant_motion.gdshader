@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled, specular_disabled;
+#include "res://src/fall_motion.gdshaderinc"
 // Only used when even the full projected character is a few pixels high.
 // This shares the exact meshes, instance indices and pose clock of the
 // detailed view. Reconstruct the silhouette from endpoints, skipping the
@@ -37,7 +38,8 @@ void vertex(){
 	float part=round(mod(UV.x,16.));
 	float side=sign(UV.y);
 	vec3 p=VERTEX, n=NORMAL;
-	float fall=smoothstep(.04,.79,hand.z);
+	float fall=smoothstep(.005,.93,hand.z);
+	vec3 contacts=vec3(0.);
 	float ground=smoothstep(.09,.89,posture.y);
 	float sit=smoothstep(.08,.92,posture.x)*(1.-ground);
 	float work=posture.w*(1.-fall);
@@ -66,18 +68,20 @@ void vertex(){
 		vec4 hit=texelFetch(pose_palette,ivec2(10,row),0);
 		vec4 detail=texelFetch(pose_palette,ivec2(14,row),0);
 		float side0=mix(-1.,1.,detail.g);
-		float form=round(detail.r*255.);
+		float code=round(detail.r*255.);
+		float form=mod(code,8.);
+		contacts=fall_contacts(hand.z,form,step(8.,code),hit.y);
 		float upper=step(.0,-side*side0);
 		settle_leg=(.355*float(form==0.)+.25*float(form==5.))*upper;
 		reach_arm=.224*float(form==7.)*upper-.091*float(form==1.);
 		load_leg=float(form==5.)*upper;
-		if(form==1.)fall=smoothstep(.09,.845,hand.z);
 		heading=mix(-1.,1.,step(.75,hit.w));
-		drift=(.308+.158*float(form==3.))*hit.z*fall;
+		drift=(.308+.158*float(form==3.))*hit.z*smoothstep(0.,.681,hand.z)+heading*.124*contacts.x;
 		tilt=fall*side0*(.156+.42*step(.24,hit.w)*(1.-step(.76,hit.w)));
 		lie=fall*side0*(1.+.49*float(form==4.));
 	}
-	vec3 hip=vec3(drift-.044*sit,mix(.905-.395*sit-.126*crouch-.032*slide*slide,.185,max(ground,fall)),.14*lie);
+	vec3 hip=vec3(drift-.044*sit,mix(.905-.395*sit-.126*crouch-.032*slide*slide,.185,max(ground,contacts.x)),.14*lie);
+	hip.y-=.021*contacts.z;
 	hip.y-=.043*walk_focus+.033*cross_weight;
 	hip.z+=.052*walk_focus*lateral;
 	// Use the same pose weights as the close rig. Only the fine-grained
@@ -142,7 +146,7 @@ void vertex(){
 		}
 	}else{
 		float bow=-.06-.22*step0.x-.179*sit-.254*crouch-.09*focus-.256*work;
-		bow=mix(mix(bow,-1.322,ground),-1.58*heading,fall);
+		bow=mix(mix(bow,-1.322,ground),-1.58*heading,contacts.y);
 		float turn=mix((.245*focus+.125*slide)*(1.-ground),tilt,fall);
 		turn+=walk_focus*(.065*lateral-.073*slide);
 		bow+=.088*walk_focus;

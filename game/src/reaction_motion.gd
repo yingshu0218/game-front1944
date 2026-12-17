@@ -5,11 +5,22 @@ enum Shape { CURL, SIT, KNEES, TRIP, SHOULDER, BACK, ELBOW, REACH }
 const LABEL=["收膝侧卧","后坐倒下","屈膝前倾","踉跄扑地","侧身落肩","仰卧屈腿","伏地收臂","伸手撑地"]
 const FORWARD=[.5,0.,1.,1.,.5,0.,1.,1.]
 
-static func begin(s,u,m,index:int,clip:int=-1):
+static func begin(s,u,m,index:int):
+	var clip=m.preview_form
+	m.preview_form=-1
+	m.fall_start=s.tick
+	m.impact_fatal=m.lost
+	m.impact_lift=m.lift
+	# A casualty struck again while getting up still has the same support
+	# side. Keep the original pose and the fraction still on the ground.
+	m.rise_tick=-1
+	m.angular_rate=0.
+	if m.down>0.:return
 	var code=absi(index*37+u.id*19+maxi(0,m.hit_tick)*13+int(100.*m.nerve))
 	var stride=clampf(maxf(m.walking.y,m.speed*.207),.0,1.)
-	var prone=m.motion.y
-	var bent=m.motion.x
+	var pose=m.action.pose(m,1.)
+	var prone=pose.y
+	var bent=pose.x
 	var side=1. if cos(m.step_cycle-1.38)>=0. else -1.
 	if absf(m.walking.z)>.28:side=signf(m.walking.z)
 	elif stride<.25:side=1. if code%2 else -1.
@@ -28,10 +39,37 @@ static func begin(s,u,m,index:int,clip:int=-1):
 	m.collapse=variant
 	m.weight_side=side
 	m.impact_pose=Vector4(bent,prone,stride,FORWARD[variant])
-	m.fall_ticks=(5 if prone>.56 else (7 if bent>.48 else 9))+int(variant in [Shape.SIT,Shape.KNEES,Shape.REACH])
-	m.angular_rate=0.
-	# Keep a resting body in a single orientation when care turns into loss.
-	m.rise_tick=-1
+	# One fixed-step clock drives the limbs, camera, ground sound and
+	# hand-off to rescuers. Time includes the last slide of the limbs.
+	m.fall_ticks=(8 if prone>.56 else (12 if bent>.48 else 14))+code%2
+	if variant in [Shape.SIT,Shape.KNEES,Shape.REACH]:m.fall_ticks+=2
+
+# Others notice the buckle before contact. The time needed to clear a
+# path or call a medic must not scale with the last roll of the shoulders.
+static func support_lost(m,first_notice=false)->bool:
+	var ticks=3 if m.impact_pose.y>.56 else (4 if m.impact_pose.x>.48 else 5)
+	if first_notice:ticks=ceili(ticks*.5)
+	return roundi(m.down*m.fall_ticks)>=ticks
+
+static func touched_ground(m,previous:float)->bool:
+	# Same contact marker as fall_contacts in fall_motion.gdshaderinc.
+	var contact=.69
+	if m.collapse==Shape.SIT:contact=.51
+	elif m.collapse==Shape.REACH and not m.impact_fatal:contact=.78
+	contact=lerpf(contact,.47,smoothstep(.12,.78,m.impact_pose.y))
+	return previous<contact and m.down>=contact
+
+# Project the hip slide and the long axis of the resting body onto the
+# snow. Keep the feet at the original position until the load transfers.
+static func ground_pose(m,phase:float)->Vector3:
+	var roll=m.impact_pose.w==.5
+	var forward=1. if m.impact_pose.w>.75 else -1.
+	var travel=m.impact_pose.z
+	var shoulder=m.collapse==Shape.SHOULDER
+	var slide=travel*(.466 if m.collapse==Shape.TRIP else .308)
+	var angle=.18+.117*travel+(.28 if roll else 0.)+(.25 if shoulder else 0.)
+	var cross=.097+(.09 if roll else 0.)+(.105 if shoulder else 0.)
+	return Vector3(slide+.124*forward,cross*m.weight_side,angle*m.weight_side)*smoothstep(.16,.86,phase)
 
 # Hold the heading for a few seconds between changes of attention.
 # Time and identity are sufficient, leaving the match RNG untouched.
@@ -77,7 +115,9 @@ static func sample(s,u,m,index:int,pace:float,dead:bool):
 	m.check_side=move_toward(m.check_side,glance,.226 if available else .42)
 
 static func write(buf:PackedByteArray,w:int,m,a:float):
-	buf[w+56]=m.collapse
+	# Bit 3 describes the original impact. Bleeding out later must not
+	# change the resting pose or replay a fall.
+	buf[w+56]=m.collapse+(8 if m.impact_fatal else 0)
 	buf[w+57]=255 if m.weight_side>0. else 0
 	buf[w+58]=roundi(255.*lerpf(m.was_protect,m.protect,a))
 	buf[w+59]=127+roundi(127.*lerpf(m.was_check,m.check_side,a))

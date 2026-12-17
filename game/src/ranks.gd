@@ -337,7 +337,11 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 			pixels[w+6]=roundi(pose.z*255.)
 			pixels[w+7]=roundi(work*255.)
 			var down=lerpf(m.old_pose.w,m.down,alpha)
-			pixels[w+8]=roundi(lerpf(m.old_lift,m.lift,alpha)*255.)
+			var lift=lerpf(m.old_lift,m.lift,alpha)
+			if m.fall_start>=0 and (m.lost or m.wounded>0.):
+				lift=lerpf(m.old_lift,m.impact_lift,alpha) if sim.tick==m.fall_start else m.impact_lift
+				lift*=1.-smoothstep(.06,.48,down)
+			pixels[w+8]=roundi(lift*255.)
 			pixels[w+9]=roundi(response_phase(m,sim.tick,alpha)*255.)
 			pixels[w+10]=roundi(down*255.)
 			pixels[w+11]=roundi(lerpf(m.previous_gesture,m.gesture,alpha)*127.)+127
@@ -371,8 +375,9 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 			pixels[w+41]=roundi(255.*start.y)
 			pixels[w+42]=roundi(255.*start.z)
 			pixels[w+43]=roundi(255.*start.w)
-			Reactions.write_pose(pixels,w,m,p,angle,now,down,id,width)
-			sim.Injury.write_pose(pixels,w,m,now)
+			var pose_time=now+sim.aftermath if m.fall_start>=0 else now
+			Reactions.write_pose(pixels,w,m,p,angle,pose_time,down,id,width)
+			sim.Injury.write_pose(pixels,w,m,pose_time)
 			Response.write(pixels,w,m,alpha)
 			if idx>=6 and (move.x>.02 or rest>.0) and pose.y<.34:
 				var right=Footing.anchor(m.right_plant,stride,1,move.y,p,angle,width)
@@ -406,6 +411,13 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 				pads[k+13]=sn
 				pads[k+14]=lerpf(lerpf(-.084,.376,pose.x),cos(stride+.42)*(.37+.17*move.y),move.x)*(1.-pose.y)
 				pads[k+15]=lerpf(1.98-.43*pose.x-.19*pose.z-.227*move.y,.424,maxf(down,pose.y))
+				if down>0. and not m.on_bed:
+					var ground=Response.ground_pose(m,down)*(1.-pull.y)
+					pads[k+3]+=width*(c*ground.x-sn*ground.y)
+					pads[k+11]+=width*(sn*ground.x+c*ground.y)
+					pads[k+12]=cos(angle+ground.z)
+					pads[k+13]=sin(angle+ground.z)
+					pads[k+14]*=1.-down
 				shade+=1
 	for i in 12:
 		if counts[i]>0:ranks[i].buffer=staging[i]

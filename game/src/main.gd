@@ -611,7 +611,10 @@ func _process(delta):
 		if p!=Vector2.ZERO:disengage()
 		f.direct=p.normalized()
 		f.target_yaw+=dt*1.52*(float(Input.is_key_pressed(KEY_Q))-float(Input.is_key_pressed(KEY_E)))
-	if paused or confirm!="" or s.winner>=0:
+	if s.winner>=0 and s.finish_falls(dt):
+		f.set_view(dt)
+		f.sync_infantry(1.)
+	elif paused or confirm!="" or s.winner>=0:
 		f.set_view(dt)
 	else:
 		var advance=dt*SPEEDS[speed]
