@@ -6,11 +6,14 @@ const LABEL=["","站姿射击","跨步射击","蹲姿射击","双膝跪射","单
 const READY=["","站姿瞄准","跨步瞄准","蹲姿瞄准","双膝跪姿","单膝跪姿","低身跪姿","卧姿瞄准","侧卧瞄准","行进瞄准","侧移瞄准","墙顶依托","墙角探身","树侧探身"]
 const OPEN=[STAND,KNEEL,SQUAT,STRIDE,REVERSE,STAND,BOTH,SQUAT,STRIDE]
 const LOW=[KNEEL,BOTH,SQUAT,REVERSE,SQUAT]
+const STANCE_HEIGHT=Vector4(.04,.22,.84,1.)
 var mode=NONE
 var chosen=NONE
 var serial=0
 var focus_at=-100
 var fixed_at=-100
+var fixed_seat=-1
+var cover_sit=.58
 var held=false
 var high=Vector4.ZERO
 var old_high=Vector4.ZERO
@@ -19,6 +22,9 @@ var old_low=Vector4.ZERO
 var level=1.2
 var old_level=1.2
 var firing=false
+
+static func rest_height(top:float)->float:
+	return clampf(.57-(top-1.2)*.8,.16,.76)
 
 static func eased(a:Vector4,b:Vector4,rate:float):
 	# Each weight has a separate release, but two poses cannot contribute
@@ -30,8 +36,9 @@ static func eased(a:Vector4,b:Vector4,rate:float):
 func resolve(s,u,m,i):
 	var t=s.tick
 	var walking=m.at.distance_squared_to(m.prev)>.002
-	var engaged=m.mark>=0 or m.watching>=0 or m.fired==t
-	if m.vault or m.lost or m.wounded>0. or m.job or m.hand or m.helping or m.yielding or m.work_pose>.07 or m.down>.01 or m.avoiding() or m.brace>.12 or m.spread_until>t or m.relay_role in [s.Relay.TRAVEL,s.Relay.WAIT] or not s.behavior.Corner.can_show(m):
+	var engaged=m.mark>=0 or m.watching>=0 or m.fired==t or t<m.shoulder_until
+	var leaving=s.behavior.Corner.leaving(s,m)
+	if m.vault or m.lost or m.wounded>0. or m.job or m.hand or m.helping or m.yielding or m.work_pose>.07 or m.down>.01 or m.avoiding() or m.brace>.12 or m.spread_until>t or leaving or not s.behavior.Corner.can_show(m):
 		held=false
 		return NONE
 	if not engaged:
@@ -40,7 +47,7 @@ func resolve(s,u,m,i):
 	focus_at=t
 	# A new foot plant starts a new phrase. Preserve the chosen silhouette
 	# while the eyes change focus or a sequence pauses briefly.
-	if not held:
+	if not held and (m.seat<0 or m.seat!=fixed_seat):
 		serial+=1
 		var key=i*7+u.id*13+serial*5+int(m.nerve*100.)
 		var choices=LOW if m.preference==s.Pose.LOW or m.strain>.56 else OPEN
@@ -48,9 +55,15 @@ func resolve(s,u,m,i):
 		if selection==chosen:selection=choices[(key+1)%choices.size()]
 		chosen=selection
 		fixed_at=t
-		held=true
+	fixed_seat=m.seat
+	held=true
 	if m.edge==s.behavior.Corner.LOOK:return CORNER
-	if m.barrier==2:return TREE
+	if m.barrier==2:
+		# The tree supplies the lateral lean independently of the legs.
+		# Keep the heavier prop on a planted two-knee pose throughout
+		# the lean. Other actors retain their own stance at this trunk.
+		if m.kit in [s.Roster.SUPPORT,s.Roster.US_SUPPORT]:return BOTH
+		return chosen if chosen in [SQUAT,BOTH,KNEEL,REVERSE] else TREE
 	if m.barrier==1:
 		var cap=s.walls.support(m)
 		if cap>.0:
@@ -72,6 +85,16 @@ func sample(s,u,m,i):
 	old_low=low
 	old_level=level
 	mode=resolve(s,u,m,i)
+	# Retain the actual knee bend under the pose blend. A low shooter
+	# should never stand half way up while folding back behind a wall.
+	if m.seat<0 or fixed_seat!=m.seat:
+		cover_sit=.58
+	elif m.barrier==1 and mode!=NONE:
+		match mode:
+			MANTLE:cover_sit=rest_height(level)
+			STAND,STRIDE,SQUAT,BOTH:cover_sit=STANCE_HEIGHT[mode-STAND]
+			REVERSE:cover_sit=.96
+			_:cover_sit=.74
 	firing=mode!=NONE and s.tick-m.fired<3 and m.lift>.74
 	var stance=Vector4.ZERO
 	var weight=Vector4.ZERO
@@ -104,8 +127,8 @@ func pose(m,a:float)->Vector4:
 	var b=old_high.lerp(high,a)
 	var c=old_low.lerp(low,a)
 	var amount=clampf(b.x+b.y+b.z+b.w+c.x+c.y+c.w,.0,1.)*(1.-p.y)
-	var height=clampf(.57-(lerpf(old_level,level,a)-1.2)*.8,.16,.76)
-	p.x=clampf(p.x*(1.-amount)+(.04*b.x+.22*b.y+.84*b.z+b.w+height*c.x+.96*c.y+.12*c.w)*(1.-p.y),.0,1.)
+	var height=rest_height(lerpf(old_level,level,a))
+	p.x=clampf(p.x*(1.-amount)+(STANCE_HEIGHT.dot(b)+height*c.x+.96*c.y+.12*c.w)*(1.-p.y),.0,1.)
 	p.z*=1.-amount
 	return p
 

@@ -106,6 +106,8 @@ func release(m):
 	m.barrier=0
 	m.rest_until=0
 	m.expose_at=0
+	m.hide_until=-1
+	m.shoulder_until=-1
 	if m.seat>=0:
 		corner.reserve(m.seat,-1)
 		taken.erase(m.seat)
@@ -338,7 +340,7 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 		if m.seat<0 and m.hesitate-s.tick<=3 and m.strain>.25:
 			m.hesitate=s.tick
 		else:return m.at
-	if u.alert<=s.tick and not u.contact and not (s.Default.guarding(u) and u.mission.contains(u.pos)):
+	if not Corner.on_watch(s,u,m) and not (s.Default.guarding(u) and u.mission.contains(u.pos)):
 		m.seek_after=-1
 		if m.seat>=0:
 			release(m)
@@ -353,7 +355,7 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 		var waiting=advancing and not u.contact_hold
 		# A stuck member can rejoin the moving group after losing focus.
 		# Stagger releases, preserve reserved spaces for those still active.
-		if u.auto and not s.Default.guarding(u) and m.settled and u.contact and u.shift_after<=s.tick and m.mark==-1 and m.watching==-1 and s.tick>m.seat_until+7 and s.tick-m.fired>39 and u.aiming>0:
+		if u.auto and not s.Default.guarding(u) and m.settled and u.contact and u.shift_after<=s.tick and m.mark==-1 and m.watching==-1 and s.tick>m.seat_until+7 and s.tick-m.fired>39 and u.aiming>0 and s.tick>=m.hide_until and m.refill_left==0:
 			release(m)
 			m.recheck=s.tick+21+index%5
 			u.shift_after=s.tick+11

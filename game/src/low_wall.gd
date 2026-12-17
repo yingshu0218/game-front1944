@@ -63,6 +63,9 @@ func index_scene(s):
 	for i in s.behavior.bounds:
 		var c=s.behavior.bounds[i].get_center()
 		var p=Vector2(c.x,c.z)
+		# Reconstructing a center from the two faces can leave a small
+		# float error. Map props are authored on whole grid coordinates.
+		if p.distance_squared_to(p.round())<.000001:p=p.round()
 		if centers.has(p):by_slot[i]=centers[p]
 
 # Evaluate the projection against the actual finite wall, including

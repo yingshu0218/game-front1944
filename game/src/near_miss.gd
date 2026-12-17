@@ -92,6 +92,26 @@ func start(m,kind:int,t:int,span:int):
 	m.evade_until=t+span
 	counts[kind]+=1
 
+# A nearby trace is a local stimulus, not an instruction to the entire
+# unit. A light cue only affects the upper body. While down, further cues
+# postpone the next look without replaying the initial flinch.
+static func under_cover(s,u,m)->bool:
+	if not u.auto or not m.settled or m.seat<0 or m.avoiding() or m.preference!=s.Pose.FREE:return false
+	if not (s.behavior.bounds.has(m.seat) or s.behavior.corner.exits.has(m.seat)):return false
+	if not s.behavior.faces(m,m.near_from):return false
+	var t=s.tick
+	var hidden=t<m.hide_until
+	var pressure=m.near_peak>.84*m.nerve or m.near_load>.82*m.nerve
+	if pressure or hidden:
+		var gap=6+(m.identity*7+int(m.nerve*19.))%5+roundi(3.*m.near_load/m.nerve)
+		m.hide_until=maxi(m.hide_until,t+gap)
+		m.seat_until=maxi(m.seat_until,m.hide_until+12)
+	if not hidden and (pressure or t>=m.evade_next):
+		m.evade_side=-1. if Vector2.from_angle(m.heading).cross(m.near_point-m.at)>0. else 1.
+		m.flinch=maxf(m.flinch,.46 if pressure else .14+.16*m.near_peak)
+		m.evade_next=t+11+m.identity%5
+	return true
+
 func respond(s,u,m,i:int):
 	var t=s.tick
 	var variation=(u.id*13+i*7+int(m.stamina*25.))%5
@@ -171,7 +191,7 @@ func prepare(s,u):
 					s.behavior.release(m)
 					m.recheck=t+9
 				m.evade=CLEAR
-		if m.near_peak>0.:
+		if m.near_peak>0. and not under_cover(s,u,m):
 			var escalate=m.evade in [DUCK,TUCK] and m.near_load>1.18*m.nerve and m.seat<0 and not u.dug and m.motion.y<.28 and t-m.evade_at>=2 and u.stance==s.Pose.FREE and u.retreat<=0.
 			if (m.evade==CLEAR and t>=m.evade_next) or escalate:respond(s,u,m,i)
 			elif m.evade==CLEAR and m.near_peak>.68 and m.flinch<.03 and m.motion.y<.24:
@@ -179,7 +199,7 @@ func prepare(s,u):
 				# never reset an actor's full fall or extend the recovery.
 				m.flinch=.57
 				m.evade_side=-1. if Vector2.from_angle(m.heading).cross(m.near_point-m.at)>0. else 1.
-			m.near_peak=.0
+		m.near_peak=.0
 		m.near_load=maxf(.0,m.near_load-.062)
 		if m.avoiding():paused+=1
 	return paused

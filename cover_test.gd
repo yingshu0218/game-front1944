@@ -67,6 +67,8 @@ func perpendicular_walls():
 func geometry():
 	var s=Sim.new()
 	var b=s.behavior
+	for i in b.bounds:
+		if b.source[i] in ["石墙旁","柴垛旁"]:assert(s.walls.by_slot.has(i))
 	var count=0
 	var m=Sim.Trooper.new()
 	for i in b.corner.exits:
@@ -185,7 +187,154 @@ func encounter():
 	assert(covered_teams.size()==2)
 	print("Live encounter. Visible events ",count," corner shots ",corner," low/tree ",actions.slice(1)," returns ",b.corner.returns," paired frames ",response," reserved travel ",to_cover,"/",transfers," PASS")
 
+# Use the ordinary match clock and actor updates. A pair sharing one unit
+# sees a stationary test target across a straight section of low cover.
+func sustained_fire():
+	var s=Sim.new()
+	s.rng.seed=13
+	var p=Vector2(-40.,-96.)
+	var u=s.spawn(0,0,p,1)
+	var other=s.spawn(1,0,p+Vector2(31.,.0),1)
+	u.people.resize(2)
+	other.people.resize(1)
+	other.waiting=true
+	var target=other.people[0]
+	target.hp=100.
+	target.at=other.pos
+	target.prev=other.pos
+	target.slot=Vector2.ZERO
+	assert(s.sight.clear(p,other.pos))
+	u.alert=50
+	u.last_focus=other.pos
+	s.behavior=preload("res://src/behavior.gd").new()
+	var b=s.behavior
+	var wall=Rect2(p+Vector2(.8,-5.),Vector2(.7,10.))
+	for i in 2:
+		var actor=u.people[i]
+		actor.slot=Vector2(.0,-2.5+i*5.)
+		actor.at=p+actor.slot
+		actor.prev=actor.at
+		actor.nerve=1.
+		Sim.Gear.equip(actor,Sim.Roster.SEMI)
+		b.add(s,actor.at,"石墙旁",{},Vector2.LEFT,wall)
+	b.corner.index_slots(b)
+	s.refresh_numbers()
+	s.contact_system.prepare(s)
+	for actor in u.people:
+		b.choose(s,u,actor,actor.at)
+		assert(actor.seat>=0)
+	var m=u.people[0]
+	var buddy=u.people[1]
+	var spot=m.seat
+	var last=-100
+	var stance=-1
+	for step in 65:
+		s.step()
+		s.events.clear()
+		if last>0:
+			assert(m.rise>.93 and m.lift>.94 and m.seat==spot and m.action.mode==stance)
+		if m.fired==s.tick:
+			assert(s.tick-last>=Sim.Gear.CYCLE[m.kit]-Sim.Gear.JITTER[m.kit])
+			last=s.tick
+			stance=m.action.mode
+		if m.exchanges>=3:break
+	assert(m.exchanges==3 and buddy.exchanges>=2)
+	# A momentary obstruction breaks the lock without lowering the gun.
+	var sight=s.sight
+	s.sight=preload("res://src/sight.gd").new()
+	s.sight.add(Rect2(p+Vector2(12.,-8.),Vector2(1.,16.)))
+	for _frame in 5:
+		s.step()
+		s.events.clear()
+		assert(m.mark<0 and m.watching<0 and m.fired<s.tick)
+		assert(m.lift>.94 and m.action.mode==stance)
+	s.sight=sight
+	# A light cue, a cluster at one position, then a gap. The other
+	# member must still be able to act while the first remains hidden.
+	s.reflex.notice(s,other.pos,m.at+Vector2(1.81,.0),1,false)
+	s.step()
+	assert(m.hide_until<=s.tick and m.rise>.9)
+	var before=buddy.exchanges
+	var expiry=0
+	for j in 23:
+		if j%4==0:s.reflex.notice(s,other.pos,m.at+Vector2(.25,.0),1,false)
+		s.step()
+		s.events.clear()
+		assert(m.seat==spot and m.fired<s.tick and m.mark<0 and m.watching<0)
+		assert(m.hide_until>s.tick and m.hide_until>=expiry)
+		expiry=m.hide_until
+		if j>=4:assert(m.rise==.0 and m.flinch==.0 and m.cover)
+		assert(buddy.hide_until<=s.tick)
+	assert(buddy.exchanges>before)
+	for _frame in 50:
+		s.step()
+		s.events.clear()
+		if s.tick<expiry:assert(m.rise==.0 and m.fired<s.tick)
+		if m.fired==s.tick:break
+	assert(m.fired==s.tick and m.rise>.74 and m.lift>.94 and m.seat==spot)
+	assert(m.action.mode==stance and m.aim_at.is_finite())
+	# A cancelled handoff must not produce a lower/raise cycle.
+	u.relay.join(s,m,u.relay.moving_side)
+	for j in 2:
+		s.step()
+		assert(m.relay_role==Sim.Relay.WAIT and m.fired<s.tick)
+		assert(m.lift>.94 and m.rise>.94 and m.action.mode==stance)
+	Sim.Relay.clear_member(m)
+	s.step()
+	assert(m.lift>.94 and m.rise>.94 and m.seat==spot)
+	print("Sustained aim, missed sight, individual pressure, uninterrupted neighbour and return PASS")
+
+# The last active member cannot rely on a teammate to keep the shared
+# alert alive during the return trip around a corner.
+func corner_recovery():
+	var s=Sim.new()
+	s.rng.seed=715
+	var p=Vector2(-40.,-96.)
+	var u=s.spawn(0,0,p,1)
+	var other=s.spawn(1,0,p+Vector2(31.,.0),1)
+	for unit in [u,other]:
+		unit.people.resize(1)
+		unit.people[0].at=unit.pos
+		unit.people[0].prev=unit.pos
+		unit.people[0].slot=Vector2.ZERO
+	other.waiting=true
+	other.people[0].hp=100.
+	var m=u.people[0]
+	m.nerve=1.
+	u.alert=40
+	u.last_focus=other.pos
+	s.behavior=preload("res://src/behavior.gd").new()
+	var b=s.behavior
+	var wall=Rect2(p+Vector2(.85,-5.),Vector2(4.,6.))
+	s.sight.add(wall)
+	b.add(s,p,"建筑墙角",{},Vector2.LEFT,wall,true)
+	b.corner.exits[0]=p+Vector2(.0,2.57)
+	b.corner.index_slots(b)
+	s.refresh_numbers()
+	s.contact_system.prepare(s)
+	b.choose(s,u,m,p)
+	assert(m.seat==0)
+	for j in 80:
+		s.step()
+		s.events.clear()
+		if m.exchanges>0:assert(m.edge==Cover.LOOK and absf(m.peek)>.74)
+		if m.exchanges>=2:break
+	assert(m.exchanges==2)
+	s.reflex.notice(s,other.pos,m.at+Vector2(.22,.0),1,false)
+	var tucked=false
+	for frame in 80:
+		s.step()
+		s.events.clear()
+		if frame==0:assert(m.edge==Cover.BACK)
+		if m.edge==Cover.TUCKED:tucked=true
+		assert(m.seat==0)
+		if m.exchanges>2:break
+	assert(tucked and m.exchanges==3 and m.edge==Cover.LOOK)
+	print("Solo corner, held sight, full withdrawal and reacquisition PASS")
+
 func _initialize():
+	corner_recovery()
+	sustained_fire()
 	perpendicular_walls()
 	geometry()
 	diversion()

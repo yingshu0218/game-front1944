@@ -84,17 +84,37 @@ func usable(s,b,i,direction:Vector2):
 	var outside=exit+root.direction_to(exit)*EYE_SHIFT
 	return not s.sight.clear(root,root+direction*9.) and s.sight.clear(outside,outside+direction*6.)
 
+# The weapon clock only controls when another shot can occur. Exposure
+# lasts across shots, ending on local pressure, a refill or a change of task.
+static func on_watch(s,u,m)->bool:
+	if u.contact or u.alert>s.tick:return true
+	if not m.settled or m.hide_until<0:return false
+	# A solo actor has no teammate to renew the group alert. Allow one
+	# check after the lull, including both walks around a corner.
+	return s.tick<m.hide_until+(38 if m.edge!=FREE else 14)
+
+static func withdrawing(s,m)->bool:
+	return m.hide_until>s.tick or m.refill_left>0 or m.evade!=s.Reflex.CLEAR or m.hesitate>s.tick or m.stagger_until>s.tick or m.brace>.1
+
+# A provisional relay can be cancelled before the first step. Keep a
+# planted pose while waiting. Contact still prohibits firing in WAIT.
+static func waiting_aim(s,m)->bool:
+	return m.relay_role==s.Relay.WAIT and m.settled and (m.barrier or m.edge==LOOK) and s.tick<m.shoulder_until and not withdrawing(s,m)
+
+static func leaving(s,m)->bool:
+	return m.relay_role==s.Relay.TRAVEL or (m.relay_role==s.Relay.WAIT and not waiting_aim(s,m))
+
 func pose(s,u,m,index,q:Vector2)->Vector2:
 	m.was_peek=m.peek
 	var target=.0
 	var t=s.tick
-	var allowed=m.seat>=0 and m.settled and exits.has(m.seat) and u.kind==0 and u.auto and not u.waiting and u.retreat<=0. and m.job==0 and not m.yielding and m.farewell_until<=t and m.relay_role not in [s.Relay.WAIT,s.Relay.TRAVEL] and m.preference!=s.Pose.GROUND
+	var allowed=m.seat>=0 and m.settled and exits.has(m.seat) and u.kind==0 and u.auto and not u.waiting and u.retreat<=0. and m.job==0 and not m.yielding and m.farewell_until<=t and not leaving(s,m) and m.preference!=s.Pose.GROUND
 	if not allowed:
 		clear(m)
 	else:
 		var rest=s.behavior.spots[m.seat]
 		var tip=exits[m.seat]
-		var interrupted=m.evade!=s.Reflex.CLEAR or m.hesitate>t or m.stagger_until>t or m.brace>.2
+		var interrupted=withdrawing(s,m)
 		if m.edge==FREE:
 			m.edge_axis=rest.direction_to(tip)
 			m.edge_view=-s.behavior.normals[m.seat]
@@ -103,7 +123,7 @@ func pose(s,u,m,index,q:Vector2)->Vector2:
 		if interrupted and m.edge in [OUT,LOOK]:
 			m.edge=BACK
 			m.edge_deadline=t+24
-		if m.edge==TUCKED and not interrupted and t>=m.edge_tick and (u.contact or u.alert>t):
+		if m.edge==TUCKED and not interrupted and t>=m.edge_tick and on_watch(s,u,m):
 			m.edge=OUT
 			m.edge_deadline=t+23
 			m.detour.clear()
@@ -119,8 +139,10 @@ func pose(s,u,m,index,q:Vector2)->Vector2:
 				m.edge=BACK
 				m.edge_deadline=t+24
 		if m.edge==LOOK:
-			var finished=m.fired>=m.edge_tick and m.sequence_left==0 and t-m.fired>=3
-			if finished or t>=m.edge_deadline or m.at.distance_squared_to(tip)>.52:
+			if m.aim_at.is_finite() or t<m.shoulder_until:
+				m.edge_deadline=maxi(m.edge_deadline,t+12)
+				m.seat_until=maxi(m.seat_until,m.edge_deadline+10)
+			if t>=m.edge_deadline or m.at.distance_squared_to(tip)>.52:
 				m.edge=BACK
 				m.edge_deadline=t+24
 		if m.edge==BACK:
@@ -135,7 +157,9 @@ func pose(s,u,m,index,q:Vector2)->Vector2:
 				return m.at
 		if not m.avoiding():q=tip if m.edge in [OUT,LOOK] else rest
 		if m.edge==LOOK or (m.edge==OUT and m.at.distance_squared_to(tip)<.7):
-			target=clampf(Vector2.from_angle(m.heading).cross(m.edge_axis)*1.35,-1.,1.)
+			# Use the side of the corner. Turning the head must not swap
+			# shoulders or make the actor disappear behind the same wall.
+			target=m.edge_view.cross(m.edge_axis)*.94
 	m.peek=move_toward(m.peek,target,.26 if target!=.0 else .35)
 	return q
 
@@ -148,8 +172,8 @@ static func origin(s,m)->Vector2:
 
 # Low obstacles use the existing kneeling and standing skeletons. A tree
 # uses a shoulder shift instead of a vertical rise. Keep each actor's
-# cadence tied to its own completed action and any interruptions.
-static func low_pose(s,u,m,index):
+# timing tied to its own exposure and recovery.
+static func low_pose(s,u,m,_index):
 	m.was_rise=m.rise
 	var b=s.behavior
 	var t=s.tick
@@ -159,23 +183,18 @@ static func low_pose(s,u,m,index):
 		return
 	if not m.barrier:
 		m.barrier=2 if b.source[m.seat]=="树旁" else 1
-		m.rest_until=t+2+(u.id+index)%4
+		m.rest_until=t+2+(m.identity+int(m.stamina*17.))%5
 		m.expose_at=0
-	var pause=m.evade!=s.Reflex.CLEAR or m.hesitate>t or m.stagger_until>t or m.brace>.1 or m.relay_role==s.Relay.WAIT
-	if pause:
-		m.rest_until=maxi(t+4,m.rest_until)
+	var alert=on_watch(s,u,m) or m.aim_at.is_finite() or m.notice_until>t
+	if withdrawing(s,m) or leaving(s,m) or not alert:
+		m.rest_until=maxi(t+1,m.rest_until)
 		m.expose_at=0
-	elif t>=m.rest_until:
-		if m.expose_at==0:
-			m.expose_at=t
-			m.next_scan=mini(m.next_scan,t+3)
-		var finished=m.fired>=m.expose_at and m.sequence_left<=0 and t-m.fired>=3
-		if finished or t-m.expose_at>32+(index*5+u.id)%12:
-			m.rest_until=t+5+(u.id+index*3)%6
-			m.expose_at=0
-	m.rise=move_toward(m.rise,1. if m.expose_at>0 else .0,.235 if m.expose_at>0 else .31)
+	elif t>=m.rest_until and m.expose_at==0:
+		m.expose_at=t
+		m.next_scan=mini(m.next_scan,t+3)
+	m.rise=move_toward(m.rise,1. if m.expose_at>0 else .0,.205*m.stamina if m.expose_at>0 else .29)
 	if m.barrier==2:
-		var sign0=1. if (index+u.id)%2==0 else -1.
+		var sign0=1. if m.identity%2==0 else -1.
 		m.peek=lerpf(m.was_peek,.79*sign0*m.rise,.54)
 
 static func screened(s,m,from:Vector2):

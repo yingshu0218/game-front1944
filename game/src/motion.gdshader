@@ -224,7 +224,9 @@ void vertex(){
 	float partner_look=(exchange.r*255.-127.)/127.*living*(1.-aim);
 	float listen=exchange.b*living;
 	float poised=exchange.a*living;
-	float low_rest=shelter.b*(1.-shelter.g)*living;
+	// Settle onto the heels and fold below the cap. A brief startle
+	// should not lift a crouched body out of this resting position.
+	float low_rest=shelter.b*(1.-smoothstep(.0,.94,shelter.g))*(brace?(1.-prone)*(1.-down):living);
 	// These are continuous, mutually blended body silhouettes. No timing
 	// comes from the render frame, so a distant actor keeps the same feet.
 	vec4 base_shape=texelFetch(pose_palette,ivec2(17,row),0)*living;
@@ -317,6 +319,7 @@ void vertex(){
 	hip_y+=.065*gather+.026*rising*gather;
 	hip_y-=buckle*(.139-.096*arrival.x);
 	hip_y-=.078*reflex+.045*reflect+.044*ease;
+	hip_y-=.118*low_rest;
 	// Carry the weight down from the original base of support, even as the
 	// legs are freed to fold. The outside hip makes the first ground contact.
 	hip_y=min(hip_y,mix(.946,mix(.946-.404*arrival.x,.216,already_low),smoothstep(.0,.25,fall)));
@@ -326,6 +329,7 @@ void vertex(){
 	hip_y-=.047*knee_brake+.026*sitting_load;
 	hip_y+=.034*catch_arm+.019*clutch+.017*effort_lift;
 	float fore=-.044*sit-.043*low-.044*job+.052*push-.072*stop_load;
+	fore-=.158*low_rest;
 	fore+=.047*back_step-.039*walk_focus;
 	fore+=knee_bend*(.028+.115*rising)+.129*gather-.031*crawl*sin(phase*2.);
 	float cross_weight=weight*(1.-prone)+.068*crawl*twist_crawl+.024*sit*(1.-prone)-gather*.041;
@@ -396,7 +400,7 @@ void vertex(){
 	tilt_body+=.398*edge_roll+.064*partner_look;
 	yaw+=.28*partner_look-.116*edge_roll+.38*wall_turn;
 	torso_angle-=.093*abs(wall_turn)+.084*over_wall;
-	torso_angle-=.11*poised+.139*low_rest+.045*listen;
+	torso_angle-=.11*poised+.486*low_rest+.045*listen;
 	torso_angle=mix(torso_angle,-.111,tall);
 	torso_angle=mix(torso_angle,-.458,lunge);
 	torso_angle=mix(torso_angle,-.501,squat);
@@ -621,7 +625,7 @@ void vertex(){
 		look+=.14*away;
 		look+=tend*(.117*care_wave-.073);
 		look+=.76*partner_look+.227*wall_turn;
-		level-=.28*listen+.123*low_rest+.096*abs(wall_turn);
+		level-=.28*listen+.257*low_rest+.096*abs(wall_turn);
 		level+=fall_dir*(.151*pain.x+.06*pain.z+.077*wince_lag);
 		look+=hurt_side*(.24*pain.y-.31*pain.w+.08*wince_lag);
 		mat3 neck=twist(look)*pitch(level)*roll(-.168*edge_roll+.037*calm*sin(.74*t)+.039*reply-.066*tuck-.48*tilt_body+.154*attentive+.11*down*falling_side);
@@ -723,12 +727,13 @@ void vertex(){
 		float yaw0=mix(-.679-.114*short_form+.061*heft-.065*speed-.107*sway,.0,aim);
 		pitch0+=(-.098*push+.072*stop_load+.067*weight_lag-.088*knee_bend+.154*wave)*free_arm;
 		// The same short arc draws both wrists in as the torso tucks.
-		yaw0-=.36*close_in;
-		pitch0+=.207*close_in;
+		yaw0-=.36*close_in+.13*low_rest;
+		pitch0+=.207*close_in-.296*low_rest;
 		float lift_arc=sin(PI*aim);
 		vec3 approach=vec3(.284,1.211+.102*sit+.058*short_form,.124);
 		vec3 held=focus_at+axis_frame*vec3(-.029*kick+.008*recovery,.002*poise-.004*heft,0.);
 		approach+=vec3(-.057,.068,-.041)*close_in;
+		approach-=vec3(.07,.09,.0)*low_rest;
 		vec3 holder=center+chest*(approach-waist);
 		holder=mix(holder,center+chest*vec3(.179,.333,.216),jump);
 		vec3 lift_path=vec3(.064*lift_arc-.016*seat,.024*lift_arc-.009*seat,.025*lift_arc);

@@ -119,7 +119,7 @@ static func sample(s,u,m,i):
 		ground=false
 		low=true
 		if m.barrier==1:
-			sit=lerpf(1.,.16+.13*float((u.id+i)%3),smoothstep(.0,1.,m.rise))
+			sit=lerpf(1.,m.action.cover_sit,smoothstep(.0,1.,m.rise))
 			low=m.rise<.63
 		elif m.barrier==2:
 			sit=lerpf(.91,.22 if i%2 else .85,m.rise)
@@ -199,7 +199,9 @@ static func label(u,m):
 	if m.evade!=Reflex.CLEAR:return Reflex.LABEL[m.evade]
 	if m.refilling:return "换弹中"
 	if m.seat>=0 and not m.settled and m.spread_until<=0:return "赶往掩体"
-	if m.action.mode and m.lift>.67 and (m.mark>=0 or m.watching>=0 or m.kick>.0):return m.action.label()
+	if m.action.mode and m.lift>.67 and (m.mark>=0 or m.watching>=0 or m.kick>.0):
+		if m.barrier==2 and m.action.mode!=m.action.TREE:return "树侧"+m.action.label()
+		return m.action.label()
 	if m.spread_until>0 and m.walking.x>.28:return "散开找掩体"
 	if m.cue.y>.22:return "示意交接"
 	if m.cue.z>.12:return "点头接应"

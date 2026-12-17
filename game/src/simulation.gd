@@ -63,6 +63,11 @@ class Trooper:
 	var barrier := 0
 	var rest_until := 0
 	var expose_at := 0
+	# Each member has a separate recovery window. The last sightline is
+	# for posture only and can never be used to resolve a shot.
+	var hide_until := -1
+	var sightline := Vector2.INF
+	var shoulder_until := -1
 	var rise := .0
 	var was_rise := .0
 	var shelter_pose := Vector2.ZERO
@@ -914,7 +919,9 @@ func follow(u,m,index):
 	var working=attending or u.entrench>0.
 	if working:m.work_kind=1 if attending else 2
 	if not evading and not moving and not working and not planted and not m.tracking_step and not watching_position and not carrying:
-		if m.edge!=0 and not m.aim_at.is_finite():m.face=m.edge_view.angle()
+		if tick<m.shoulder_until and not m.aim_at.is_finite() and not stressed:
+			m.face=m.at.angle_to_point(m.sightline)
+		elif m.edge!=0 and not m.aim_at.is_finite():m.face=m.edge_view.angle()
 		elif m.watching!=-1 and m.aim_at.is_finite() and not stressed and not m.yielding:
 			m.face=(m.aim_at-m.at).angle()
 		elif m.settled and m.seat>=0:
@@ -929,9 +936,11 @@ func follow(u,m,index):
 	var target_rate=clampf(remaining*.72,-.456,.456)
 	m.angular_rate=move_toward(m.angular_rate,target_rate,.208 if moving else .144)
 	if carrying or attending:m.angular_rate=clampf(remaining,-.57,.57)
-	elif m.tracking_step or watching_position or ((m.mark!=-1 or m.watching!=-1) and not moving):
-		var turn=clampf(remaining*.72,-.465,.465)
-		m.angular_rate=clampf(move_toward(m.angular_rate,turn,.19),minf(0.,remaining),maxf(0.,remaining))
+	elif m.tracking_step or watching_position or ((m.mark!=-1 or m.watching!=-1 or m.settled or tick<m.shoulder_until) and not moving):
+		var sighted=not moving and m.lift>.75 and (m.settled or m.motion.y>.75)
+		var limit=.186 if sighted else .465
+		var turn=clampf(remaining*(.41 if sighted else .72),-limit,limit)
+		m.angular_rate=clampf(move_toward(m.angular_rate,turn,.088 if sighted else .19),minf(0.,remaining),maxf(0.,remaining))
 	if absf(remaining)<.006:m.angular_rate=remaining
 	m.heading=wrapf(m.heading+m.angular_rate,-PI,PI)
 	m.stride=move_toward(m.stride,clampf(m.at.distance_to(m.prev)*2.22,0.,1.16),.37)

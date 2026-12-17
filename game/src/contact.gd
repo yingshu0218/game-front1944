@@ -64,7 +64,7 @@ func eligible(u,m):
 	return not m.vault and Corner.can_show(m) and not m.avoiding() and m.relay_role not in [Relay.WAIT,Relay.TRAVEL] and u.kind!=2 and not u.aboard and not u.waiting and u.entrench<=0. and u.retreat<=0. and not m.lost and m.wounded<=0. and m.down<.01 and not m.helping and not m.yielding and m.brace<.1 and (m.seat<0 or m.settled) and m.work_pose<.12 and m.job==0 and (u.path.is_empty() or m.on_route or (u.auto and u.order!="撤回" and u.order!="重整"))
 
 # Opponents refer to stable roster indices, never to owning references.
-func find_infantry(s,team:int,at:Vector2,reach:float,salt:int)->int:
+func find_infantry(s,team:int,at:Vector2,reach:float,salt:int,observer=null)->int:
 	var pool=[]
 	var best=INF
 	var choice=-1
@@ -82,18 +82,24 @@ func find_infantry(s,team:int,at:Vector2,reach:float,salt:int)->int:
 			best=rank
 			choice=pool.size()-1
 	# Try the closest group first. A blocked group must not hide another.
+	var alternate=NONE
 	while choice>=0:
 		var u=pool[choice]
 		for turn in u.people.size():
 			var i=(salt+turn)%u.people.size()
 			if i<u.front:continue
 			var target=u.people[i]
-			if not target.lost and target.wounded<=0. and not Corner.screened(s,target,at) and legal(s,at,Corner.origin(s,target),reach):
-				return target.identity
+			if target.lost or target.wounded>0. or Corner.screened(s,target,at):continue
+			var p=Corner.origin(s,target)
+			if not legal(s,at,p,reach):continue
+			# Avoid alternating between a usable sightline and one that
+			# would require this actor to leave the current cover.
+			if observer==null or s.behavior.faces(observer,p):return target.identity
+			if alternate==NONE:alternate=target.identity
 		pool[choice]=pool[-1]
 		pool.pop_back()
 		choice=pool.size()-1
-	return NONE
+	return alternate
 
 func point(s,team:int,tag:int,observer=Vector2.INF)->Vector2:
 	if tag>=0:
@@ -118,7 +124,9 @@ func release(m,t:int):
 	m.aim_at=Vector2.INF
 
 func stop(u,t):
-	for m in u.people:release(m,t+2)
+	for m in u.people:
+		release(m,t+2)
+		m.shoulder_until=-1
 
 func update_focus(s,u,m,i,allow,reach):
 	# A finished action is different from losing sight of a character.
@@ -132,7 +140,8 @@ func update_focus(s,u,m,i,allow,reach):
 	var valid=allow and p.is_finite() and legal(s,Corner.origin(s,m),p,reach)
 	if not valid or (resting and not steady):
 		if not resting and s.tick<m.until and m.sequence_left>0:interrupted+=1
-		release(m,maxi(m.rest,s.tick+1+(i%3)))
+		var check=s.tick+1+i%3
+		release(m,check if allow and steady and m.settled else maxi(m.rest,check))
 		return
 	m.aim_at=p
 	if not resting and s.tick>=m.until:
@@ -169,33 +178,53 @@ func advance(s,u):
 		if busy:
 			if m.mark!=NONE or m.watching!=NONE:release(m,maxi(s.tick,m.rest))
 			Gear.advance(m,s.tick)
-		var allow=not busy and m.ammo>0 and m.spread_until<=s.tick and eligible(u,m) and s.tick>=m.hit_tick+6 and s.tick>=m.stagger_until and (not mobile or m.at.distance_squared_to(u.pos)<82.)
+		var allow=not busy and m.ammo>0 and m.spread_until<=s.tick and m.hide_until<=s.tick and eligible(u,m) and s.tick>=m.hit_tick+6 and s.tick>=m.stagger_until and (not mobile or m.at.distance_squared_to(u.pos)<82.)
 		var nearby=m.rival!=NONE and m.at.distance_squared_to(m.rival_pos)<CLOSE*CLOSE
 		if nearby and m.watching!=NONE and m.aim_at.distance_squared_to(m.at)>CLOSE*CLOSE:
 			release(m,maxi(s.tick,m.rest))
 		if m.mark!=NONE or m.watching!=NONE:update_focus(s,u,m,i,allow,reach)
-		if allow and m.mark==NONE and m.watching==NONE and s.tick>=maxi(m.next_scan,m.rest):
+		if allow and m.mark==NONE and m.watching==NONE and s.tick>=m.next_scan and (m.settled or s.tick>=m.rest):
 			var salt=s.rng.randi_range(0,39)
 			var p=point(s,u.team,m.rival,origin) if nearby else Vector2.INF
-			m.mark=m.rival if p.is_finite() and legal(s,origin,p,reach) else find_infantry(s,u.team,origin,reach,salt)
+			var observer=m if m.settled and m.seat>=0 and u.auto else null
+			m.mark=m.rival if p.is_finite() and legal(s,origin,p,reach) else find_infantry(s,u.team,origin,reach,salt,observer)
 			if m.mark==NONE:
 				m.next_scan=s.tick+5+(i+u.id+s.tick)%6
 			else:
 				m.aim_at=point(s,u.team,m.mark)
-				m.ready=s.tick+s.rng.randi_range(5,10)
+				# Looking for a replacement after losing sight may start
+				# during recovery, but cannot shorten the weapon cycle.
+				m.ready=maxi(m.rest,s.tick+s.rng.randi_range(5,10))
 				m.sequence_left=TRAIN[m.kit]
 				m.until=m.ready+9
 		var focused=m.mark!=NONE or m.watching!=NONE
+		# Keep the last visible bearing through a short search or a gap
+		# between shots. Neither the target ID nor an event survives a
+		# lost sight check. A move, a recoil from danger or a refill wins.
+		var planted=allow and (m.settled or m.motion.y>.75) and m.stride<.15 and m.at.distance_squared_to(m.prev)<.002
+		if not planted and not Corner.waiting_aim(s,m):
+			m.shoulder_until=-1
+		elif focused:
+			m.sightline=m.aim_at
+			m.shoulder_until=maxi(s.tick+9+m.identity%5,m.rest+3)
+		var holding=s.tick<m.shoulder_until
 		var drain=.34 if not allow or m.stride>.14 else .146
 		var age=s.tick-m.fired
 		var cycling=m.kit==Roster.LONG and age<=13 and m.lift>.92 and (m.stride<.15 or m.tracking_step) and m.hit_tick<m.fired and allow
-		var lift_goal=1. if focused or cycling else .0
-		if m.relay_role in [Relay.WAIT,Relay.TRAVEL] and not m.lost and m.wounded<=0. and m.hand==0 and m.brace<.1:
+		var lift_goal=1. if focused or cycling or holding else .0
+		if m.relay_role in [Relay.WAIT,Relay.TRAVEL] and not holding and not m.lost and m.wounded<=0. and m.hand==0 and m.brace<.1:
 			# Keep a transitional carry through the handoff. It has no
 			# action queue and never generates an event of its own.
 			lift_goal=.43 if m.relay_role==Relay.WAIT or s.tick<m.relay_depart else .235
 			drain=.152
-		elif m.relay_role!=Relay.FREE and not focused and not cycling and m.brace<.1:
+		elif m.settled and (m.barrier or m.edge) and not busy and not focused and not holding and not cycling and m.brace<.1 and not m.avoiding():
+			# Draw the stock close instead of swinging back to a march.
+			lift_goal=.32 if m.hide_until>s.tick or m.edge==Corner.BACK else .42
+			drain=.16
+			if planted and m.lift>.81 and u.alert>s.tick:
+				lift_goal=.83
+				drain=.065
+		elif m.relay_role!=Relay.FREE and not focused and not holding and not cycling and m.brace<.1:
 			lift_goal=.46
 			drain=.142
 		m.lift=move_toward(m.lift,lift_goal,.192 if m.relay_role!=Relay.FREE and focused else (.245 if focused or cycling else drain))
@@ -236,6 +265,8 @@ func advance(s,u):
 		m.fired=s.tick
 		m.ready=s.tick+Gear.interval(m.kit,m.series_step)
 		Gear.spend(m)
+		if m.refill_left and (m.barrier or m.edge==Corner.LOOK):
+			m.hide_until=maxi(m.hide_until,s.tick+m.refill_left)
 		m.until=s.tick+4
 		m.kick=1.
 		u.last_shot=s.tick
