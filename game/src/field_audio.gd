@@ -1,6 +1,7 @@
 extends RefCounted
 ## There are separate voices for the foreground and for the surrounding field.
 ## Events, never a looping audio timeline, determine the start of every sound.
+const Materials=preload("res://src/grenades.gd")
 const Roster=preload("res://src/roster.gd")
 const ROOT="res://assets/foley/"
 const PAN=[-.76,-.43,.0,.43,.76]
@@ -14,8 +15,8 @@ const CHIPS=[preload("res://assets/foley/chip0.wav"),preload("res://assets/foley
 const DETONATION=[preload("res://assets/foley/grenade0.wav"),preload("res://assets/foley/grenade1.wav")]
 const CLINK=preload("res://assets/foley/clink.wav")
 const THROW=preload("res://assets/rustle.wav")
-var pass_tick=-10
-var chip_tick=-10
+var last_pass=-10
+var last_chip=-10
 var armor_counts=[0,0,0]
 var bank=[]
 var distant=[]
@@ -67,8 +68,8 @@ func stop():
 	cursor=[0,FORE]
 	variations.clear()
 	armor_counts=[0,0,0]
-	pass_tick=-10
-	chip_tick=-10
+	last_pass=-10
+	last_chip=-10
 	followed_pulses=0
 	heard_cycles=0
 	heard_falls=0
@@ -113,23 +114,27 @@ func armor_mix(view,e):
 		armor_counts[1]+=1
 		emit(front,clip,-10.34-loss,.836+.013*((e[6]*7)%9),pan)
 
-func nearby(view,e):
-	if e.size()<12 or e[5]:return
-	var p=Vector2(e[11].x,e[11].z)
-	var delta=p-view.focus
+# The flight clock triggers the sonic pass and the surface sound separately.
+# A single close impact cannot silence all passing rounds in the same tick.
+func flyby(view,clock,path,near):
+	if clock-last_pass<.15:return
+	var axis=(Vector2(near.x,near.z)-view.focus).rotated(view.yaw)
+	var lateral=Vector2(path.end.x-path.muzzle.x,path.end.z-path.muzzle.z).rotated(view.yaw).normalized().x
+	var pan=clampf(axis.x*.51+lateral*.48,-1.,1.)
+	emit(false,PASSES[path.seed_value&1],-10.8-axis.length()*2.,.92+.027*(path.seed_value%8),pan)
+	last_pass=clock
+
+func strike(view,clock,path):
+	if clock-last_chip<.064:return
+	var delta=Vector2(path.end.x,path.end.z)-view.focus
 	var gap=delta.length()
-	var side=clampf(delta.rotated(view.yaw).x/maxf(3.,gap),-1.,1.)
-	if gap<minf(18.,view.zoom*.49+4.) and e[6]>chip_tick:
-		var hard=int(e[11].w==1.)
-		emit(false,CHIPS[hard],-15.-.53*gap,.83+.037*((e[9]+e[6])%11),side)
-		chip_tick=e[6]
-		return
-	if view.zoom>42. or e[6]<pass_tick+2 or e[1].distance_squared_to(view.focus)<16.:return
-	var close=Geometry2D.get_closest_point_to_segment(view.focus,e[1],p)
-	if close.distance_squared_to(p)<1. or close.distance_squared_to(view.focus)>6.25:return
-	var axis=(close-view.focus).rotated(view.yaw)
-	emit(false,PASSES[e[9]%2],-12.5-axis.length()*2.,.92+.03*(e[6]%7),clampf(axis.x*.86,-1.,1.))
-	pass_tick=e[6]
+	if gap>minf(18.,view.zoom*.49+4.):return
+	var side=clampf(delta.rotated(view.yaw).x/maxf(2.4,gap),-1.,1.)
+	var hard=path.material in [Materials.STONE,Materials.HOUSE]
+	var pitch=[.84,1.04,.73,.94,.96][path.material]+.021*(path.seed_value%10)
+	var gain=-10.7 if hard else (-16. if path.material==Materials.LEAVES else -12.7)
+	emit(false,CHIPS[int(hard or path.material==Materials.TIMBER)],gain-.71*gap,pitch,side)
+	last_chip=clock
 
 func thrown_sound(view,e):
 	var offset=e[1]-view.focus
@@ -156,7 +161,6 @@ func render(view,sim,enabled):
 			thrown_sound(view,e)
 			continue
 		if kind not in ["shot","cycle","drop"]:continue
-		if kind=="shot":nearby(view,e)
 		var tag=e[9] if kind=="shot" else e[2]
 		var front=follow!=null and sim.contact_system.actors.get(tag)==follow
 		var offset=e[1]-focus

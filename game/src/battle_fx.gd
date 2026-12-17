@@ -4,12 +4,14 @@ extends Node3D
 const MAX_COUNT=260
 const Landing=preload("res://src/shot_landing.gd")
 const Contact=preload("res://src/contact.gd")
+var fire=preload("res://src/fire_trails.gd").new()
 var rays=[]
 var streams=[]
 var counts=[0,0,0]
 var thrown_mesh=[]
 const ThrowMesh=preload("res://src/grenade_mesh.gd")
 func _ready():
+	add_child(fire)
 	for team in 2:
 		var node=MultiMeshInstance3D.new()
 		var items=MultiMesh.new()
@@ -61,10 +63,14 @@ func _ready():
 		streams.append(mm)
 
 func reset():
+	fire.reset()
 	rays.clear()
 	for mm in streams+thrown_mesh:mm.visible_instance_count=0
 
-func remember(view,event):
+func remember(view,event,audible=true):
+	if event[0]=="shot" and event.size()>12:
+		fire.remember(event,audible)
+		return
 	var vehicle=event[0]=="vehicle_shot"
 	var main=vehicle and event.size()>7 and event[7]=="main"
 	var mount=vehicle and event.size()>7 and event[7]=="mount"
@@ -135,6 +141,7 @@ func projectiles(view,s,alpha,now):
 
 func sync(view,s,alpha):
 	var now=s.tick-1.+alpha
+	fire.sync(view,now*s.STEP)
 	counts[0]=0
 	counts[1]=0
 	counts[2]=0

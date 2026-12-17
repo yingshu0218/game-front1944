@@ -52,6 +52,12 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 - `shot_pose.gd` 保留同一位置的姿态和膝部弯曲程度。`low_wall.gd` 校正墙体中心的浮点误差。`motion.gdshader` 在收身时让髋部后移、上身前倾，双手随枪回收。
 - `cover_test.gd` 覆盖持续瞄准、视线中断、局部压制、同伴继续射击、等待交接和单兵墙角还击。
 
+## 弹道与命中
+
+- `shot_landing.gd` 为单发采样横向和纵向偏移，同一串连射使用稳定的方向变化叠加逐发扰动。`contact.gd` 先检查低姿射手的枪口前方，开火后按实际路径分段检查场景中已有的三维碰撞体。最先碰到的遮挡可以截停原本瞄准人体的子弹。射击事件保留瞄准点、最终落点和飞行信息，分别位于下标 2、11、12。命中和伤害在模拟步内结算。
+- `fire_trails.gd` 从游戏时钟读取子弹进度，用四批 MultiMesh 显示短暂的弹道、尘雾、碎屑和限量弹痕。普通弹和曳光使用 `shot_trace.gdshader`，尘雾与表面痕迹使用 `shot_impact.gdshader`。`field_audio.gd` 根据飞越镜头及抵达落点的时刻播放声音。相机、显示精度和声音开关不参与伤害计算。
+- `scatter_test.gd` 验证连射落点的连续性、曳光间隔、近处遮挡、重复绘制和重开清理。默认对局会核对飞行终点与实际落点、命中标记及材质，并交替测试两种渲染精度。
+
 ## 交火距离
 
 - `gear.gd` 中的 `REACH` 按随身武器编号取值。索敌、瞄准续接、投弹掩护都使用同一个射程上限。目标离开射程或失去视线会取消余下连射。`contact.gd` 单独计算步兵射击的距离衰减，超过 96 后要等本步位移稳定才能开火，打偏的落点也会随距离展开。
@@ -75,7 +81,7 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 ```sh
 godot --headless --path game --import
 godot --headless --path game --script res://src/verify.gd
-for name in encounter_ui_test default_behavior_test injury_test formation_test spacing_test grenade_test infantry_response_test medevac_test range_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test landing_test balance_test footing_test passage_test
+for name in encounter_ui_test default_behavior_test injury_test formation_test spacing_test grenade_test infantry_response_test medevac_test range_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test scatter_test landing_test balance_test footing_test passage_test
 do
     godot --headless --path game --script "$PWD/$name.gd"
 done

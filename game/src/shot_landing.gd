@@ -1,19 +1,59 @@
 extends RefCounted
-## A single sample in the game's stylized target space. The event keeps
-## both the intended aim (slot 2) and the resolved landing (slot 11).
-## x/y/z are scene coordinates, w is the surface. No rendering RNG here.
+## Event[2] is the aim, [11] the one resolved impact and [12] its flight.
+## No retained actors, extra combat draws or camera-dependent outcomes.
 const Gear=preload("res://src/gear.gd")
+const Scenery=preload("res://src/grenades.gd")
+const Roster=preload("res://src/roster.gd")
 const FLOOR=0
 const WALL=1
 const ACTOR=2
 
-static func sample(s,origin:Vector2,focus:Vector2,score:float,draw:float,key:int,height:float,large:bool=false) -> Vector4:
+class Flight:
+	var muzzle:Vector3
+	var rise:Vector3
+	var shoulder:Vector3
+	var end:Vector3
+	var up_to=.0
+	var split=1.
+	var normal=Vector3.UP
+	var surface:int
+	var material=Scenery.EARTH
+	var seed_value:int
+	var tracer:bool
+	var duration:float
+	var lead:float
+	func at(t:float)->Vector3:
+		if t<=up_to:return muzzle.lerp(rise,t/maxf(.00001,up_to))
+		if t<=split:return rise.lerp(shoulder,(t-up_to)/maxf(.00001,split-up_to))
+		return shoulder.lerp(end,(t-split)/(1.-split))
+
+# The line of a burst walks, corrects, then walks again. The rest tick
+# remains fixed for the burst. Its envelope moves with the current aim,
+# so switching target or stopping early cannot leave a trail of future hits.
+static func deviation(d:float,scatter:float,lateral:float,depth:float,m)->Vector2:
+	var width=.85+2.15*smoothstep(5.,91.,d)+maxf(.0,d-Gear.FIELD)*.022
+	var offset=Vector2(lateral*(.28+.72*scatter),depth*(.56+.67*scatter))
+	if m!=null and Gear.TRAIN[m.kit]>1:
+		var sub=m.kit in [Roster.COMPACT,Roster.US_COMPACT]
+		var seed0=hash(Vector3i(m.identity,m.rest,m.kit))
+		var sweep=(seed0&255)*TAU/256.
+		var step=(m.series_step-1)*(.62 if sub else .386)
+		var angle=sweep+step*(1. if seed0&256 else -1.)
+		var drift=Vector2(sin(angle)*.65,cos(angle*.87+float((seed0>>9)&31))*.94)
+		offset=drift+offset*(.52 if sub else .31)
+		if sub:width*=1.22
+	var p=offset*Vector2(width,.54+width*1.58)
+	# A short round can line up with the target. A passing one clears
+	# the silhouette. Neither is an extra hit in the middle of a streak.
+	p.y=maxf(p.y,-d*.43)
+	if p.y>-.46 and absf(p.x)<.39:p.x=.39 if p.x>=0. else -.39
+	return p
+
+static func sample(s,origin:Vector2,focus:Vector2,score:float,draw:float,key:int,height:float,large:bool=false,m=null) -> Vector4:
 	var delta=focus-origin
 	var d=delta.length()
 	var along=delta/maxf(d,.001)
 	var across=along.orthogonal()
-	# Reuse the original random draw. A stable variation per pulse keeps
-	# the display independent of camera cuts, speed and particle density.
 	var seed0=hash(Vector3i(s.tick,key,int(draw*1048576.)))
 	var side=1. if (seed0&1)==0 else -1.
 	var wobble=float((seed0>>1)&1023)/1023.
@@ -27,9 +67,10 @@ static func sample(s,origin:Vector2,focus:Vector2,score:float,draw:float,key:int
 		y=height+depth*.13
 	else:
 		var spread=sqrt(clampf((draw-score)/maxf(1.-score,.0001),0.,1.))
-		var width=(.96+2.44*smoothstep(6.,92.,d)+maxf(.0,d-Gear.FIELD)*.024)*(.21+.79*spread)
-		point=focus+across*side*(rim+.19+width*(.5+.5*wobble))+along*depth*(.62+width*1.33)
-		y=.09
+		var off=deviation(d,spread,side*wobble,depth,m)
+		if large:off.x+=side*.85
+		point=focus+across*off.x+along*off.y
+		y=.045
 	# Keep the same direction at the playable map boundary.
 	var leg=point-origin
 	var span=1.
@@ -43,3 +84,60 @@ static func sample(s,origin:Vector2,focus:Vector2,score:float,draw:float,key:int
 		return Vector4(contact.x,maxf(.36,wall_y),contact.y,WALL)
 	var touches=y>.2 and point.distance_squared_to(focus)<=rim*rim
 	return Vector4(point.x,y,point.y,ACTOR if touches else FLOOR)
+
+static func muzzle(s,m,origin:Vector2,dist:float,pose:float)->Vector3:
+	var dir=origin.direction_to(m.aim_at)
+	var lead=1.48+[-.05,.069,-.26,-.434,.027,.156,-.35,.116,.0][m.kit]
+	var tip=origin+dir*minf(lead,dist*.54)-dir.orthogonal()*.13
+	var cap=s.walls.support(m)
+	return Vector3(tip.x,cap+.11 if cap>.0 else 1.72-.48*pose,tip.y)
+
+static func masked(s,tip:Vector3,aim:Vector2)->bool:
+	var p=Vector2(tip.x,tip.z).move_toward(aim,3.4)
+	return s.grenades.obstruction(tip,Vector3(p.x,tip.y,p.y))!=null
+
+# Sweep the actual path through the scene's existing 3D cover index.
+# A solid strike terminates even a shot initially on target.
+static func flight(s,m,tip:Vector3,hit:Vector4)->Flight:
+	var f=Flight.new()
+	f.seed_value=hash(Vector3i(m.identity,s.tick,m.series_step))
+	var rapid=Gear.TRAIN[m.kit]>1
+	f.tracer=(m.exchanges+m.identity)%4==0 if rapid else f.seed_value%7==0
+	f.lead=(.066 if rapid else .048)+float(f.seed_value&15)*.0016
+	f.surface=int(hit.w)
+	f.muzzle=tip
+	f.end=Vector3(hit.x,hit.y,hit.z)
+	var d=f.muzzle.distance_to(f.end)
+	var last=minf(d*.5,3.6+float((f.seed_value>>6)&255)*.031)
+	f.shoulder=f.muzzle.lerp(f.end,1.-last/maxf(.001,d))
+	# Keep long shots above the intervening low field boundaries.
+	f.shoulder.y=lerpf(f.shoulder.y,1.72+float((f.seed_value>>15)&255)*.0018,smoothstep(2.,17.,d))
+	f.rise=f.muzzle.lerp(f.shoulder,minf(1.,6./maxf(.001,f.muzzle.distance_to(f.shoulder))))
+	f.rise.y=f.shoulder.y
+	var impact=s.grenades.obstruction(f.muzzle,f.rise)
+	if impact!=null:
+		f.rise=impact[0]
+		f.shoulder=impact[0]
+	else:
+		impact=s.grenades.obstruction(f.rise,f.shoulder)
+		if impact!=null:f.shoulder=impact[0]
+	if impact==null:
+		var extra=.012 if hit.w==WALL else .0
+		impact=s.grenades.obstruction(f.shoulder,f.end+f.shoulder.direction_to(f.end)*extra)
+	if impact!=null:
+		f.end=impact[0]
+		f.normal=impact[1]
+		f.surface=WALL
+		f.material=impact[2]
+	elif hit.w==WALL:
+		f.normal=(f.muzzle-f.end).normalized()
+		f.material=Scenery.HOUSE
+	elif hit.w==FLOOR:
+		f.end.y=.026
+	var up=f.muzzle.distance_to(f.rise)
+	var first=up+f.rise.distance_to(f.shoulder)
+	var total=first+f.shoulder.distance_to(f.end)
+	f.up_to=up/maxf(.00001,total)
+	f.split=first/maxf(.00001,total)
+	f.duration=.114+.158*minf(1.,total/86.)+float((f.seed_value>>4)&7)*.002
+	return f

@@ -77,6 +77,8 @@ func _ready():
 		add_child(audio)
 		cues.append(audio)
 	field_audio.setup(self)
+	f.bursts.fire.passing.connect(field_audio.flyby)
+	f.bursts.fire.striking.connect(field_audio.strike)
 	ui.f=f
 	ui.app=self
 	add_child(ui)
@@ -156,7 +158,7 @@ func render_events(audible=true):
 	if audible:field_audio.render(f,s,sound)
 	for event in s.events:
 		if event[0]=="shot":
-			f.bursts.remember(f,event)
+			f.bursts.remember(f,event,audible and sound)
 		elif event[0]=="blast":
 			f.grenade_burst(event[1],event[2])
 		elif event[0]=="bounce":

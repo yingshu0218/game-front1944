@@ -352,6 +352,14 @@ func advance(s,u):
 			if u.relay.rolling_until>=s.tick and u.relay.rolling_id!=i:continue
 			u.relay.rolling_id=i
 			u.relay.rolling_until=s.tick+3
+		# A low shooter must see past the first wall before spending a round.
+		# Recheck nearby seats and another line of fire if the muzzle is masked.
+		var pose=lerpf(m.motion.x,2.58,m.motion.y)
+		var tip=Landing.muzzle(s,m,origin,dist,pose)
+		if pose>1. and Landing.masked(s,tip,m.aim_at):
+			m.recheck=mini(m.recheck,s.tick+1)
+			release(m,s.tick+3+i%3)
+			continue
 		# Each pulse has its own animation, cue, visibility check and outcome.
 		# A broken lock cancels every pending pulse. No deferred hit timers.
 		if m.sequence_left==TRAIN[m.kit]:
@@ -377,9 +385,14 @@ func advance(s,u):
 		var target=actors[m.mark]
 		var sheltered=target.cover and s.behavior.faces(target,origin)
 		if sheltered:score*=1.-.39*proximity(dist)
-		var landing=Landing.sample(s,origin,m.aim_at,minf(.8,score),s.rng.randf(),m.identity,target_height(m.mark))
-		var success=landing.w==Landing.ACTOR
-		s.events.append(["shot",origin,m.aim_at,u.team,lerpf(m.motion.x,2.58,m.motion.y),success,s.tick,m.kit,m.series_step,m.identity,m.mark,landing])
+		var height=target_height(m.mark)
+		var cap=s.walls.support(target)
+		if cap>.0:height=maxf(height,cap+.16)
+		var landing=Landing.sample(s,origin,m.aim_at,minf(.8,score),s.rng.randf(),m.identity,height,false,m)
+		var path=Landing.flight(s,m,tip,landing)
+		var success=path.surface==Landing.ACTOR
+		landing=Vector4(path.end.x,path.end.y,path.end.z,path.surface)
+		s.events.append(["shot",origin,m.aim_at,u.team,pose,success,s.tick,m.kit,m.series_step,m.identity,m.mark,landing,path])
 		if not success:continue
 		m.successes+=1
 		hits[u.team]+=1
@@ -389,7 +402,7 @@ func advance(s,u):
 		var before=person.hp
 		person.notice_origin=origin
 		person.notice_until=s.tick+14
-		s.Injury.record(person,landing,m.aim_at,target_height(m.mark))
+		s.Injury.record(person,landing,m.aim_at,height)
 		s.apply_pressure(unit,person,loss,false,STRESS[m.kit],is_rifle(m.kit),proximity(dist))
 		endured[unit.team]+=before-person.hp
 	if u.aiming>0 and u.entrench<=0 and not u.waiting:
