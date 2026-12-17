@@ -81,6 +81,13 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 - `low_wall.gd` 管理围墙位置、顶面和翻越通道。原有石墙的高度表 `wall_caps.gd` 跟随 `make_map.py` 生成，路边石墙和柴垛使用 `roadside.gd` 的位置。柴垛可依托，翻越只适用于落点可用的低墙。
 - `infantry_action_test.gd` 在无玩家输入的完整对局中核对六个班的分散、各姿势实际开火、翻越时禁火、墙顶高度、移动和穿墙。原有避弹、救护和占领测试保留。
 
+## 掩护与交接
+
+- `squad_relay.gd` 比较队员的火力、弹药、体力、落后距离、同伴间距和前方可达的掩体。每轮通常有一至三名步兵错开起步。到达后要收步、转向、完成瞄准，交接才会发生。等待时的脚下位置不能算作已经到达掩体。
+- `behavior.gd` 的 `find_cover` 只查询位置，实际预留由 `choose` 完成。留守射手只在近处调整。后队要有合适的前方掩体才能在暂停推进时补位。最后进入任务区域时，若找不到掩体，最多两人可以在掩护下穿过空隙。
+- `coordination.gd` 用同一轮位置和近期射击情况为同目标的友班分配掩护。`contact.gd` 让一个暂时没有射击目标的人在正常观察时检查友班报告。仍检查射程、遮挡、射向和掩体朝向。临时编组沿用同一套规则。
+- `tactics_test.gd` 验证保留连射火力、换弹、交接、取消派出、命令优先级和支援条件。在普通遭遇战中统计协同、目标接手、补位和队友移动时的掩护射击。
+
 ## 从源码验证
 
 在工程根目录执行以下命令。完整对局检查包含开局编制、班组轮换、实际占领、医疗组转运、重开一致性和胜负结算。
@@ -88,7 +95,7 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 ```sh
 godot --headless --path game --import
 godot --headless --path game --script res://src/verify.gd
-for name in encounter_ui_test default_behavior_test injury_test formation_test spacing_test grenade_test infantry_response_test medevac_test range_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test collapse_test continuity_test scatter_test landing_test balance_test footing_test passage_test
+for name in tactics_test encounter_ui_test default_behavior_test injury_test formation_test spacing_test grenade_test infantry_response_test medevac_test range_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test collapse_test continuity_test scatter_test landing_test balance_test footing_test passage_test
 do
     godot --headless --path game --script "$PWD/$name.gd"
 done

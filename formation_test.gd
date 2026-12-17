@@ -67,13 +67,16 @@ func _initialize():
 	for t in 2400:
 		s.step()
 		s.events.clear()
-		if t<80:
+		if combined==0 and t<80:
 			for side in 2:closest[side]=minf(closest[side],[a,b][side].at.distance_to(dest[side]))
-		if t==80:
+		# Return both leaders as soon as they reach their respective
+		# orders. Waiting in the open until tick 80 can turn a soldier
+		# who arrived on time into a casualty unavailable for regrouping.
+		if combined==0 and t<80 and a.at.distance_to(dest[0])<2. and b.at.distance_to(dest[1])<2.:
 			for m in [a,b]:
 				var u=s.contact_system.owners[m.identity]
 				var snapshot=[m.at,m.kit,m.hp,m.ammo,m.refill_left,m.exchanges]
-				if not Form.available(m):continue
+				assert(Form.available(m))
 				var h=Form.apply(s,u.team,[m.identity],Form.RETURN)[0]
 				assert(h.people[0]==m and m.slot==m.home_slot and h.people[h.lead]==m)
 				assert(snapshot==[m.at,m.kit,m.hp,m.ammo,m.refill_left,m.exchanges])
@@ -91,7 +94,7 @@ func _initialize():
 		owners(s)
 		if s.winner>=0:break
 	print("Solo distance to goals ",closest," from ",start,". Returns ",combined," result ",s.winner)
-	assert(combined==2 and counted and s.winner>=0 and closest.max()<4.)
+	assert(combined==2 and counted and s.winner>=0 and closest.max()<2.)
 	# Empty the permanent home without removing its control slot.
 	var z=Sim.new()
 	z.start()

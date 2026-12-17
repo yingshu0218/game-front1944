@@ -307,6 +307,13 @@ func advance(s,u):
 			var salt=s.rng.randi_range(0,39)
 			var pick=m.rival if nearby else m.cover_mark
 			if m.cover_mark!=NONE and m.at.distance_squared_to(m.rival_pos)>=15.*15.:pick=m.cover_mark
+			# One idle shooter can take the report during a normal scan.
+			# Do not redirect an existing burst, watch or local threat.
+			if pick==NONE and u.link.assigned<0 and u.link.reported>=0 and m.at.distance_squared_to(m.prev)<.003:
+				var report=point(s,u.team,u.link.reported,origin)
+				if report.is_finite() and legal(s,origin,report,reach) and (m.seat<0 or s.behavior.faces(m,report)) and Vector2.from_angle(m.heading).dot(origin.direction_to(report))>.74:
+					pick=u.link.reported
+					u.link.assigned=m.identity
 			var p=point(s,u.team,pick,origin) if pick!=NONE else Vector2.INF
 			var observer=m if m.settled and m.seat>=0 and u.auto else null
 			var bearing=Vector2.from_angle(m.heading) if m.lift>.76 and m.action.keep_line(s,u,m) else Vector2.ZERO

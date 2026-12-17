@@ -214,19 +214,25 @@ func allow_space(s,u):
 	u.contact_hold=not axis.is_zero_approx()
 	return u.contact_hold
 
-func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false):
+enum { NORMAL, OVERWATCH, REJOIN }
+
+# Check offers without releasing a seat or claiming one during selection.
+func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false,intent=NORMAL):
+	var relief=intent==REJOIN
 	var deployed=u.spread.deployed(s,u)
 	var reach=5. if from_point.is_finite() else (11.5 if deployed else sqrt(85.))
+	if intent==OVERWATCH:reach=minf(reach,3.5)
 	var first=Vector2i(((m.at-Vector2.ONE*reach)/BIN).floor())
 	var last=Vector2i(((m.at+Vector2.ONE*reach)/BIN).floor())
 	var best=INF
 	var focus=from_point if from_point.is_finite() else cover_focus(s,u,m)
 	var direction=m.at.direction_to(focus) if focus.is_finite() else Vector2.from_angle(u.look)
 	var organized=u.kind==0 and u.auto
-	var forward=(u.dest-u.pos).normalized()
+	var forward=m.at.direction_to(q) if relief else (u.dest-u.pos).normalized()
 	# Assess a handoff relative to where this step ends.
 	var anchor=u.relay.destination if arrival and u.relay.active and u.relay.started else u.pos
 	var limited=u.mission and u.mission.restrict_position(u,m)
+	var bound=deployed and u.mission and not u.mission.direct and not u.mission.defending and not u.mission.entered and not from_point.is_finite()
 	var selected=-1
 	for x in range(first.x,last.x+1):
 		for y in range(first.y,last.y+1):
@@ -236,6 +242,9 @@ func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false
 				if taken.has(i) or corner.reserved.has(i):continue
 				var p=spots[i]
 				if limited and not u.mission.contains(p):continue
+				# Do not send a following rifleman back to the wall his
+				# group just left. Incoming rounds override this preference.
+				if bound and (anchor-p).dot(forward)>6.8:continue
 				if u.contact_hold and (p-u.pos).dot(u.line_dir)>3.5:continue
 				if m.rival_pos.is_finite() and not u.link.breach and p.distance_squared_to(m.rival_pos)<minf(s.Coordination.BUFFER*s.Coordination.BUFFER,m.at.distance_squared_to(m.rival_pos)):continue
 				var d=m.at.distance_squared_to(p)
@@ -251,6 +260,7 @@ func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false
 					if not s.valid(m.at.lerp(p,.25)) or not s.valid(m.at.lerp(p,.75)):continue
 				var offset=q.distance_squared_to(p)
 				var gain=(p-m.at).dot(forward)
+				if relief and (gain<1.4 or offset>42. or d>80.):continue
 				if arrival and (offset>92. or d<.8 or gain<.0 or d>q.distance_squared_to(m.at)+77.):continue
 				var score=(.2*d+.76*offset-.84*gain) if arrival else (.56*d+.32*offset)
 				if spreading:
@@ -292,7 +302,15 @@ func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false
 					if busy:continue
 				selected=i
 				best=score
+	return selected
+
+func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false,intent=NORMAL):
+	var selected=find_cover(s,u,m,q,arrival,from_point,spreading,intent)
 	if selected>=0:
+		var focus=from_point if from_point.is_finite() else cover_focus(s,u,m)
+		var deployed=u.spread.deployed(s,u)
+		# Swap a held position only after a viable forward slot is known.
+		if intent==REJOIN and m.seat>=0:release(m)
 		if focus.is_finite() and (focus!=m.shelter_focus or m.aim_at.is_finite() or from_point.is_finite()):
 			m.shelter_focus=focus
 			m.shelter_until=s.tick+23
@@ -307,6 +325,7 @@ func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false
 		s.contact_system.release(m,s.tick+1)
 		m.detour.clear()
 		count_claimed+=1
+	return selected>=0
 
 # Recheck the assignment during travel, handoffs and guard duty. Give
 # momentary changes a few frames to settle. Keep the current order.

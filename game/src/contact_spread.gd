@@ -52,7 +52,7 @@ static func flank(u,m,front:Vector2)->Vector2:
 
 # No free frontal cover. Try a short fan around this member, keeping the
 # gaps that exist already. A fallback in the open never counts as cover.
-static func open_place(s,u,m,center:Vector2,goal:Vector2,advance:bool)->Vector2:
+static func open_place(s,u,m,center:Vector2,goal:Vector2,advance:bool,commit=true)->Vector2:
 	var front=axis(s,u,m)
 	var lateral=flank(u,m,front)
 	var limited=u.mission and u.mission.restrict_position(u,m)
@@ -79,8 +79,9 @@ static func open_place(s,u,m,center:Vector2,goal:Vector2,advance:bool)->Vector2:
 		if not s.valid(m.at.lerp(p,.25)) or not s.valid(m.at.lerp(p,.5)) or not s.valid(m.at.lerp(p,.75)):continue
 		result=p
 		best=score
-	s.spacing.claim(u.team,m.identity,result)
-	m.field_offset=(result-center).limit_length(8.6)
+	if commit:
+		s.spacing.claim(u.team,m.identity,result)
+		m.field_offset=(result-center).limit_length(8.6)
 	return result
 
 func dispatch(s,u,m,first:bool)->bool:

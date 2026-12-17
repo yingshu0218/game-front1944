@@ -24,6 +24,15 @@ class Link:
 	var origin=Vector2.ZERO
 	var changed=0
 	var role=""
+	var covering=-1
+	var partner=-1
+	var partner_until=-1
+	var covered_by=-1
+	var reported=-1
+	var assigned=-1
+	var guns=0
+	var regroup_until=0
+	var regroup_after=0
 	var breach=false
 	var leader=-1
 	var next_entry=0
@@ -125,7 +134,15 @@ func assess(s,u):
 	var c=u.link
 	c.hold=false
 	c.role=""
+	c.covering=-1
+	c.covered_by=-1
+	c.reported=-1
+	c.assigned=-1
+	c.guns=0
 	var moving=available(u)
+	if not u.mission.direct and not u.mission.defending and u.auto and not u.waiting and u.retreat<=0.:
+		for m in u.people:
+			if provides_fire(s,u,m):c.guns+=1
 	var toward=c.other.is_finite() and (u.dest-c.center).dot(c.other-c.center)>0.
 	# The wider release band prevents rapid start/stop oscillations. Once
 	# the formation is steady and the original spacing has been restored,
@@ -180,15 +197,18 @@ func consider(s,u,peers):
 	if wait<observe or remaining>ENTRY_DISTANCE or m.at.distance_to(c.center)>10.:return -INF
 	var ready=0
 	var allies=0
+	var supporting=0
 	for peer in peers:
 		if peer==u or peer.alive==0:continue
 		allies+=1
-		if peer.retreat<=0. and (peer.link.blocked or peer.mission.entered or peer.aiming>0):ready+=1
+		if peer.retreat<=0. and (peer.link.blocked or peer.mission.entered or peer.aiming>0):
+			ready+=1
+			if peer.link.guns and peer.link.center.distance_to(c.center)<55.:supporting+=1
 	# A stalled objective raises the priority, but cannot grant permission
 	# without a capable leader, a viable route and enough active members.
 	if allies>0 and ready==0:return -INF
 	var strength=float(u.alive-u.evading)/u.people.size()
-	return strength*16.+u.morale*.13+ready*3.+minf(wait*.12,16.)-remaining*.45-23.
+	return strength*16.+u.morale*.13+ready*3.+supporting*2.5+minf(wait*.12,16.)-remaining*.45-23.
 
 # Leave a common approach free for a squad already using it. Do not
 # block independent orders, an authorised entry or a stalled capture.
@@ -208,6 +228,57 @@ static func occupied_approach(s,u,peers)->bool:
 	u.link.yielding_since=-1
 	return false
 
+# A support assignment expires as soon as its last shooter has to
+# relocate, take cover, reload or attend to someone.
+static func provides_fire(s,u,m)->bool:
+	return (m.mark>=0 or m.watching>=0) and s.tick-m.fired<=18 and m.lift>.75 and m.ammo>0 and not m.refill_left and not m.cast and m.aim_at.is_finite() and m.at.distance_squared_to(m.prev)<.003 and s.contact_system.eligible(u,m)
+
+static func regroup(s,u)->bool:
+	var c=u.link
+	if u.mission.direct or u.mission.defending or u.mission.entered or u.mission.catch_up or u.alive<3 or not u.contact:return false
+	var ahead=(u.pos-c.center).dot(u.pos.direction_to(u.dest))
+	if ahead<2.7:c.regroup_until=0
+	if ahead>5.4 and s.tick>=c.regroup_after and c.guns:
+		c.regroup_until=s.tick+33
+		c.regroup_after=s.tick+60
+	return s.tick<c.regroup_until
+
+# Match a halted fire base to the most exposed advancing squad on the
+# same order. Pass an observed identity to a single shooter, never a
+# guaranteed shot or an enemy position behind a wall.
+static func support(s,peers):
+	if peers.size()<2:return
+	for guard in peers:
+		var c=guard.link
+		if c.guns==0 or not c.hold or guard.medwork>0:continue
+		var best=-INF
+		var target=null
+		for u in peers:
+			if u==guard or u.link.hold or not available(u) or u.mission.direct or u.mission.defending:continue
+			if not u.contact and u.alert<=s.tick:continue
+			var d=c.center.distance_to(u.link.center)
+			if d>55.:continue
+			var score=(30. if u.link.breach else .0)+u.evading*2.-d*.31
+			if u.link.covered_by>=0:score-=15.
+			if u.id==c.partner and s.tick<c.partner_until:score+=10.
+			if score>best:
+				best=score
+				target=u
+		if target==null:continue
+		c.covering=target.id
+		if c.partner!=target.id or s.tick>=c.partner_until:
+			c.partner=target.id
+			c.partner_until=s.tick+24
+		if target.link.covered_by<0:target.link.covered_by=guard.id
+		c.role="掩护"+Roster.title(target)
+		var gap=INF
+		for m in target.people:
+			if not standing(m) or m.job or m.mark<0 or not m.aim_at.is_finite():continue
+			var d=m.at.distance_squared_to(m.aim_at)
+			if d<gap:
+				gap=d
+				c.reported=m.mark
+
 func schedule(s,peers):
 	var mobile=[]
 	var moving=0
@@ -217,9 +288,10 @@ func schedule(s,peers):
 	var entering=0
 	for u in peers:
 		var c=u.link
-		if available(u) and not c.blocked and occupied_approach(s,u,peers):
+		var rally=available(u) and not c.blocked and regroup(s,u)
+		if rally or (available(u) and not c.blocked and occupied_approach(s,u,peers)):
 			c.hold=true
-			c.role="接应友班"
+			c.role="接应后队" if rally else "接应友班"
 			if c.permitted:c.changed=s.tick
 			c.permitted=false
 			continue
@@ -248,6 +320,8 @@ func schedule(s,peers):
 	if first and waiting>0 and moving>=limit:
 		var gain=first.link.origin.distance_to(first.dest)-first.link.center.distance_to(first.dest)
 		handoff=s.tick-first.link.changed>=TURN or gain>8.
+		# Do not recall a pair halfway across a gap to satisfy the timer.
+		if first.relay.active and first.relay.started and not first.relay.linking and first.relay.settled_count==0 and s.tick-first.relay.since<40:handoff=false
 		for u in mobile:
 			if not u.link.permitted and s.tick-u.link.changed<23:handoff=false
 	if first and (moving>limit or handoff):
@@ -261,6 +335,14 @@ func schedule(s,peers):
 			var c=u.link
 			if c.permitted:continue
 			var value=(s.tick-c.changed)*.22-c.center.distance_to(u.dest)*.3+u.morale*.05-u.evading
+			# Prefer a free lane. A squad with several guns already firing
+			# is more useful in place, but accrued waiting time wins out.
+			value-=minf(5.,1.4*c.guns)
+			for other in mobile:
+				if not other.link.permitted:continue
+				var axis=u.pos.direction_to(u.mission.center)
+				var lateral=absf((other.link.center-c.center).cross(axis))
+				value-=maxf(.0,13.-lateral)*.53
 			if value>best:
 				best=value
 				chosen=u
@@ -303,7 +385,9 @@ func decide(s,side):
 			c.advanced=s.tick
 			c.remaining=c.center.distance_to(chosen.dest)
 			c.entrants+=1
-	for peers in orders.values():schedule(s,peers)
+	for peers in orders.values():
+		schedule(s,peers)
+		support(s,peers)
 
 # Limit only motion that would eat into the gap. Sideways movement, yielding,
 # carrying and leaving the area keep their own animation and path.

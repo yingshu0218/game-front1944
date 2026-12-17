@@ -735,6 +735,12 @@ var occupied={}
 func formation_point(u,m,index) -> Vector2:
 	if m.field_offset.is_finite() and u.spread.deployed(self,u):
 		var point=u.pos+m.field_offset
+		# Retain the lane chosen on contact. Retire stale depth once the
+		# squad has left that wall and a new movement has been ordered.
+		if u.mission and not u.mission.direct and not u.mission.defending and not u.mission.entered:
+			var axis=u.pos.direction_to(u.mission.center)
+			var behind=-m.field_offset.dot(axis)
+			if behind>3.5:point+=axis*(behind-3.5)
 		if u.mission and (u.mission.direct or u.mission.defending) and u.mission.contains(u.pos):
 			point=u.mission.center+(point-u.mission.center).limit_length(u.mission.radius-.45)
 		return point
