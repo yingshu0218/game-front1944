@@ -22,6 +22,36 @@ var old_low=Vector4.ZERO
 var level=1.2
 var old_level=1.2
 var firing=false
+var plant=Vector2.INF
+var sight_from=Vector2.INF
+var prone_from=Vector2.INF
+
+# The eyes can lose a contact before the hands should leave the gun.
+# Never store a target ID here. Only a fresh visible focus renews the hold.
+func interrupted(s,u,m)->bool:
+	if u.waiting or u.aboard or u.retreat>0. or u.entrench>0. or u.order in ["撤回","重整"]:return true
+	if m.cast or m.threw+s.Grenades.RECOVER>s.tick or m.hide_until>s.tick or m.hesitate>s.tick:return true
+	return not s.Gear.can_refill(m,s.tick) or not s.behavior.Corner.can_show(m)
+
+func short_step(s,m)->bool:
+	if m.relay_role==s.Relay.TRAVEL:return s.tick<m.relay_depart
+	if s.Default.seeking(m):return false
+	# Follow the whole weight transfer. A single long stride between
+	# two short ones must not reverse the turn halfway through the step.
+	return m.at.distance_squared_to(sight_from)<.81 and m.at.distance_squared_to(m.prev)<.13
+
+func keep_line(s,u,m)->bool:
+	return s.tick<m.shoulder_until and m.sightline.is_finite() and not m.refill_left and not m.refilling and short_step(s,m) and not interrupted(s,u,m)
+
+func remember(s,u,m,focused:bool):
+	if focused and not interrupted(s,u,m):
+		var planted=m.stride<.15 and m.at.distance_squared_to(m.prev)<.005
+		if planted or m.tracking_step or m.lift>=.68:
+			m.sightline=m.aim_at
+			sight_from=m.at
+			m.shoulder_until=maxi(s.tick+(13+m.identity%5 if planted else 8),m.rest+3)
+			return
+	if not keep_line(s,u,m):m.shoulder_until=-1
 
 static func rest_height(top:float)->float:
 	return clampf(.57-(top-1.2)*.8,.16,.76)
@@ -47,7 +77,8 @@ func resolve(s,u,m,i):
 	focus_at=t
 	# A new foot plant starts a new phrase. Preserve the chosen silhouette
 	# while the eyes change focus or a sequence pauses briefly.
-	if not held and (m.seat<0 or m.seat!=fixed_seat):
+	var same_plant=m.seat==fixed_seat and (m.seat>=0 or m.at.distance_squared_to(plant)<.81)
+	if chosen==NONE or (not held and not same_plant):
 		serial+=1
 		var key=i*7+u.id*13+serial*5+int(m.nerve*100.)
 		var choices=LOW if m.preference==s.Pose.LOW or m.strain>.56 else OPEN
@@ -60,6 +91,7 @@ func resolve(s,u,m,i):
 		if selection==chosen:selection=choices[(key+1)%choices.size()]
 		chosen=selection
 		fixed_at=t
+		plant=m.at
 	fixed_seat=m.seat
 	held=true
 	if m.edge==s.behavior.Corner.LOOK:return CORNER

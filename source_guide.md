@@ -50,6 +50,10 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 - `contact.gd` 将抵肩姿态和可开火的目标分开处理。`sightline` 只保留最后看见的位置。丢失目标时，待发动作立即取消，下一轮仍受可见性、弹药和原有武器冷却限制。
 - `near_miss.gd` 用每名士兵自己的近弹强度、累积压力和恢复时间决定收身。后续落弹延长等待时间，隐蔽期间不重复播放第一次的缩肩动作。`cover_corner.gd` 为低墙、树木和墙角管理探身和收回，单兵也能在班组警戒结束后再检查一次。
 - `shot_pose.gd` 保留同一位置的姿态和膝部弯曲程度。`low_wall.gd` 校正墙体中心的浮点误差。`motion.gdshader` 在收身时让髋部后移、上身前倾，双手随枪回收。
+- `shot_pose.gd` 记录上次看见目标的位置和当时的立足点。短步调整期间，`simulation.gd` 优先保留上身朝向。`posture.gd` 按上次实际停步的位置判断是否继续卧射。换位、避险和照护优先。
+- `contact.gd` 重新选敌时优先考虑原朝向附近的可见敌人。目标失效会立即撤销剩余发数。两串射击之间受武器恢复时间和最后一发的最小间隔约束。
+- `gear.gd` 用每名士兵的拉栓进度驱动两次音效和 `ranks.gd` 的手腕插值。需要避弹时暂停进度，回到射姿再继续。空枪直接进入换弹。`motion.gdshader` 在计算手肘位置之前把托枪手放在臂长能触及的护木位置。
+- `continuity_test.gd` 覆盖五种自动武器的两轮射击、选敌方向、遮挡停火、横挪与离开、受压后继续拉栓和空枪换弹。
 - `cover_test.gd` 覆盖持续瞄准、视线中断、局部压制、同伴继续射击、等待交接和单兵墙角还击。
 
 ## 弹道与命中
@@ -81,7 +85,7 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 ```sh
 godot --headless --path game --import
 godot --headless --path game --script res://src/verify.gd
-for name in encounter_ui_test default_behavior_test injury_test formation_test spacing_test grenade_test infantry_response_test medevac_test range_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test scatter_test landing_test balance_test footing_test passage_test
+for name in encounter_ui_test default_behavior_test injury_test formation_test spacing_test grenade_test infantry_response_test medevac_test range_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test continuity_test scatter_test landing_test balance_test footing_test passage_test
 do
     godot --headless --path game --script "$PWD/$name.gd"
 done

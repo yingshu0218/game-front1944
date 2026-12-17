@@ -99,10 +99,11 @@ static func withdrawing(s,m)->bool:
 # A provisional relay can be cancelled before the first step. Keep a
 # planted pose while waiting. Contact still prohibits firing in WAIT.
 static func waiting_aim(s,m)->bool:
-	return m.relay_role==s.Relay.WAIT and m.settled and (m.barrier or m.edge==LOOK) and s.tick<m.shoulder_until and not withdrawing(s,m)
+	var waiting=m.relay_role==s.Relay.WAIT or (m.relay_role==s.Relay.TRAVEL and s.tick<m.relay_depart)
+	return waiting and s.tick<m.shoulder_until and not withdrawing(s,m)
 
 static func leaving(s,m)->bool:
-	return m.relay_role==s.Relay.TRAVEL or (m.relay_role==s.Relay.WAIT and not waiting_aim(s,m))
+	return m.relay_role in [s.Relay.WAIT,s.Relay.TRAVEL] and not waiting_aim(s,m)
 
 func pose(s,u,m,index,q:Vector2)->Vector2:
 	m.was_peek=m.peek

@@ -236,7 +236,7 @@ func able(s,u,m)->bool:
 func consider(s,u,m):
 	if u.kind!=s.Roster.INF or m.try_cast>s.tick or m.rival<0 or m.grenades<=0 or squad_after.get(u.id,0)>s.tick:return
 	if m.sequence_left>0 and m.sequence_left!=s.Gear.TRAIN[m.kit]:return
-	if s.tick-m.fired<3 or not able(s,u,m):return
+	if m.bolt>=0 or s.tick-m.fired<3 or not able(s,u,m):return
 	var gap=m.at.distance_squared_to(m.rival_pos)
 	if gap<MIN_GAP*MIN_GAP or gap>REACH*REACH:return
 	var target=s.contact_system.actors.get(m.rival)

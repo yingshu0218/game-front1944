@@ -205,8 +205,10 @@ static func response_phase(m,tick,alpha):
 # Animate the isolated wrist accent using the same clock as the sound markers.
 # The sub-integer part of the role code is reserved for this transition.
 static func wrist_phase(m,tick,alpha):
-	if m.kit!=1 or m.refill_left>0 or m.hit_tick>=m.fired or m.lift<.7 or m.wounded>0 or m.lost:return 0.
-	var age=tick-m.fired+alpha
+	if m.bolt<0 or m.wounded>0 or m.lost:return 0.
+	# If paused hold the end of the last interpolated tick. The shader
+	# blends the wrist back with the gun as the arms lower and return.
+	var age=m.bolt+(alpha if tick==m.bolt_tick else 1.)
 	if age<1.6 or age>=12.6:return 0.
 	return (age-1.6)/11.
 

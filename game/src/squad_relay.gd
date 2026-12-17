@@ -53,6 +53,9 @@ static func ready(m) -> bool:
 	if m.ammo<=0 or (m.seat>=0 and not m.settled) or m.relay_stop<2 or m.lift<.8 or m.brace>=.1 or not m.aim_at.is_finite():return false
 	return (m.mark!=-1 or m.watching!=-1) and absf(angle_difference(m.heading,(m.aim_at-m.at).angle()))<.29
 
+static func in_burst(s,m)->bool:
+	return m.mark>=0 and m.sequence_left>0 and m.sequence_left<s.Gear.TRAIN[m.kit]
+
 # Ease out of a stride without locking the boots to a moving formation.
 static func stop_point(s,m) -> Vector2:
 	var slide=(m.at-m.prev).limit_length(.29)
@@ -84,6 +87,7 @@ func begin(s,u):
 		if not available(m,s.tick) or m.at.distance_squared_to(u.pos)>72.:continue
 		count+=1
 		var score=m.lift+(.64 if m.settled else .0)+(.74 if m.aim_at.is_finite() else .0)-m.stride*.31
+		if in_burst(s,m):score+=3.
 		if score>best:
 			first=i
 			best=score
@@ -238,6 +242,11 @@ func update(s,u,blocked:bool):
 	if not started and safe>0 and (engaged>0 or t-since>=9):
 		start_step(s,u,false)
 	elif started and remaining<.025 and willing>0 and stationary*2>=inbound:
+		# A voluntary exchange can wait for the last few rounds. Only
+		# delay a short tail, never a new burst or a direct movement order.
+		if t-since<53:
+			for m in u.people:
+				if m.relay_role==SUPPORT and in_burst(s,m) and m.sequence_left<=3 and t-m.fired<=2:return
 		start_step(s,u,true)
 	elif t-since>=(58 if started else 26):
 		# A blocked destination must not manufacture a successful handoff.

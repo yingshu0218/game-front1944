@@ -79,7 +79,7 @@ func eligible(u,m):
 	return not m.vault and Corner.can_show(m) and not m.avoiding() and m.relay_role not in [Relay.WAIT,Relay.TRAVEL] and u.kind!=2 and not u.aboard and not u.waiting and u.entrench<=0. and u.retreat<=0. and not m.lost and m.wounded<=0. and m.down<.01 and not m.helping and not m.yielding and m.brace<.1 and (m.seat<0 or m.settled) and m.work_pose<.12 and m.job==0 and (u.path.is_empty() or m.on_route or (u.auto and u.order!="撤回" and u.order!="重整"))
 
 # Opponents refer to stable roster indices, never to owning references.
-func find_infantry(s,team:int,at:Vector2,reach:float,salt:int,observer=null)->int:
+func find_infantry(s,team:int,at:Vector2,reach:float,salt:int,observer=null,bearing=Vector2.ZERO)->int:
 	var pool=[]
 	var best=INF
 	var choice=-1
@@ -90,6 +90,8 @@ func find_infantry(s,team:int,at:Vector2,reach:float,salt:int,observer=null)->in
 		if d>radius*radius:continue
 		pool.append(u)
 		var rank=d*(.87+.04*((u.id+salt)%7))
+		if bearing!=Vector2.ZERO and d>CLOSE*CLOSE:
+			rank*=1.+minf(1.4,4.*(1.-bearing.dot(at.direction_to(u.pos))))
 		# A crew coming to help should not draw focus away from nearby
 		# infantry solely because its marker is now a little closer.
 		if u.kind==Roster.AID:rank+=reach*reach
@@ -100,6 +102,8 @@ func find_infantry(s,team:int,at:Vector2,reach:float,salt:int,observer=null)->in
 	var alternate=NONE
 	while choice>=0:
 		var u=pool[choice]
+		var aligned=NONE
+		var closest=-INF
 		for turn in u.people.size():
 			var i=(salt+turn)%u.people.size()
 			if i<u.front:continue
@@ -109,8 +113,18 @@ func find_infantry(s,team:int,at:Vector2,reach:float,salt:int,observer=null)->in
 			if not legal(s,at,p,reach):continue
 			# Avoid alternating between a usable sightline and one that
 			# would require this actor to leave the current cover.
-			if observer==null or s.behavior.faces(observer,p):return target.identity
-			if alternate==NONE:alternate=target.identity
+			if observer!=null and not s.behavior.faces(observer,p):
+				if alternate==NONE:alternate=target.identity
+				continue
+			if bearing==Vector2.ZERO:return target.identity
+			# Prefer the current sector when looking for a replacement.
+			# Keep the original scan order within a few degrees.
+			var alignment=bearing.dot(at.direction_to(p))
+			if alignment>.996:return target.identity
+			if alignment>closest:
+				closest=alignment
+				aligned=target.identity
+		if aligned!=NONE:return aligned
 		pool[choice]=pool[-1]
 		pool.pop_back()
 		choice=pool.size()-1
@@ -150,23 +164,36 @@ func stop(u,t):
 		release(m,t+2)
 		m.shoulder_until=-1
 
+# A stationary prone shooter can look for another visible target during
+# recovery, just like a soldier supported by a wall. This does not make
+# the next round ready or carry over any of a cancelled burst.
+static func can_watch(m)->bool:
+	return m.settled or (m.motion.y>.75 and m.lift>.76 and m.stride<.15 and m.at.distance_squared_to(m.prev)<.002)
+
 func update_focus(s,u,m,i,allow,reach):
-	# A finished action is different from losing sight of a character.
-	# During the gap the gaze can persist, but normal walking, choosing
-	# another spot and interruptions all take priority over the animation.
+	# A short adjustment need not discard a still-visible contact. This
+	# affects tracking only. Every shot must independently pass the gates.
 	var resting=m.watching!=NONE
 	var tag=m.watching if resting else m.mark
 	if tag==NONE:return
 	var p=point(s,u.team,tag,Corner.origin(s,m))
-	var steady=m.tracking_step or (m.stride<.15 and m.at.distance_squared_to(m.prev)<.005)
+	var steady=m.tracking_step or (m.stride<.15 and m.at.distance_squared_to(m.prev)<.005) or (m.lift>.8 and m.action.keep_line(s,u,m))
 	var valid=allow and p.is_finite() and legal(s,Corner.origin(s,m),p,reach)
 	if not valid or (resting and not steady):
 		if not resting and s.tick<m.until and m.sequence_left>0:interrupted+=1
 		var check=s.tick+1+i%3
-		release(m,check if allow and steady and m.settled else maxi(m.rest,check))
+		release(m,check if allow and steady and can_watch(m) else maxi(m.rest,check))
 		return
 	m.aim_at=p
-	if not resting and s.tick>=m.until:
+	# The foot plant lasts four ticks. A steady shooter may start the
+	# next burst within that plant when the weapon has already recovered.
+	var recovered=m.sequence_left==0 and steady and s.tick>=m.rest
+	if not resting and (s.tick>=m.until or recovered):
+		# Let a live burst settle after a small displacement, bounded by
+		# the last actual shot. Never bank missed pulses or extend recovery.
+		if steady and m.sequence_left>0 and m.sequence_left<TRAIN[m.kit] and s.tick<m.fired+7:
+			m.until=m.fired+7
+			return
 		if m.sequence_left>0 or not steady:
 			release(m,maxi(m.rest,s.tick+1+(i%3)))
 			return
@@ -241,7 +268,7 @@ func prepare_throws(s,u):
 static func urgent(m)->bool:
 	var gap=m.at.distance_squared_to(m.rival_pos)
 	var old=m.at.distance_squared_to(m.aim_at)
-	return old>CLOSE*CLOSE or (gap<15.*15. and old>gap*2.25 and old>gap+32.)
+	return (old>CLOSE*CLOSE and old>gap*1.44) or (gap<15.*15. and old>gap*2.25 and old>gap+32.)
 
 func advance(s,u):
 	u.contact=u.shock>s.tick
@@ -270,15 +297,20 @@ func advance(s,u):
 			if m.watching!=NONE or m.sequence_left==0 or m.sequence_left==TRAIN[m.kit]:
 				var closer=point(s,u.team,m.rival,origin)
 				if closer.is_finite() and legal(s,origin,closer,CLOSE):
-					release(m,s.tick)
+					# Finish the recoil from a just-completed burst before
+					# acquiring a different threat. A look before the first
+					# shot can redirect immediately.
+					var recovering=m.sequence_left==0 and m.ready>s.tick
+					release(m,maxi(m.rest,s.tick) if recovering else s.tick)
 		if m.mark!=NONE or m.watching!=NONE:update_focus(s,u,m,i,allow,reach)
-		if allow and m.mark==NONE and m.watching==NONE and s.tick>=m.next_scan and (m.settled or s.tick>=m.rest):
+		if allow and m.mark==NONE and m.watching==NONE and s.tick>=m.next_scan and (s.tick>=m.rest or can_watch(m)):
 			var salt=s.rng.randi_range(0,39)
 			var pick=m.rival if nearby else m.cover_mark
 			if m.cover_mark!=NONE and m.at.distance_squared_to(m.rival_pos)>=15.*15.:pick=m.cover_mark
 			var p=point(s,u.team,pick,origin) if pick!=NONE else Vector2.INF
 			var observer=m if m.settled and m.seat>=0 and u.auto else null
-			m.mark=pick if p.is_finite() and legal(s,origin,p,reach) else find_infantry(s,u.team,origin,reach,salt,observer)
+			var bearing=Vector2.from_angle(m.heading) if m.lift>.76 and m.action.keep_line(s,u,m) else Vector2.ZERO
+			m.mark=pick if p.is_finite() and legal(s,origin,p,reach) else find_infantry(s,u.team,origin,reach,salt,observer,bearing)
 			if m.mark==NONE:
 				m.next_scan=s.tick+(2+i%3 if nearby else 3+(i+u.id+s.tick)%5)
 			else:
@@ -287,25 +319,25 @@ func advance(s,u):
 				# during recovery, but cannot shorten the weapon cycle.
 				var gap=m.aim_at.distance_to(origin)
 				var acquire=s.rng.randi_range(4,8)
-				if gap<CLOSE or (s.tick<m.shoulder_until and m.lift>.76):
+				# A raised gun saves time only if the replacement is in
+				# the same field of view. A large turn still needs settling.
+				if gap<CLOSE or bearing.dot(origin.direction_to(m.aim_at))>.965:
 					acquire=2+acquire%3
 				m.ready=maxi(m.rest,s.tick+acquire)
 				m.sequence_left=TRAIN[m.kit]
 				m.until=m.ready+9
 		var focused=m.mark!=NONE or m.watching!=NONE
-		# Keep the last visible bearing through a short search or a gap
-		# between shots. Neither the target ID nor an event survives a
-		# lost sight check. A move, a recoil from danger or a refill wins.
+		# A lost target cancels all firing immediately. The pose has its
+		# own short, distance-limited follow-through across foot corrections.
 		var planted=allow and (m.settled or m.motion.y>.75) and m.stride<.15 and m.at.distance_squared_to(m.prev)<.002
-		if not planted and not Corner.waiting_aim(s,m):
-			m.shoulder_until=-1
-		elif focused:
-			m.sightline=m.aim_at
-			m.shoulder_until=maxi(s.tick+9+m.identity%5,m.rest+3)
+		m.action.remember(s,u,m,focused)
 		var holding=s.tick<m.shoulder_until
 		var drain=.34 if not allow or m.stride>.14 else .146
-		var age=s.tick-m.fired
-		var cycling=m.kit==Roster.LONG and age<=13 and m.lift>.92 and (m.stride<.15 or m.tracking_step) and m.hit_tick<m.fired and allow
+		if not focused and not holding and not busy and m.lift>.0 and not m.action.interrupted(s,u,m):
+			# Ease into the carry when a short step becomes a longer move.
+			# An urgent task, hit or withdrawal still frees the hands quickly.
+			drain=minf(drain,.18)
+		var cycling=m.bolt>=0 and not m.action.interrupted(s,u,m) and (allow or holding) and (m.stride<.15 or holding or m.tracking_step)
 		var lift_goal=1. if focused or cycling or holding else .0
 		if m.relay_role in [Relay.WAIT,Relay.TRAVEL] and not holding and not m.lost and m.wounded<=0. and m.hand==0 and m.brace<.1:
 			# Keep a transitional carry through the handoff. It has no
@@ -324,8 +356,7 @@ func advance(s,u):
 			drain=.142
 		m.lift=move_toward(m.lift,lift_goal,.192 if m.relay_role!=Relay.FREE and focused else (.245 if focused or cycling else drain))
 		m.kick=move_toward(m.kick,0.,1. if TRAIN[m.kit]>1 else .34)
-		if cycling and (age==4 or age==9):
-			s.events.append(["cycle",m.at,m.identity,s.tick,age==9])
+		if m.bolt>=0:Gear.cycle_bolt(s,m,cycling and m.lift>.92)
 		if not focused:continue
 		u.contact=true
 		u.alert=maxi(u.alert,s.tick+30)
@@ -337,7 +368,7 @@ func advance(s,u):
 			u.range_now=dist
 			u.look=direction
 			u.last_focus=m.aim_at
-		if m.mark==NONE or s.tick<m.ready or m.sequence_left<=0:continue
+		if m.mark==NONE or s.tick<m.ready or m.sequence_left<=0 or m.bolt>=0:continue
 		if absf(angle_difference(m.heading,direction))>.16 or (m.stride>.14 and not m.tracking_step) or m.lift<.95:continue
 		# The final post-collision displacement is authoritative. A member
 		# hurrying to join the group cannot fire while still in transit.
@@ -365,6 +396,9 @@ func advance(s,u):
 		if m.sequence_left==TRAIN[m.kit]:
 			var variance=Gear.JITTER[m.kit]
 			m.rest=s.tick+recovery(m.kit)+s.rng.randi_range(-variance,variance)+(7 if mobile else 0)
+		# Recovery is assigned after the pose update. Include it even if
+		# the target disappears on the very next simulation tick.
+		m.shoulder_until=maxi(m.shoulder_until,m.rest+3)
 		m.sequence_left-=1
 		m.series_step=TRAIN[m.kit]-m.sequence_left
 		m.last_span=dist
@@ -374,6 +408,8 @@ func advance(s,u):
 		if m.refill_left and (m.barrier or m.edge==Corner.LOOK):
 			m.hide_until=maxi(m.hide_until,s.tick+m.refill_left)
 		m.until=s.tick+4
+		# Keep the weapon's minimum interval even after a late last pulse.
+		if m.sequence_left==0:m.rest=maxi(m.rest,m.ready)
 		m.kick=1.
 		u.last_shot=s.tick
 		m.exchanges+=1

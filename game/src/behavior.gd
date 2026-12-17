@@ -107,7 +107,6 @@ func release(m):
 	m.rest_until=0
 	m.expose_at=0
 	m.hide_until=-1
-	m.shoulder_until=-1
 	if m.seat>=0:
 		corner.reserve(m.seat,-1)
 		taken.erase(m.seat)
@@ -126,6 +125,7 @@ func reset_unit(u,t,keep_reaction=false):
 		# prone member upright or give away a reserved shelter.
 		if keep_reaction and m.avoiding():continue
 		release(m)
+		if not keep_reaction:m.shoulder_until=-1
 		if not keep_reaction:Reflex.cancel(self,m)
 		m.spread_until=-1
 		m.field_offset=Vector2.INF

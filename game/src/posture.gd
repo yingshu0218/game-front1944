@@ -79,9 +79,14 @@ static func sample(s,u,m,i):
 		m.dip_until=maxi(m.dip_until,s.tick+6)
 	var open_ground=free and s.Default.exposed(s,u,m)
 	var ground=open_ground or (not on_task and (m.preference==GROUND or (free and s.tick<m.dip_until and not moving)))
+	# Stay on the elbows across a sight gap or a short shuffle. Measure
+	# from the last actual stop so sustained travel can still stand up.
+	if not moving and m.motion.y>.52:m.action.prone_from=m.at
+	if free and m.seat<0 and m.motion.y>.52 and m.lift>.77 and m.action.keep_line(s,u,m):
+		if m.at.distance_squared_to(m.action.prone_from)<.81:ground=true
 	var low=not on_task and (m.preference==LOW or leaning or (free and not moving and m.settled and (u.shock>s.tick or m.strain>.2)))
 	if free and m.spread_until>s.tick:low=true
-	var leaving=m.relay_role==Relay.TRAVEL and not on_task
+	var leaving=m.relay_role==Relay.TRAVEL and not Corner.waiting_aim(s,m) and not on_task
 	if leaving:
 		# Unfold before shifting the next foot. Keep a manual posture.
 		if m.preference!=GROUND:ground=false
@@ -216,7 +221,8 @@ static func label(u,m):
 	if m.refilling:return "换弹中"
 	if m.cover_for>=0 and m.aim_at.is_finite():return "掩护投弹"
 	if m.seat>=0 and not m.settled and m.spread_until<=0:return "赶往掩体"
-	if m.action.mode and m.lift>.67 and (m.mark>=0 or m.watching>=0 or m.kick>.0):
+	if m.bolt>=2 and m.bolt<12 and m.lift>.8:return "拉栓复进"
+	if m.action.mode and m.lift>.67 and (m.action.held or m.aim_at.is_finite() or m.kick>.0):
 		if m.barrier==2 and m.action.mode!=m.action.TREE:return "树侧"+m.action.label()
 		return m.action.label()
 	if m.spread_until>0 and m.walking.x>.28:return "散开找掩体"

@@ -1,4 +1,5 @@
 extends RefCounted
+const Roster=preload("res://src/roster.gd")
 ## Game-only timing. Each event in the simulation costs one counter.
 ## All durations use the match clock, including while the camera is offscreen.
 # Effective in-game firing limits in roster order. A weapon retains its
@@ -22,6 +23,8 @@ static func rate(kit:int,tick_length:float)->float:
 
 static func equip(m,kit:int):
 	m.kit=kit
+	m.bolt=-1
+	m.bolt_tick=-1
 	m.ammo=CAPACITY[kit]
 	m.refill_left=0
 	m.refilling=false
@@ -29,9 +32,22 @@ static func equip(m,kit:int):
 static func spend(m):
 	assert(m.ammo>0 and m.refill_left==0)
 	m.ammo-=1
+	if m.kit==Roster.LONG:
+		m.bolt=0 if m.ammo>0 else -1
+		m.bolt_tick=m.fired
 	if m.ammo==0:
 		m.sequence_left=0
 		m.refill_left=REFILL[m.kit]
+
+# The bolt, sound markers and chamber share the same clock. A real
+# interruption freezes it. A lost target or frame-rate change does not.
+static func cycle_bolt(s,m,active:bool):
+	if not active or m.bolt_tick==s.tick:return
+	m.bolt_tick=s.tick
+	m.bolt+=1
+	if m.bolt==4 or m.bolt==9:
+		s.events.append(["cycle",m.at,m.identity,s.tick,m.bolt==9])
+	if m.bolt>=13:m.bolt=-1
 
 static func can_refill(m,t:int)->bool:
 	return not m.lost and m.wounded<=.0 and m.down<=.01 and not m.on_bed and not m.vault and m.spread_until<=t and not m.avoiding() and not m.helping and not m.yielding and m.hand==0 and m.job==0 and m.work_pose<.1 and m.brace<.1 and m.stagger_until<=t and m.hit_tick+6<=t

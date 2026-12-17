@@ -120,6 +120,8 @@ class Trooper:
 	var threw:=-100
 	var ammo := int(Gear.CAPACITY[0])
 	var refill_left := 0
+	var bolt := -1
+	var bolt_tick := -1
 	var refilling := false
 	var old_change := .0
 	var change := .0
@@ -841,6 +843,9 @@ func follow(u,m,index):
 			m.detour.clear()
 			watching_position=true
 	var planted=not evading and m.relay_role==Relay.FREE and not m.tracking_step and m.mark!=-1 and tick<m.until and contact_system.eligible(u,m) and (u.path.is_empty() or m.at.distance_squared_to(u.pos)<82.)
+	# Looking for the next target during recovery may turn the upper
+	# body but cannot delay a planned bound before the weapon is ready.
+	if m.sequence_left==Gear.TRAIN[m.kit] and tick<m.rest:planted=false
 	if u.mission and not u.mission.contains(m.at) and u.mission.catch_up:planted=false
 	if spreading or Default.seeking(m) or (m.edge!=0 and m.edge!=behavior.Corner.LOOK):planted=false
 	var attending=false
@@ -977,16 +982,27 @@ func follow(u,m,index):
 		elif u.contact or u.shock>tick:m.face=u.look+.11*sin(m.gait+index*5.)
 		elif u.alert>tick:m.face=u.look+.21*sin(m.gait+index*4.3)
 		else:m.face=Response.observe(u,m,index,tick)
+	# A correction to the feet does not redirect the gun or the gaze to
+	# the path tangent. Leave the route, step and firing checks untouched.
+	var following=m.lift>.67 and m.action.keep_line(self,u,m)
+	if following:
+		var bearing=m.at.angle_to_point(m.aim_at if m.aim_at.is_finite() else m.sightline)
+		m.face=bearing if m.aim_at.is_finite() or absf(angle_difference(m.heading,bearing))<.55 else m.heading
+	elif m.lift>.77 and not m.aim_at.is_finite() and not m.refill_left and not m.action.interrupted(self,u,m):
+		# Unseat the stock before turning toward a new route. A brief
+		# loss and reacquisition cannot create a one-tick sideways pivot.
+		m.face=m.heading
+		m.angular_rate=.0
 	# Speed up into the turn, then brake before the desired heading.
 	var remaining=angle_difference(m.heading,m.face)
 	var target_rate=clampf(remaining*.72,-.456,.456)
 	m.angular_rate=move_toward(m.angular_rate,target_rate,.208 if moving else .144)
 	if carrying or attending:m.angular_rate=clampf(remaining,-.57,.57)
-	elif m.tracking_step or watching_position or ((m.mark!=-1 or m.watching!=-1 or m.settled or tick<m.shoulder_until) and not moving):
-		var sighted=not moving and m.lift>.75 and (m.settled or m.motion.y>.75)
+	elif following or m.tracking_step or watching_position or ((m.mark!=-1 or m.watching!=-1 or m.settled or tick<m.shoulder_until) and not moving):
+		var sighted=following or (not moving and m.lift>.75 and (m.settled or m.motion.y>.75))
 		var limit=.186 if sighted else .465
 		var turn=clampf(remaining*(.41 if sighted else .72),-limit,limit)
-		m.angular_rate=clampf(move_toward(m.angular_rate,turn,.088 if sighted else .19),minf(0.,remaining),maxf(0.,remaining))
+		m.angular_rate=clampf(move_toward(m.angular_rate,turn,.088 if sighted else .19),maxf(-limit,minf(0.,remaining)),minf(limit,maxf(0.,remaining)))
 	if absf(remaining)<.006:m.angular_rate=remaining
 	m.heading=wrapf(m.heading+m.angular_rate,-PI,PI)
 	m.stride=move_toward(m.stride,clampf(m.at.distance_to(m.prev)*2.22,0.,1.16),.37)

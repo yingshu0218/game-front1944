@@ -205,7 +205,9 @@ void vertex(){
 	float align_body=smoothstep(.066,.812,ready);
 	float aim=smoothstep(.137,.956,ready);
 	float settled=smoothstep(.48,.984,ready);
-	float join_pose=aim*(1.-smoothstep(.0,.36,fall));
+	// Both grips close before the stock seats, and stay closed through
+	// small corrections. Recoil and pointing do not release the fingers.
+	float join_pose=smoothstep(.095,.62,ready)*(1.-smoothstep(.0,.36,fall));
 	float driven=aim*(1.-prone);
 	float transition=fract(INSTANCE_CUSTOM.z)*2.;
 	float wrist_curve=smoothstep(.0,.214,transition)*(1.-smoothstep(.695,1.,transition))*aim;
@@ -800,6 +802,14 @@ void vertex(){
 			float bulky=(profile==5.||profile==7.)?1.:0.;
 			vec3 offset_a=vec3(.276+.042*seed+.024*heft-.072*short_form-.064*prone,-.053-.009*heft,-.021);
 			offset_a+=bulky*vec3(.087,-.018,.021);
+			// Choose a reachable grip along the fore-end before solving
+			// the elbow. Use the gun at rest so recoil carries the palm
+			// with it instead of sliding the fingers on every shot.
+			vec3 neutral=focus_at+axis_frame*offset_a-shoulder;
+			float axial=dot(neutral,axis_frame[0]);
+			vec3 lateral=neutral-axis_frame[0]*axial;
+			float span_left=sqrt(max(.0,.659*.659-dot(lateral,lateral)));
+			offset_a.x=max(.115,offset_a.x-max(.0,axial-span_left));
 			vec3 offset_b=vec3(-.017+.016*short_form,-.031-.034*short_form-.015*heft,.05);
 			vec3 rest=mix(vec3(.269+.037*heft-.009*short_form,-.029-.018*heft,-.047),vec3(.012,-.047,.041),lead);
 			vec3 socket=mix(rest,mix(offset_a,offset_b,lead),palm_lock);
@@ -851,8 +861,8 @@ void vertex(){
 			if(!medic && side>.5)crawl_hand=holder+vec3(.015,-.029,.034);
 			vec3 ground_hand=vec3(.688-.067*rising,.067,.331*side);
 			float hands_free=medic||side<0.?1.:0.;
-			hand=mix(hand,ground_hand,brace_arm*hands_free*(1.-work)*(1.-aim));
-			hand=mix(hand,crawl_hand,smoothstep(.52,.951,prone_input)*(1.-aim));
+			hand=mix(hand,ground_hand,brace_arm*hands_free*(1.-work)*(1.-join_pose));
+			hand=mix(hand,crawl_hand,smoothstep(.52,.951,prone_input)*(1.-join_pose));
 			float plant_hand=(1.-lead)*jump*smoothstep(.121,.313,over)*(1.-smoothstep(.607,.797,over));
 			vec3 cap_hand=vec3(clamp(wall_x,-.33,.784),above+.047,-.237);
 			hand=mix(hand,cap_hand,plant_hand);
@@ -992,7 +1002,7 @@ void vertex(){
 				bone(p,n,vec3(0.,1.135,.232*side),elbow,hand,.302);
 				// Separate wrist from forearm during the push. Palm and fingers
 				// turn towards the ground while the elbow passes above them.
-				float planted=hands_free*max(brace_arm,prone*(1.-folded_arm))*(1.-aim)*(1.-work)*(1.-down);
+				float planted=hands_free*max(brace_arm,prone*(1.-folded_arm))*(1.-join_pose)*(1.-work)*(1.-down);
 				planted=max(planted,max(planting*(1.-slow_hand),reaching)*(1.-smoothstep(.11,.29,hand.y)));
 				float skin=(mat_id==1.)?1.:0.;
 				if(skin*palm_lock>.001){

@@ -6,6 +6,7 @@ const ACK=2
 const SPAN=11
 
 static func can_pair(m,t):
+	if m.refill_left or m.refilling or m.bolt>=0 or m.cast or t<m.shoulder_until:return false
 	return not m.lost and m.wounded<=0. and m.down<.01 and m.hand==0 and not m.helping and m.job==0 and m.evade==0 and m.farewell_until<=t and m.hesitate<=t and m.stagger_until<=t and not m.yielding and m.motion.y<.22 and m.work_pose<.1
 
 static func pair(s,u):
