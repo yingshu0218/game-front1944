@@ -87,6 +87,17 @@ func support(m)->float:
 static func slope(f:Vector2,n:Vector2,d:Vector2)->float:
 	return f.dot(n)*signf(d.dot(n))
 
+# Navigation cells may run along the centre of a wall. Only the
+# parallel leg can be taken from either side, never a turn through it.
+func alongside(point:Vector2,ahead:Vector2)->bool:
+	var local=nearby.get(Vector2i((point/CELL).floor()))
+	if local==null:return false
+	for w in local:
+		var rel=point-w.at
+		if absf(rel.dot(w.along))>w.half or absf(rel.dot(w.normal))>w.width+.265:continue
+		if is_zero_approx((ahead-point).dot(w.normal)):return true
+	return false
+
 func try_cross(s,u,m,q:Vector2)->bool:
 	if m.vault_next>s.tick or not u.mission or not u.auto or u.kind!=0 or u.waiting or u.retreat>0. or u.dug or m.avoiding() or m.evade or m.job or m.hand or m.helping or m.yielding or m.hesitate>s.tick or m.stagger_until>s.tick or m.motion.y>.13 or m.preference==s.Pose.GROUND or m.edge or m.relay_role in [s.Relay.WAIT,s.Relay.SUPPORT] or m.at.distance_squared_to(q)<1.44:return false
 	var local=nearby.get(Vector2i((m.at/CELL).floor()))

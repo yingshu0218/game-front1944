@@ -128,6 +128,8 @@ func reset_unit(u,t,keep_reaction=false):
 		release(m)
 		if not keep_reaction:Reflex.cancel(self,m)
 		m.spread_until=-1
+		m.field_offset=Vector2.INF
+		m.space_after=-1
 		Stride.reset(m,t)
 		m.hesitate=0
 		m.farewell_until=-1
@@ -166,7 +168,7 @@ func pace(s,u):
 		for m in u.people:
 			if m.lost or m.wounded>0. or m.job!=0:continue
 			healthy+=1
-			if m.at.distance_squared_to(u.pos)>58.:behind+=1
+			if m.at.distance_squared_to(u.pos)>58. and (u.pos-m.at).dot(u.pos.direction_to(u.dest))>5.:behind+=1
 			speed+=m.energy
 		u.drift=float(behind)/maxi(1,healthy)
 		u.vigor=speed/maxi(1,healthy)
@@ -211,7 +213,8 @@ func allow_space(s,u):
 	return u.contact_hold
 
 func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false):
-	var reach=5. if from_point.is_finite() else sqrt(85.)
+	var deployed=u.spread.deployed(s,u)
+	var reach=5. if from_point.is_finite() else (11.5 if deployed else sqrt(85.))
 	var first=Vector2i(((m.at-Vector2.ONE*reach)/BIN).floor())
 	var last=Vector2i(((m.at+Vector2.ONE*reach)/BIN).floor())
 	var best=INF
@@ -221,6 +224,7 @@ func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false
 	var forward=(u.dest-u.pos).normalized()
 	# Assess a handoff relative to where this step ends.
 	var anchor=u.relay.destination if arrival and u.relay.active and u.relay.started else u.pos
+	var limited=u.mission and u.mission.restrict_position(u,m)
 	var selected=-1
 	for x in range(first.x,last.x+1):
 		for y in range(first.y,last.y+1):
@@ -229,12 +233,11 @@ func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false
 			for i in bins[cell]:
 				if taken.has(i) or corner.reserved.has(i):continue
 				var p=spots[i]
-				if u.mission and (u.mission.direct or u.mission.contains(u.pos)) and not u.mission.contains(p):continue
-				if s.Default.guarding(u) and u.mission.contains(m.at) and not u.mission.contains(p):continue
+				if limited and not u.mission.contains(p):continue
 				if u.contact_hold and (p-u.pos).dot(u.line_dir)>3.5:continue
 				if m.rival_pos.is_finite() and not u.link.breach and p.distance_squared_to(m.rival_pos)<minf(s.Coordination.BUFFER*s.Coordination.BUFFER,m.at.distance_squared_to(m.rival_pos)):continue
 				var d=m.at.distance_squared_to(p)
-				if d>85. or p.distance_squared_to(anchor)>89.:continue
+				if d>reach*reach or p.distance_squared_to(anchor)>(132.25 if deployed else 89.):continue
 				var edge=corner.exits.has(i)
 				var front=p.direction_to(focus) if focus.is_finite() else direction
 				if (organized or from_point.is_finite()) and focus.is_finite() and not screens(i,p,focus):continue
@@ -246,9 +249,16 @@ func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false
 					if not s.valid(m.at.lerp(p,.25)) or not s.valid(m.at.lerp(p,.75)):continue
 				var offset=q.distance_squared_to(p)
 				var gain=(p-m.at).dot(forward)
-				if arrival and (offset>54. or d<.8 or gain<.0 or d>q.distance_squared_to(m.at)+52.):continue
+				if arrival and (offset>92. or d<.8 or gain<.0 or d>q.distance_squared_to(m.at)+77.):continue
 				var score=(.2*d+.76*offset-.84*gain) if arrival else (.56*d+.32*offset)
-				if spreading:score+=maxf(.0,3.-absf((p-u.pos).cross(direction)))*2.2
+				if spreading:
+					var flank=(p-u.pos).cross(direction)
+					score+=maxf(.0,3.-absf(flank))*2.2
+					if flank*(m.at-u.pos).cross(direction)<-2.:score+=14.
+				if deployed:
+					var room=s.spacing.room(u.team,m.identity,p)
+					if room<4.:continue
+					score+=maxf(.0,16.-room)*1.35
 				if organized and not from_point.is_finite():
 					# Reserved places count before actors arrive, also across squads.
 					var crowded=false
@@ -286,6 +296,7 @@ func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false
 			m.shelter_until=s.tick+23
 		m.exposed_since=-1
 		m.seat=selected
+		if deployed:s.spacing.claim(u.team,m.identity,spots[selected])
 		taken[selected]=true
 		corner.reserve(selected,1)
 		m.seat_until=s.tick+34+int(m.nerve*12.)
@@ -329,7 +340,7 @@ func reconsider(s,u):
 func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 	m.strain=maxf(0.,m.strain-(.032 if m.cover else .021))
 	var advancing=not u.path.is_empty()
-	var catch_up=u.pos.distance_squared_to(m.at)>(93. if m.seat>=0 else 78.)
+	var catch_up=u.pos.distance_squared_to(m.at)>(144. if u.spread.deployed(s,u) else (93. if m.seat>=0 else 78.))
 	var obey=advancing and (not u.auto or u.order in ["撤回","重整","赶往救护","返回队后"])
 	var free=not (obey or u.waiting or u.dug or u.entrench>0. or u.retreat>0 or m.job!=0 or m.down>.01 or catch_up)
 	if not free:
@@ -361,9 +372,9 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 			u.shift_after=s.tick+11
 			return q
 		var stale=not m.settled and (s.tick>=m.stalled or s.tick>=m.seat_until)
-		var outside=s.Default.guarding(u) and (u.mission.contains(u.pos) or u.mission.contains(m.at)) and not u.mission.contains(p)
-		var lagging=waiting and m.settled and (u.pos-p).dot((u.dest-u.pos).normalized())>4.5
-		if p.distance_squared_to(u.pos)>91. or (waiting and s.tick>=m.seat_until) or stale or lagging or outside:
+		var outside=u.mission and (u.mission.direct or u.mission.defending) and u.mission.restrict_position(u,m) and not u.mission.contains(p)
+		var lagging=waiting and m.settled and (u.pos-p).dot((u.dest-u.pos).normalized())>7.5
+		if p.distance_squared_to(u.pos)>(144. if u.spread.deployed(s,u) else 91.) or (waiting and s.tick>=m.seat_until) or stale or lagging or outside:
 			release(m)
 			m.recheck=s.tick+3+index%4
 			return q

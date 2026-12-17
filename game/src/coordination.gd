@@ -29,6 +29,7 @@ class Link:
 	var advanced=0
 	var remaining=INF
 	var entrants=0
+	var yielding_since=-1
 	var patient=-1
 
 var next_entry=0
@@ -175,6 +176,24 @@ func consider(s,u,peers):
 	var strength=float(u.alive-u.evading)/u.people.size()
 	return strength*16.+u.morale*.13+ready*3.+minf(wait*.12,16.)-remaining*.45-23.
 
+# Leave a common approach free for a squad already using it. Do not
+# block independent orders, an authorised entry or a stalled capture.
+static func occupied_approach(s,u,peers)->bool:
+	if u.mission.direct or u.mission.defending or u.link.breach or u.mission.entered or u.path.is_empty():return false
+	var toward=u.pos.direction_to(u.dest)
+	for other in peers:
+		if other==u or other.alive<2 or other.retreat>0. or other.aboard:continue
+		var rel=other.link.center-u.pos
+		if rel.length_squared()>169. or rel.dot(toward)<3. or absf(rel.cross(toward))>8.:continue
+		if other.link.center.distance_to(u.mission.center)>=u.pos.distance_to(u.mission.center)-1.:continue
+		if not s.sight.clear(u.pos,other.link.center):continue
+		if other.mission.entered and (other.mission.secured or other.mission.progress>.2):return true
+		if u.link.yielding_since<0:u.link.yielding_since=s.tick
+		if s.tick-u.link.yielding_since<49:return true
+		return false
+	u.link.yielding_since=-1
+	return false
+
 func schedule(s,peers):
 	var mobile=[]
 	var moving=0
@@ -184,6 +203,12 @@ func schedule(s,peers):
 	var entering=0
 	for u in peers:
 		var c=u.link
+		if available(u) and not c.blocked and occupied_approach(s,u,peers):
+			c.hold=true
+			c.role="接应友班"
+			if c.permitted:c.changed=s.tick
+			c.permitted=false
+			continue
 		if not available(u) or c.blocked:
 			if c.permitted:c.changed=s.tick
 			c.permitted=false

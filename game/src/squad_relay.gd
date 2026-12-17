@@ -155,6 +155,8 @@ func start_step(s,u,swap:bool):
 		if u.auto:
 			s.behavior.choose(s,u,m,m.relay_point,true)
 			if m.seat>=0:m.relay_point=s.behavior.spots[m.seat]
+			elif u.spread.deployed(s,u):
+				m.relay_point=u.spread.open_place(s,u,m,destination,m.relay_point,true)
 		m.relay_role=TRAVEL
 		s.contact_system.release(m,s.tick+1)
 	if swap:

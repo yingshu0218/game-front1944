@@ -1,57 +1,129 @@
 extends RefCounted
-## A fresh contact breaks the moving formation once. Keep the objective
-## and the places already occupied, including an active rescue or relay.
+## Contact changes the member's formation target, never the player's order.
+## Use the same reservations on arrival, when holding and on the next bound.
 var last_contact=-100
 var until=-1
 var starts=0
 var placed=0
 var arrivals=0
 
+# Snapshot both feet and intended destinations before anyone moves. A new
+# claim is visible immediately, including to other squads on the same team.
+class Space:
+	var feet=[{},{}]
+	var goals=[{},{}]
+	func prepare(s):
+		for side in 2:
+			feet[side].clear()
+			goals[side].clear()
+		for u in s.units:
+			if u.kind!=s.Roster.INF or u.aboard:continue
+			for m in u.people:
+				if not s.Coordination.standing(m):continue
+				feet[u.team][m.identity]=m.at
+				if m.seat>=0:claim(u.team,m.identity,s.behavior.spots[m.seat])
+				elif m.spread_until>s.tick:claim(u.team,m.identity,m.spread_goal)
+				elif m.relay_role==s.Relay.TRAVEL:claim(u.team,m.identity,m.relay_point)
+	func claim(team:int,id:int,p:Vector2):
+		goals[team][id]=p
+	func room(team:int,id:int,p:Vector2)->float:
+		var best=25.
+		var here=feet[team]
+		var next=goals[team]
+		for other in here:
+			if other!=id:best=minf(best,p.distance_squared_to(here[other]))
+		for other in next:
+			if other!=id:best=minf(best,p.distance_squared_to(next[other]))
+		return best
+
+static func deployed(s,u)->bool:
+	return s.Default.engaged(s,u) and u.stance!=s.Pose.GROUND and not (u.mission and u.mission.direct and u.alive<=1) and u.order not in ["撤回","重整"]
+
+static func axis(s,u,m)->Vector2:
+	var focus=s.behavior.cover_focus(s,u,m)
+	if focus.is_finite() and focus.distance_squared_to(m.at)>.01:return m.at.direction_to(focus)
+	return Vector2.from_angle(u.look)
+
+static func flank(u,m,front:Vector2)->Vector2:
+	var side=front.orthogonal()
+	var offset=(m.at-u.pos).dot(side)
+	return -side if offset<-.4 or (absf(offset)<=.4 and m.identity%2) else side
+
+# No free frontal cover. Try a short fan around this member, keeping the
+# gaps that exist already. A fallback in the open never counts as cover.
+static func open_place(s,u,m,center:Vector2,goal:Vector2,advance:bool)->Vector2:
+	var front=axis(s,u,m)
+	var lateral=flank(u,m,front)
+	var limited=u.mission and u.mission.restrict_position(u,m)
+	var best=-INF
+	# If every destination is occupied, hold this step. The relay
+	# checks actual displacement before it can complete a handoff.
+	var result=m.at
+	var bias=clampf((m.nerve-1.)*.71,-.21,.21)
+	for k in 25:
+		var ring=0. if k==0 else (2.85 if k<=12 else 5.35)
+		var dir=lateral.rotated((k-1)*PI/6.+bias)
+		var p=goal+dir*ring
+		if p.distance_squared_to(center)>114. or p.distance_squared_to(m.at)>86.:continue
+		if limited and not u.mission.contains(p):continue
+		if u.link.blocked and not u.link.breach and (p-u.pos).dot(u.line_dir)>3.4:continue
+		if m.rival_pos.is_finite() and not u.link.breach and p.distance_squared_to(m.rival_pos)<minf(s.Coordination.BUFFER**2,m.at.distance_squared_to(m.rival_pos)):continue
+		if advance and (p-m.at).dot(center-u.pos)<.0:continue
+		if not s.valid(p):continue
+		var room=s.spacing.room(u.team,m.identity,p)
+		if advance and room<5.29:continue
+		var move=p-goal
+		var score=minf(19.,room)-.31*move.length_squared()-.77*absf(move.dot(front))+.71*move.dot(lateral)
+		if score<=best or not s.sight.clear(m.at,p):continue
+		if not s.valid(m.at.lerp(p,.25)) or not s.valid(m.at.lerp(p,.5)) or not s.valid(m.at.lerp(p,.75)):continue
+		result=p
+		best=score
+	s.spacing.claim(u.team,m.identity,result)
+	m.field_offset=(result-center).limit_length(8.6)
+	return result
+
+func dispatch(s,u,m,first:bool)->bool:
+	var side=flank(u,m,axis(s,u,m))
+	var q=m.at+side*(2.25+.65*float(m.identity%3))
+	s.behavior.choose(s,u,m,q,false,Vector2.INF,true)
+	if m.seat>=0:
+		q=s.behavior.spots[m.seat]
+		m.field_offset=(q-u.pos).limit_length(8.6)
+		placed+=1
+	else:q=open_place(s,u,m,u.pos,m.at,false)
+	m.space_after=s.tick+16+(m.identity*7)%9
+	if q.distance_squared_to(m.at)<.15:return false
+	m.spread_goal=q
+	m.spread_at=s.tick+((m.identity*3+u.id)%5 if first else 0)
+	m.spread_until=m.spread_at+clampi(ceili(m.at.distance_to(q)*3.4)+5,10,38)
+	m.detour.clear()
+	m.shift_goal=Vector2.INF
+	s.contact_system.release(m,s.tick+1)
+	return true
+
 func begin(s,u):
-	if (u.mission and u.mission.direct and u.alive<2) or not u.auto or u.kind!=0 or u.waiting or u.retreat>0. or u.dug or u.entrench>0. or u.stance==s.Pose.GROUND:
+	if not deployed(s,u):
 		until=-1
 		return
-	if not u.contact and u.shock<=s.tick:return
 	var fresh=s.tick-last_contact>37
 	last_contact=s.tick
-	if not fresh or u.link.gap<16. or u.order in ["撤回","重整"]:return
-	var forward=u.pos.direction_to(u.link.other) if u.link.other.is_finite() else Vector2.from_angle(u.look)
-	var across=forward.orthogonal()
-	var accepted=[]
-	for i in u.people.size():
-		var m=u.people[i]
-		if m.seat>=0 or not s.Relay.available(m,s.tick) or m.relay_role!=s.Relay.FREE or m.evade!=s.Reflex.CLEAR or m.at.distance_squared_to(u.pos)>88.:continue
-		var offset=(m.at-u.pos).dot(across)
-		var dir=signf(offset) if absf(offset)>.6 else (1. if (i+u.id)%2 else -1.)
-		var side=across*dir
-		var q=m.at+side*(2.25+.65*float(i%3))
-		s.behavior.choose(s,u,m,q,false,Vector2.INF,true)
-		if m.seat>=0:
-			q=s.behavior.spots[m.seat]
-			placed+=1
-		else:
-			# With no reachable cover use a free, shorter lateral step.
-			q=m.at
-			for width in [3.4,2.5,1.65]:
-				var candidate=m.at+side*width-forward*float(i%2)*.72
-				if candidate.distance_squared_to(u.pos)>68. or not s.valid(candidate) or not s.valid(m.at.lerp(candidate,.5)) or not s.sight.clear(m.at,candidate):continue
-				if u.mission and u.mission.contains(u.pos) and not u.mission.contains(candidate):continue
-				var busy=false
-				for p in accepted:
-					if candidate.distance_squared_to(p)<4.8:busy=true
-				for peer in u.people:
-					if peer!=m and peer.at.distance_squared_to(candidate)<2.15:busy=true
-				if not busy:
-					q=candidate
-					break
-		if q.distance_squared_to(m.at)<.15:continue
-		m.spread_goal=q
-		m.spread_at=s.tick+(i*3+u.id)%4
-		m.spread_until=m.spread_at+clampi(ceili(m.at.distance_to(q)*3.4)+5,10,24)
-		m.detour.clear()
-		s.contact_system.release(m,s.tick+1)
-		accepted.append(q)
-	if accepted.size()>0:
+	var count=0
+	for m in u.people:
+		if m.seat>=0 or not s.Relay.available(m,s.tick) or m.relay_role!=s.Relay.FREE or m.evade!=s.Reflex.CLEAR or m.at.distance_squared_to(u.pos)>132.25:continue
+		# A member with a clear view can cover the first rush. In a
+		# sudden close contact, stay off the path of the backing men.
+		# Normal cover searches and incoming-round reactions still run.
+		if u.link.gap<16. and m.rival>=0:continue
+		if fresh and not s.Default.guarding(u) and m.aim_at.is_finite() and (m.kit in [s.Roster.SUPPORT,s.Roster.US_SUPPORT,s.Roster.AUTO] or m.number==0):
+			m.space_after=s.tick+14
+			continue
+		if not fresh:
+			if s.tick<m.space_after or count>=2:continue
+			m.space_after=s.tick+6+m.identity%5
+			if s.spacing.room(u.team,m.identity,m.at)>=9.:continue
+			if m.fired>=s.tick-5 or m.refill_left>0:continue
+		if dispatch(s,u,m,fresh):count+=1
+	if fresh and count>0:
 		starts+=1
 		until=s.tick+14
 		u.relay.retry_at=maxi(u.relay.retry_at,until)
@@ -60,7 +132,7 @@ func moving(s,u,m):
 	if m.spread_until<=s.tick:
 		m.spread_until=-1
 		return false
-	if until<0 or not u.auto or u.retreat>0 or m.job or m.hand or m.avoiding() or m.down>.01 or m.yielding or m.hesitate>s.tick or m.stagger_until>s.tick:
+	if not deployed(s,u) or m.job or m.hand or m.avoiding() or m.down>.01 or m.yielding or m.hesitate>s.tick or m.stagger_until>s.tick:
 		m.spread_until=-1
 		return false
 	if m.at.distance_squared_to(m.spread_goal)<.18:

@@ -10,6 +10,7 @@ const ShotPose=preload("res://src/shot_pose.gd")
 const Injury=preload("res://src/injury.gd")
 const Default=preload("res://src/default_behavior.gd")
 const Spread=preload("res://src/contact_spread.gd")
+var spacing=Spread.Space.new()
 var walls=Walls.new()
 const Relay=preload("res://src/squad_relay.gd")
 ## Simulation time is independent of the display rate. Coordinates are map X/Z.
@@ -53,6 +54,8 @@ class Trooper:
 	var spread_at=-1
 	var spread_until=-1
 	var spread_goal=Vector2.INF
+	var field_offset=Vector2.INF
+	var space_after=-1
 	var edge := 0
 	var edge_tick := 0
 	var edge_deadline := 0
@@ -707,6 +710,11 @@ func march(u):
 
 var occupied={}
 func formation_point(u,m,index) -> Vector2:
+	if m.field_offset.is_finite() and u.spread.deployed(self,u):
+		var point=u.pos+m.field_offset
+		if u.mission and (u.mission.direct or u.mission.defending) and u.mission.contains(u.pos):
+			point=u.mission.center+(point-u.mission.center).limit_length(u.mission.radius-.45)
+		return point
 	var q = u.pos+m.slot.rotated(u.facing-u.team*PI)
 	# Keep a travelling party attached to the current leader. The planned
 	# path is still the destination and each actor owns their own motion.
@@ -777,10 +785,10 @@ func follow(u,m,index):
 	# A handover also releases the previous formation destinations. Keep
 	# local reactions and normal cover selection, without dragging the
 	# supporting actors forward to catch a virtual marker.
-	if u.link.hold and u.pos.distance_squared_to(m.at)<90. and not u.mission.catch_up:
+	if u.link.hold and u.pos.distance_squared_to(m.at)<144. and not u.mission.catch_up:
 		q=m.at
 		if m.seat<0:m.detour.clear()
-	if u.path.is_empty() and Default.engaged(self,u) and (not u.mission or u.mission.contains(m.at)):
+	if u.path.is_empty() and Default.engaged(self,u) and (not u.mission or u.mission.contains(m.at) or (u.mission.entered and not u.mission.defending and not u.mission.direct and u.pos.distance_squared_to(m.at)<144.)):
 		# Keep the clear patch chosen during the scatter. Do not immediately
 		# undo that spacing by returning to the old marching formation.
 		q=m.at
@@ -1063,6 +1071,7 @@ func step():
 	if not groups[0].is_empty() or not groups[1].is_empty():
 		Coordination.survey(self)
 		for side_id in 2:coordination[side_id].decide(self,side_id)
+	spacing.prepare(self)
 	for u in units:
 		if u.total()==0 or u.aboard:
 			if u.relay.active:u.relay.reset(u,tick)

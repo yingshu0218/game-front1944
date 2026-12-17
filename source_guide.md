@@ -43,7 +43,10 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 ## 射击、散开和翻墙
 
 - `shot_pose.gd` 根据已经发生的接触、位移、姿态和掩体选取全身动作。用同一时钟混合骨架、特写镜头和视觉起点。Z 和 C 只切换观察对象。
-- `contact_spread.gd` 处理行进或停留时的新接触，结合现有掩体预约和相邻队员的去向调整个人目的地。原始目标在分散期间保留。
+- `contact_spread.gd` 在移动前按阵营记录步兵的实际位置和目的地。每次新选位立即登记，后选位的友班也能看到。每名士兵先通过 `behavior.gd` 尝试预约能挡住来火的掩体。没有合适位置时在两侧寻找空位，保留分散后的相对位置。开火、近弹反应、救护和临时交接各自有优先级。
+- 初次接敌后仍会分批检查间距。交替前进的目标也经过同一套检查。`passage.gd` 负责移动中的短距离避让，已架枪的队员不会被队友从掩体后推走。
+- `coordination.gd` 检查同目标友班在通道上的进度。`area_order.gd` 区分攻占、指定地点和防守，允许后续队员依托区域外的掩体接应。已走过的路点会跳过，贴墙移动也无需抵达墙内的网格中心。
+- `spacing_test.gd` 检查跨班位置预约、人员退出后释放、贴墙寻路，并在原遭遇战中分别统计接敌后 3 到 8 秒和后续交火时的实际间距及掩体到位情况。
 - `low_wall.gd` 管理围墙位置、顶面和翻越通道。原有石墙的高度表 `wall_caps.gd` 跟随 `make_map.py` 生成，路边石墙和柴垛使用 `roadside.gd` 的位置。柴垛可依托，翻越只适用于落点可用的低墙。
 - `infantry_action_test.gd` 在无玩家输入的完整对局中核对六个班的分散、各姿势实际开火、翻越时禁火、墙顶高度、移动和穿墙。原有避弹、救护和占领测试保留。
 
@@ -54,7 +57,7 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 ```sh
 godot --headless --path game --import
 godot --headless --path game --script res://src/verify.gd
-for name in encounter_ui_test default_behavior_test injury_test formation_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test landing_test balance_test footing_test passage_test
+for name in encounter_ui_test default_behavior_test injury_test formation_test spacing_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test landing_test balance_test footing_test passage_test
 do
     godot --headless --path game --script "$PWD/$name.gd"
 done

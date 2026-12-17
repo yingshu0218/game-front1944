@@ -66,6 +66,8 @@ static func reset_links(s,u):
 		m.cue_peer=-1
 		m.cue_role=0
 		m.spread_until=-1
+		m.field_offset=Vector2.INF
+		m.space_after=-1
 		s.Relay.clear_member(m)
 
 static func layout(s,u):

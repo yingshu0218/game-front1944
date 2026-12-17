@@ -3,8 +3,8 @@ const Relay=preload("res://src/squad_relay.gd")
 ## Everyone proposes motion before anyone is steered. Work with both sides of
 ## each pair, including pairs that straddle a cell boundary. Only near neighbours
 ## are retained for the short second pass. Units on a stretcher share its path.
-const CELL=2.65
-const NEAR=2.02
+const CELL=2.85
+const NEAR=2.76
 const NEIGHBORS=[Vector2i(-1,-1),Vector2i(0,-1),Vector2i(1,-1),Vector2i(-1,0),Vector2i.ZERO,Vector2i(1,0),Vector2i(-1,1),Vector2i(0,1),Vector2i(1,1)]
 var bins={}
 var nearby=[]
@@ -100,6 +100,11 @@ func admit(s,u,m):
 	if u.mission and u.auto and u.link.gap>=16. and m.job==0 and m.wounded<=0. and m.down<.1 and not m.yielding:
 		m.gap=.83 if m.motion.y<.46 else .94
 		if m.settled and m.edge==0:m.free_step=.0
+	# Leave a moving lane around planted actors. The solver must not
+	# push an aimed soldier away from a usable firing position.
+	if u.spread.deployed(s,u) and not m.job and not m.hand and not m.yielding and m.wounded<=0. and m.down<.1 and u.link.gap>=16.:
+		m.gap=1.03 if m.seat>=0 else (1.23 if m.motion.y<.46 else 1.34)
+		if m.settled or v.length_squared()<.0004:m.free_step=.0
 	var cell=Vector2i((m.at/CELL).floor())
 	if m.free_step>.95 and not bodies.is_empty():step_aside(s,m,v,cell)
 	for delta in NEIGHBORS:

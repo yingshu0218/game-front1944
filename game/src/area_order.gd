@@ -57,6 +57,14 @@ func guard(s,p:Vector2):
 func contains(p:Vector2) -> bool:
 	return center.distance_squared_to(p)<=radius*radius
 
+# Once a fire team is inside, the others may cover it from outside.
+# A defence perimeter and a precise point remain binding.
+func restrict_position(u,m)->bool:
+	if direct:return u.alive<=1 or contains(u.pos) or contains(m.at)
+	if defending:return contains(u.pos) or contains(m.at)
+	if not contains(u.pos):return false
+	return not entered or contains(m.at)
+
 func can_contribute(m) -> bool:
 	return not m.lost and m.wounded<=0. and not m.on_bed and m.down<.1 and not m.helping and m.job==0 and contains(m.at)
 
@@ -157,6 +165,18 @@ func waypoint(s,m,goal:Vector2) -> Vector2:
 		if not s.valid(probe) or not s.sight.clear(m.at,goal):
 			m.detour=s.grid.get_point_path(s.cell(m.at),s.cell(goal))
 			m.retry=.5
+	# A sidestep or a vault can put this member ahead of an old grid
+	# target. Returning to it sends two followers through each other.
+	# Only resume at a cell already reached on this exact path.
+	if m.detour.size()>1:
+		var reached=m.detour.find(s.world(s.cell(m.at)))
+		if reached>0:m.detour=m.detour.slice(reached)
+		# A grid centre can sit inside a low wall. A member already in
+		# that cell may continue alongside it without stepping into it.
+		if reached>=0 and m.detour.size()>1 and s.walls.alongside(m.detour[0],m.detour[1]):
+			var ahead=m.detour[1]
+			if s.valid(m.at.lerp(ahead,.5)) and s.sight.clear(m.at,ahead):
+				m.detour.remove_at(0)
 	while not m.detour.is_empty() and m.at.distance_squared_to(m.detour[0])<.49:
 		m.detour.remove_at(0)
 	if m.detour.is_empty():return goal
