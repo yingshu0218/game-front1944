@@ -388,6 +388,9 @@ void vertex(){
 	yaw+=.153*checking-.11*falling_side*favour;
 	vec4 toss=texelFetch(pose_palette,ivec2(22,row),0);
 	float throwing=toss.r*(1.-work)*(1.-down)*(1.-jump);
+	float shield_head=texelFetch(pose_palette,ivec2(23,row),0).r*(1.-work)*(1.-down)*(1.-jump)*(1.-throwing);
+	torso_angle-=.24*shield_head*(1.-prone);
+	tilt_body-=.13*shield_head;
 	yaw+=throwing*(.37*toss.g-.68*toss.b)*(1.-.56*prone);
 	torso_angle+=throwing*(.19*toss.b-.069*toss.g);
 	yaw+=.115*away;
@@ -632,6 +635,8 @@ void vertex(){
 		level-=.28*listen+.257*low_rest+.096*abs(wall_turn);
 		level+=fall_dir*(.151*pain.x+.06*pain.z+.077*wince_lag);
 		look+=hurt_side*(.24*pain.y-.31*pain.w+.08*wince_lag);
+		level-=shield_head*mix(.36,.58,prone);
+		look-=.21*shield_head;
 		mat3 neck=twist(look)*pitch(level)*roll(-.168*edge_roll+.037*calm*sin(.74*t)+.039*reply-.066*tuck-.48*tilt_body+.154*attentive+.11*down*falling_side);
 		p-=base;
 		float width=.925+.126*seed;
@@ -913,7 +918,13 @@ void vertex(){
 			arc_point.y+=.105*prone;
 			hand=mix(hand,shoulder+arc_point,free_throw);
 			pole=mix(pole,vec3(-.38,.22-toss.b,.81),free_throw);
-			palm_lock*=1.-free_throw;
+			// Fold the supporting arm against the helmet. The grip hand
+			// retains the stock; the shielding elbow leads the descent.
+			float shelter_arm=shield_head*(1.-lead);
+			vec3 temple=shoulder+chest*vec3(.034,.256,.059);
+			hand=mix(hand,temple,shelter_arm);
+			pole=mix(pole,chest*vec3(.85,-.13,-.62),shelter_arm);
+			palm_lock*=1.-free_throw-shelter_arm;
 			vec3 reach=hand-shoulder;
 			float excess=max(0.,length(reach)-.611);
 			shoulder+=reach*(min(.059,excess)*palm_lock/max(.001,length(reach)));
@@ -928,12 +939,12 @@ void vertex(){
 			elbow.y=max(.081,elbow.y);
 			// A planted elbow travels backward as the shoulder moves over it.
 			vec3 on_ground=vec3(crawl_hand.x-.275,.095+.156*folded_arm,.328*side);
-			elbow=mix(elbow,on_ground,.65*prone*(1.-aim)*(1.-down)*(1.-free_throw));
+			elbow=mix(elbow,on_ground,.65*prone*(1.-aim)*(1.-down)*(1.-free_throw-shelter_arm));
 			if(mat_id==16.){
 				float along=clamp((.801-p.y)/.089,0.,1.1);
 				float close=(1.-lead*max(wave,offer))*(1.-.61*job)*(1.-.81*prone)*(1.-.61*down)*(1.-brace_arm*hands_free);
 				close=mix(close,.89-.32*wrist_curve*lead,palm_lock)*(1.-plant_hand);
-				close=mix(close,.96-.88*toss.b,free_throw);
+				close=mix(close,.96-.88*toss.b,free_throw)*(1.-.91*shelter_arm);
 				if(medic)close*=.43;
 				// Blend the fingertips from a relaxed curl to an open hand.
 				p.z-=side*(.015+.072*close)*sin(along*1.69);

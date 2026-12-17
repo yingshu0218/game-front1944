@@ -167,6 +167,11 @@ class Trooper:
 	var was_load := Vector4(0.,0.,0.,1.)
 	var left_plant := Vector4(0.,0.,0.,-8192.)
 	var right_plant := Vector4(0.,0.,0.,-8192.)
+	var cover_for := -1
+	var cover_mark := -1
+	var escape=null
+	var guard := .0
+	var old_guard := .0
 	var evade := Reflex.CLEAR
 	var evade_at := -1
 	var evade_until := -1
@@ -809,7 +814,7 @@ func follow(u,m,index):
 	elif m.relay_role!=Relay.FREE:
 		q=Relay.point(self,m)
 	else:q=m.at if farewell else behavior.adjust(self,u,m,q,index)
-	if u.contact_hold:
+	if u.contact_hold and not m.escape:
 		var extra=(q-u.pos).dot(u.line_dir)-3.5
 		if extra>0. and m.seat<0:q-=u.line_dir*extra
 	var stressed=m.hesitate>tick or m.stagger_until>tick
@@ -818,6 +823,15 @@ func follow(u,m,index):
 	q=behavior.corner.pose(self,u,m,index,q)
 	behavior.corner.low_pose(self,u,m,index)
 	var watching_position=m.relay_role in [Relay.SUPPORT,Relay.SETTLE] and m.aim_at.is_finite()
+	# Stay on a supported sight line for the cast. Movement orders,
+	# relays, danger, and the corner's own withdrawal still take priority.
+	if m.cover_for>=0 and m.relay_role==Relay.FREE and not spreading and m.aim_at.is_finite() and contact_system.eligible(u,m) and not Default.seeking(m) and (not u.mission or not u.mission.catch_up):
+		var caster=contact_system.actors.get(m.cover_for)
+		if caster and caster.cast and m.hide_until<=tick:
+			q=m.at
+			m.tracking_step=false
+			m.detour.clear()
+			watching_position=true
 	var planted=not evading and m.relay_role==Relay.FREE and not m.tracking_step and m.mark!=-1 and tick<m.until and contact_system.eligible(u,m) and (u.path.is_empty() or m.at.distance_squared_to(u.pos)<82.)
 	if u.mission and not u.mission.contains(m.at) and u.mission.catch_up:planted=false
 	if spreading or Default.seeking(m) or (m.edge!=0 and m.edge!=behavior.Corner.LOOK):planted=false
@@ -851,7 +865,7 @@ func follow(u,m,index):
 		m.face=(m.aim_at-m.at).angle()
 		m.detour.clear()
 	m.yielding=m.yielding and not relief.lanes.is_empty()
-	if not m.helping and not stressed and not u.waiting and not u.dug and u.entrench<=0 and not relief.lanes.is_empty():
+	if not m.escape and not m.helping and not stressed and not u.waiting and not u.dug and u.entrench<=0 and not relief.lanes.is_empty():
 		var clear=relief.make_room(self,m,q)
 		if m.yielding and clear!=q:
 			q=clear
@@ -883,7 +897,9 @@ func follow(u,m,index):
 	if spreading or (Default.seeking(m) and Default.engaged(self,u)):speed*=1.22
 	if m.edge!=0:speed=minf(speed,2.34 if m.edge==behavior.Corner.OUT else 2.87)
 	if evading:
-		if m.evade==Reflex.SEEK:
+		if m.escape:
+			speed*=1.3 if tick>=m.escape.go else .0
+		elif m.evade==Reflex.SEEK:
 			speed*=lerpf(.48,.84,smoothstep(1.,5.,tick-m.evade_at))
 		else:speed=minf(speed,1.82)
 	if m.relay_role!=Relay.FREE:
@@ -913,7 +929,7 @@ func follow(u,m,index):
 	if carrying:m.speed=3.45
 	m.retry-=STEP
 	var next = m.at.move_toward(q,m.speed*STEP)
-	if not personal_route and not valid(next) and m.detour.is_empty() and m.retry<=0:
+	if not personal_route and not m.escape and not valid(next) and m.detour.is_empty() and m.retry<=0:
 		m.detour=grid.get_point_path(cell(m.at),cell(q))
 		m.retry=.7
 	if not personal_route and not m.detour.is_empty():
@@ -1013,6 +1029,8 @@ func apply_pressure(other,person,points,force,strain=.47,heavy_stagger=false,clo
 	var loss=points*protection
 	var was_fresh=person.hp>=.99
 	Grenades.cancel(person,tick)
+	person.cover_for=-1
+	person.cover_mark=-1
 	person.hit_tick=tick
 	other.shock=tick+8
 	behavior.shock(self,other,person.at,.63 if force else strain)

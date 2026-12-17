@@ -305,11 +305,13 @@ func update(s,j):
 			medic.job_spot=bedside(s,j.center,medic.at)
 			phase(s,j,MEET)
 
+static func lane_axis(j,p:Vector2)->Vector2:
+	return j.center+j.axis*clampf((p-j.center).dot(j.axis),-1.95,3.55)
+
 func make_room(s,m,desired:Vector2)->Vector2:
 	for j in lanes:
 		if m.at.distance_squared_to(j.center)>43.:continue
-		var forward=clampf((desired-j.center).dot(j.axis),-1.95,3.55)
-		var spine=j.center+j.axis*forward
+		var spine=lane_axis(j,desired)
 		if desired.distance_squared_to(spine)>2.43:continue
 		var side=j.axis.orthogonal()
 		var sign0=1. if side.dot(m.at-j.center)>0. else -1.

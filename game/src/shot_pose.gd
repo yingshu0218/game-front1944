@@ -51,6 +51,10 @@ func resolve(s,u,m,i):
 		serial+=1
 		var key=i*7+u.id*13+serial*5+int(m.nerve*100.)
 		var choices=LOW if m.preference==s.Pose.LOW or m.strain>.56 else OPEN
+		# When a low approach ends at brush, keep the knees folded.
+		# A braced wall top still overrides this stance in resolve().
+		if m.seat>=0 and s.behavior.source[m.seat]=="树篱边" and m.preference==s.Pose.FREE:
+			choices=[SQUAT,KNEEL,SQUAT,REVERSE,BOTH]
 		var selection=choices[key%choices.size()]
 		if selection==chosen:selection=choices[(key+1)%choices.size()]
 		chosen=selection

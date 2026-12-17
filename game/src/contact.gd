@@ -180,18 +180,74 @@ func target_height(tag:int) -> float:
 	var at=actors[tag]
 	return lerpf(1.2-.38*at.motion.x,.36,at.motion.y)
 
+# Only one in-place teammate takes the watch. Keep a working sightline
+# and a live burst. A covered target must be visible to this observer too.
+func cover_throw(s,u,caster):
+	var order=caster.cast
+	var best=null
+	var score=-INF
+	var focus=NONE
+	for m in u.people:
+		if m==caster or m.cast or m.threw+s.Grenades.RECOVER>s.tick or m.cover_for!=NONE:continue
+		if m.ammo<=0 or m.refill_left>0 or m.refilling or m.tracking_step or m.stride>.14:continue
+		if m.hide_until>s.tick or m.hit_tick+6>s.tick or not Relay.available(m,s.tick) or not eligible(u,m):continue
+		if not s.Default.can_act(s,u,m,m.at.distance_squared_to(m.prev)):continue
+		if m.at.distance_squared_to(caster.at)>225.:continue
+		var tag=m.mark if m.mark!=NONE else m.watching
+		var active=tag!=NONE
+		if not active:tag=order.target
+		var from=Corner.origin(s,m)
+		var p=point(s,u.team,tag,from)
+		if not p.is_finite() or not legal(s,from,p,REACH[u.kind]) or p.distance_squared_to(order.aim)>169.:continue
+		if m.seat>=0 and not s.behavior.faces(m,p):continue
+		var angle=absf(angle_difference(m.heading,m.at.angle_to_point(p)))
+		if angle>1.17:continue
+		var firing=m.sequence_left>0 and m.sequence_left<TRAIN[m.kit]
+		var delay=maxi(0,(m.ready if firing or m.mark!=NONE else m.rest)-s.tick)
+		if s.tick+delay>order.start+s.Grenades.WINDUP:continue
+		var value=2.*m.lift-angle-.34*delay+(2. if active else .0)+(3. if firing else .0)
+		if m.identity==order.partner:value+=3.
+		if value>score:
+			score=value
+			best=m
+			focus=tag
+	order.partner=NONE
+	if best:
+		order.partner=best.identity
+		best.cover_for=caster.identity
+		best.cover_mark=focus
+		if not best.aim_at.is_finite():best.next_scan=mini(best.next_scan,s.tick)
+
+func prepare_throws(s,u):
+	var casting=false
+	for m in u.people:
+		m.cover_for=NONE
+		m.cover_mark=NONE
+		if m.cast!=null:s.grenades.wind(s,u,m)
+		elif m.threw+s.Grenades.RECOVER<=s.tick:s.grenades.consider(s,u,m)
+		if m.cast:casting=true
+	if casting:
+		for m in u.people:
+			if m.cast:cover_throw(s,u,m)
+
+# Do not keep watching a mid-range mark if a substantially closer actor
+# appears. The margin prevents two neighbours from stealing focus in turn.
+static func urgent(m)->bool:
+	var gap=m.at.distance_squared_to(m.rival_pos)
+	var old=m.at.distance_squared_to(m.aim_at)
+	return old>CLOSE*CLOSE or (gap<15.*15. and old>gap*2.25 and old>gap+32.)
+
 func advance(s,u):
 	u.contact=u.shock>s.tick
 	u.range_now=-1.
 	u.aiming=0
 	var reach=REACH[u.kind]
 	var nearest=INF
+	if u.kind==Roster.INF:prepare_throws(s,u)
 	for i in u.people.size():
 		var m=u.people[i]
 		var origin=Corner.origin(s,m)
 		var mobile=not u.path.is_empty() and not u.link.hold and not m.settled
-		if m.cast!=null:s.grenades.wind(s,u,m)
-		elif m.threw+s.Grenades.RECOVER<=s.tick:s.grenades.consider(s,u,m)
 		if m.cast!=null or m.threw+s.Grenades.RECOVER>s.tick:
 			m.lift=move_toward(m.lift,.0,.28)
 			m.kick=.0
@@ -202,7 +258,7 @@ func advance(s,u):
 			Gear.advance(m,s.tick)
 		var allow=not busy and m.ammo>0 and m.spread_until<=s.tick and m.hide_until<=s.tick and eligible(u,m) and s.tick>=m.hit_tick+6 and s.tick>=m.stagger_until and (not mobile or m.at.distance_squared_to(u.pos)<82.)
 		var nearby=m.rival!=NONE and m.at.distance_squared_to(m.rival_pos)<CLOSE*CLOSE
-		if nearby and allow and m.aim_at.is_finite() and m.aim_at.distance_squared_to(m.at)>CLOSE*CLOSE:
+		if nearby and allow and m.rival not in [m.mark,m.watching] and m.aim_at.is_finite() and urgent(m):
 			# Keep a burst intact but stop watching a distant actor when a
 			# visible close threat crosses the lane. Preserve weapon recovery.
 			if m.watching!=NONE or m.sequence_left==0 or m.sequence_left==TRAIN[m.kit]:
@@ -212,9 +268,11 @@ func advance(s,u):
 		if m.mark!=NONE or m.watching!=NONE:update_focus(s,u,m,i,allow,reach)
 		if allow and m.mark==NONE and m.watching==NONE and s.tick>=m.next_scan and (m.settled or s.tick>=m.rest):
 			var salt=s.rng.randi_range(0,39)
-			var p=point(s,u.team,m.rival,origin) if nearby else Vector2.INF
+			var pick=m.rival if nearby else m.cover_mark
+			if m.cover_mark!=NONE and m.at.distance_squared_to(m.rival_pos)>=15.*15.:pick=m.cover_mark
+			var p=point(s,u.team,pick,origin) if pick!=NONE else Vector2.INF
 			var observer=m if m.settled and m.seat>=0 and u.auto else null
-			m.mark=m.rival if p.is_finite() and legal(s,origin,p,reach) else find_infantry(s,u.team,origin,reach,salt,observer)
+			m.mark=pick if p.is_finite() and legal(s,origin,p,reach) else find_infantry(s,u.team,origin,reach,salt,observer)
 			if m.mark==NONE:
 				m.next_scan=s.tick+(2+i%3 if nearby else 3+(i+u.id+s.tick)%5)
 			else:

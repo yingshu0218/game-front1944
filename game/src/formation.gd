@@ -63,6 +63,8 @@ static func reset_links(s,u):
 	u.gather=0
 	u.drift=.0
 	for m in u.people:
+		m.cover_for=-1
+		m.cover_mark=-1
 		m.cue_peer=-1
 		m.cue_role=0
 		m.spread_until=-1

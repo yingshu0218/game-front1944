@@ -106,9 +106,11 @@ static func sample(s,u,m,i):
 	# an exposed actor continues into the existing hand-supported fall.
 	var reacting=not dead and not on_task and m.avoiding()
 	if reacting and m.preference!=GROUND:
-		ground=m.evade==Reflex.DROP and s.tick>m.evade_at
+		ground=m.evade==Reflex.DROP and (s.tick>m.evade_at or m.motion.y>.4)
+		if m.escape and m.escape.low:ground=true
 		low=true
-		if m.evade==Reflex.SEEK:sit=.14 if moving else .48
+		if m.escape:sit=.96 if m.escape.sheltered or ground else (.19 if moving else .47)
+		elif m.evade==Reflex.SEEK:sit=.14 if moving else .48
 		elif m.evade==Reflex.RISE:sit=.58
 		elif m.evade==Reflex.HIDE:sit=.92
 		elif m.evade==Reflex.DUCK:sit=.54 if m.preference!=TALL else .22
@@ -162,6 +164,9 @@ static func sample(s,u,m,i):
 		prone=0.
 		stoop=0.
 	var direction=lerpf(m.motion.w,clampf(turn*2.34,-1.,1.),.55)
+	m.old_guard=m.guard
+	var brace_head=reacting and m.escape and (m.escape.sheltered or ground or s.tick+1>=m.escape.cover_at)
+	m.guard=move_toward(m.guard,1. if brace_head else .0,.35 if brace_head else .27)
 	m.previous_gesture=m.gesture
 	var gesture=0.
 	if not on_task and m.evade==Reflex.CLEAR and not ground and m.mark==-1 and m.watching==-1 and m.brace<.1 and m.lift<.1 and prone<.06:
@@ -196,9 +201,13 @@ static func label(u,m):
 	if m.work_pose>.27:return "构筑" if m.work_kind==2 else "照护同伴"
 	if m.yielding:return "让路"
 	if m.vault:return "翻越围墙"
+	if m.escape:
+		if m.escape.sheltered:return "伏低避爆"
+		return "卧倒护头" if m.evade==Reflex.DROP else "躲避手榴弹"
 	if m.evade!=Reflex.CLEAR:return Reflex.LABEL[m.evade]
 	if m.cast!=null:return "投掷手榴弹"
 	if m.refilling:return "换弹中"
+	if m.cover_for>=0 and m.aim_at.is_finite():return "掩护投弹"
 	if m.seat>=0 and not m.settled and m.spread_until<=0:return "赶往掩体"
 	if m.action.mode and m.lift>.67 and (m.mark>=0 or m.watching>=0 or m.kick>.0):
 		if m.barrier==2 and m.action.mode!=m.action.TREE:return "树侧"+m.action.label()

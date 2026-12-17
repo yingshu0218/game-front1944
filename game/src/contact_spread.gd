@@ -22,6 +22,7 @@ class Space:
 				if not s.Coordination.standing(m):continue
 				feet[u.team][m.identity]=m.at
 				if m.seat>=0:claim(u.team,m.identity,s.behavior.spots[m.seat])
+				elif m.escape:claim(u.team,m.identity,m.escape.goal)
 				elif m.spread_until>s.tick:claim(u.team,m.identity,m.spread_goal)
 				elif m.relay_role==s.Relay.TRAVEL:claim(u.team,m.identity,m.relay_point)
 	func claim(team:int,id:int,p:Vector2):

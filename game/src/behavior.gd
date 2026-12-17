@@ -129,6 +129,8 @@ func reset_unit(u,t,keep_reaction=false):
 		if not keep_reaction:Reflex.cancel(self,m)
 		m.spread_until=-1
 		m.field_offset=Vector2.INF
+		m.cover_for=-1
+		m.cover_mark=-1
 		m.space_after=-1
 		Stride.reset(m,t)
 		m.hesitate=0

@@ -1,6 +1,6 @@
 extends Node3D
 ## Two mesh densities per uniform share a single procedural pose layout.
-const ROW_BYTES=92
+const ROW_BYTES=96
 const ThrowMesh=preload("res://src/grenade_mesh.gd")
 const Response=preload("res://src/reaction_motion.gd")
 const Reactions=preload("res://src/companions.gd")
@@ -294,6 +294,7 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 			pixels[w+89]=0
 			pixels[w+90]=0
 			pixels[w+91]=0
+			pixels[w+92]=roundi(255.*lerpf(m.old_guard,m.guard,alpha))
 			if not m.lost and m.wounded<=0. and time>=0. and time<windup+recover:
 				if time>=1.8 and time<windup:
 					var held_item=16+u.team

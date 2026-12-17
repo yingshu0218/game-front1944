@@ -216,6 +216,7 @@ func run():
 	assert(not game.clean)
 	var checked=false
 	var found=false
+	var tracked_escape=false
 	for i in 2400:
 		game.s.step()
 		if not checked and game.s.tick==137:
@@ -246,9 +247,20 @@ func run():
 			assert(game.view==game.WIDE and game.s.tick==current and game.s.rng.state==state)
 			assert(game.s.groups[0].map(func(u):return u.mission)==orders)
 			found=true
+		if not tracked_escape and game.s.groups[0].any(func(u):return u.people.any(func(m):return m.escape!=null and not m.escape.sheltered)):
+			var orders=game.s.groups[0].map(func(u):return u.mission)
+			var now=game.s.tick
+			var state=game.s.rng.state
+			press(KEY_C)
+			assert(game.individual and game.f.actor.escape!=null and game.team==0)
+			assert(game.f.actor==game.unit().people[game.person])
+			press(KEY_HOME)
+			assert(game.view==game.WIDE and game.s.tick==now and game.s.rng.state==state)
+			assert(orders==game.s.groups[0].map(func(u):return u.mission))
+			tracked_escape=true
 		game.s.events.clear()
 		if game.s.winner>=0:break
-	assert(game.s.winner>=0 and found and checked)
+	assert(game.s.winner>=0 and found and checked and tracked_escape)
 	await click("new")
 	assert(game.runner==game.SEED+1 and game.s.tick==0 and game.s.units.size()==8)
 	await click("home")

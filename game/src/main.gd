@@ -291,7 +291,7 @@ func watch_action(shooting=false):
 		if u.kind!=Match.Roster.INF or u.waiting:continue
 		for i in u.people.size():
 			var m=u.people[i]
-			if m.lost or m.wounded>0. or m.job or m.down>.01 or m.avoiding() or m==f.actor:continue
+			if m.lost or m.wounded>0. or m.job or m.down>.01 or (m.avoiding() and not m.escape) or m==f.actor:continue
 			var score=0
 			if shooting:
 				var mode=m.action.mode
@@ -302,6 +302,9 @@ func watch_action(shooting=false):
 				if mode in [Match.ShotPose.MANTLE,Match.ShotPose.CORNER,Match.ShotPose.CROSS,Match.ShotPose.SIDE]:score+=8
 				if last<0:score+=110
 				else:score+=mini(47,s.tick-last)
+			elif m.escape:score=13 if m.escape.sheltered else 15
+			elif m.cast:score=14
+			elif m.cover_for>=0:score=12
 			elif m.edge in [s.behavior.Corner.OUT,s.behavior.Corner.LOOK]:score=11
 			elif m.vault:score=10
 			elif m.action.mode==Match.ShotPose.MANTLE:score=9
@@ -317,12 +320,14 @@ func watch_action(shooting=false):
 			selected=u
 			index=i
 	if selected==null:
-		notify_user("本方暂无其他射击动作" if shooting else "当前阵营暂无其他掩体动作")
+		notify_user("本方暂无其他射击动作" if shooting else "当前阵营暂无其他战术动作")
 		return
 	follow_member(selected,index,0)
 	if shooting:seen_shots[f.actor.action.mode]=s.tick
 	# A side view keeps the whole body and the actual wall in frame.
-	if shooting or f.actor.vault or f.actor.action.mode==Match.ShotPose.MANTLE:
+	if f.actor.escape or f.actor.cast:
+		f.target_zoom=7.6
+	elif shooting or f.actor.vault or f.actor.action.mode==Match.ShotPose.MANTLE:
 		var angle=-f.actor.visible_heading(f.saved_alpha)-.28
 		f.target_yaw=f.yaw+angle_difference(f.yaw,angle)
 		f.target_zoom=4.22

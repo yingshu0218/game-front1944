@@ -145,13 +145,16 @@ void vertex(){
 		float roll=.44*edge-.344*jump+.107*legs.y-.171*other.y;
 		bow+=heading*(.257*pain.x+.087*pain.z+.13*pain.w+.058*effort);
 		roll+=hurt_side*(.26*pain.y+.43*pain.w+.13*pain.x);
+		float shield_head=texelFetch(pose_palette,ivec2(23,row),0).r*(1.-work)*(1.-fall)*(1.-jump);
+		bow-=.24*shield_head*(1.-ground);
+		roll-=.13*shield_head;
 		float cs=cos(roll),sn=sin(roll);
 		mat3 chest=spin(turn)*mat3(vec3(1.,0.,0.),vec3(0.,cs,sn),vec3(0.,-sn,cs))*lean(bow)*spin(.98*sideways);
 		if(part<.5){
 			p=hip+chest*(p-vec3(.0,.917,0.));
 			n=chest*n;
 		}else if(part>5.5 && part<6.5){
-			mat3 look=lean(bow*mix(.19,1.,fall));
+			mat3 look=lean(bow*mix(.19,1.,fall)-shield_head*mix(.36,.58,ground));
 			p=hip+chest*vec3(.017,.607,0.)+look*(p-vec3(.017,1.524,0.))+vec3(.014,-.02,.08)*focus;
 			n=look*n;
 		}else{
@@ -181,8 +184,11 @@ void vertex(){
 				arc_point=mix(arc_point,vec3(.513,.226,.045),toss.b);
 				arc_point=mix(arc_point,vec3(.456,-.316,-.197),toss.a);
 				b=mix(b,a+arc_point,throwing*right);
+				float shelter_arm=shield_head*(1.-right)*(1.-throwing);
+				b=mix(b,a+chest*vec3(.034,.256,.059),shelter_arm);
 				b.y=max(.095,b.y);
 				vec3 joint0=(a+b)*.5+vec3(-.111,-.197,.084*side);
+				joint0=mix(joint0,a+chest*vec3(.223,.11,-.167),shelter_arm);
 				joint0.y=max(.082,joint0.y);
 				if(part<4.5)segment(p,n,vec3(.0,1.433,.232*side),a,joint0,.298);
 				else segment(p,n,vec3(.0,1.135,.232*side),joint0,b,.302);

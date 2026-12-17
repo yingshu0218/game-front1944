@@ -1,6 +1,7 @@
 extends RefCounted
 ## Local reactions to resolved scene events. No health changes, actor
 ## references, or random draws. Time advances only on simulation steps.
+const Reaction=preload("res://src/grenade_response.gd")
 const Landing=preload("res://src/shot_landing.gd")
 const Relay=preload("res://src/squad_relay.gd")
 enum { CLEAR, TUCK, DUCK, DROP, SEEK, HIDE, RISE }
@@ -80,6 +81,7 @@ static func available(u,m) -> bool:
 static func cancel(behavior,m):
 	if m.evade==SEEK or m.evade==HIDE:behavior.release(m)
 	m.evade=CLEAR
+	m.escape=null
 	m.evade_until=-1
 	m.near_peak=.0
 	m.near_load=.0
@@ -163,11 +165,14 @@ func prepare(s,u):
 	for i in u.people.size():
 		var m=u.people[i]
 		m.old_flinch=m.flinch
-		if m.evade==CLEAR and m.near_peak<=0. and m.near_load<=0. and m.flinch<=0.:continue
+		if s.grenades.live.is_empty() and not m.escape and m.evade==CLEAR and m.near_peak<=0. and m.near_load<=0. and m.flinch<=0.:continue
 		if not available(u,m) or m.farewell_until>t or m.stagger_until>t:
 			cancel(s.behavior,m)
 			continue
 		m.flinch=move_toward(m.flinch,.0,.26)
+		if (m.escape or not s.grenades.live.is_empty()) and Reaction.update(s,u,m):
+			paused+=1
+			continue
 		if m.evade==SEEK:
 			if m.seat<0 or t>=m.evade_until or m.at.distance_squared_to(u.pos)>110.:
 				s.behavior.release(m)
@@ -208,6 +213,7 @@ static func destination(s,m) -> Vector2:
 	m.on_route=false
 	m.tracking_step=false
 	m.strain=maxf(0.,m.strain-.025)
+	if m.escape:return m.escape.destination(s,m)
 	if m.evade==SEEK and s.tick-m.evade_at>=2 and m.seat>=0:return s.behavior.spots[m.seat]
 	if m.evade==HIDE or m.evade==RISE or s.tick-m.evade_at>1:return m.at
 	return m.evade_stop

@@ -35,6 +35,7 @@ class Flight:
 class Cast:
 	var start:int
 	var target:int
+	var partner:=-1
 	var aim:Vector2
 	var expected:Vector2
 
@@ -163,23 +164,6 @@ func transmission(s,g:Flight,m)->float:
 	if hit==null:return 1.
 	return [.0,.11,.31,.67,.0][hit[2]]
 
-func warn(s,g:Flight):
-	g.warned=true
-	for u in s.units:
-		if u.aboard or u.waiting or u.alive<=0:continue
-		for m in u.people:
-			if not s.Reflex.available(u,m) or m.at.distance_squared_to(g.flat())>42.:continue
-			if transmission(s,g,m)<.2:continue
-			m.near_point=g.flat()
-			m.near_from=g.flat()
-			m.near_peak=1.22
-			m.near_load=1.55
-			m.notice_origin=g.flat()
-			m.notice_until=g.due+3
-			m.evade_next=mini(s.tick,m.evade_next)
-			m.dip_until=maxi(g.due+4,m.dip_until)
-			m.hide_until=maxi(g.due+2,m.hide_until)
-
 func explode(s,g:Flight):
 	var affected=0
 	for u in s.units:
@@ -213,7 +197,7 @@ func advance(s):
 			explode(s,g)
 			live.remove_at(i)
 		elif not g.warned and g.due-s.tick<=9 and g.position.y<1.75:
-			warn(s,g)
+			g.warned=true
 
 func clear_zone(s,u,m,p:Vector2)->bool:
 	for friend in s.units:
@@ -250,7 +234,7 @@ func able(s,u,m)->bool:
 	return u.kind==s.Roster.INF and u.auto and m.grenades>0 and m.refill_left==0 and not m.refilling and m.hide_until<=s.tick and m.spread_until<=s.tick and m.hesitate<=s.tick and m.stagger_until<=s.tick and m.hit_tick+6<=s.tick and m.stride<.16 and m.at.distance_squared_to(m.prev)<.003 and not m.tracking_step and s.contact_system.eligible(u,m)
 
 func consider(s,u,m):
-	if m.try_cast>s.tick or m.rival<0 or m.grenades<=0 or squad_after.get(u.id,0)>s.tick:return
+	if u.kind!=s.Roster.INF or m.try_cast>s.tick or m.rival<0 or m.grenades<=0 or squad_after.get(u.id,0)>s.tick:return
 	if m.sequence_left>0 and m.sequence_left!=s.Gear.TRAIN[m.kit]:return
 	if s.tick-m.fired<3 or not able(s,u,m):return
 	var gap=m.at.distance_squared_to(m.rival_pos)
