@@ -38,6 +38,9 @@ func run(seed_value:int):
 		for job in s.relief.jobs:
 			assert(job.host.team==job.squad.team)
 			if job.squad.kind==Match.Roster.AID:care[job.squad.team]=true
+			if job.phase in [Match.Relief.GRIP,Match.Relief.PULL,Match.Relief.SET_DOWN]:
+				assert(job.patient.dragged and not job.patient.treated and not job.patient.attended)
+				assert(job.crew.size()==1 and job.crew[0].hand==3 and job.patient.at==job.center)
 		for u in s.units:
 			if not u.mission:continue
 			if u.mission.entered:entries[u.id]=true
@@ -58,7 +61,7 @@ func run(seed_value:int):
 	# Check every squad's participation and the actual control result.
 	assert(participated.size()==6 and held.size()==6 and closest>8.)
 	assert(entries.size()>=2 and s.score.max()>0. and relays>0 and s.reflex.counts[Match.Reflex.DROP]>0)
-	print("Seed ",seed_value," ticks ",s.tick," squads entered ",entries.size()," aid deliveries ",s.relief.deliveries," rescued ",s.rescued," handoffs ",relays," winner ",s.winner)
+	print("Seed ",seed_value," ticks ",s.tick," squads entered ",entries.size()," drags ",s.relief.secured," stretcher deliveries ",s.relief.deliveries," rescued ",s.rescued," handoffs ",relays," winner ",s.winner)
 	var cutoff=s.tick
 	s.step()
 	assert(s.tick==cutoff)

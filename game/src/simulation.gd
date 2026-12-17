@@ -275,6 +275,9 @@ class Trooper:
 	var job_spot := Vector2.ZERO
 	var job_face := 0.
 	var on_bed := false
+	var dragged := false
+	var carry_pose := Vector3.ZERO
+	var was_carry := Vector3.ZERO
 	var attended := false
 	var assigned_medic := false
 	var job_height := 0.
@@ -767,7 +770,7 @@ func follow(u,m,index):
 		m.move_style=0
 		m.rise_tick=-1
 		m.farewell_until=-1
-		if m.on_bed:
+		if m.on_bed or m.dragged:
 			m.at=m.job_spot
 			m.heading=rotate_toward(m.heading,m.job_face,.47)
 		if m.down<=0.:
@@ -796,6 +799,11 @@ func follow(u,m,index):
 	var evading=m.evade>=Reflex.DUCK
 	var spreading=u.spread.moving(self,u,m)
 	var q = formation_point(u,m,index)
+	# The aid team anchor stays at its pre-rescue position. An idle partner
+	# waits close to the last stop until the team regroups or a new call comes.
+	if u.kind==Roster.AID and u.auto and u.medwork and not m.hand and u.retreat<=0.:
+		q=m.at
+		m.detour.clear()
 	# A handover also releases the previous formation destinations. Keep
 	# local reactions and normal cover selection, without dragging the
 	# supporting actors forward to catch a virtual marker.
@@ -836,7 +844,7 @@ func follow(u,m,index):
 	if u.mission and not u.mission.contains(m.at) and u.mission.catch_up:planted=false
 	if spreading or Default.seeking(m) or (m.edge!=0 and m.edge!=behavior.Corner.LOOK):planted=false
 	var attending=false
-	var carrying=m.hand==2
+	var carrying=m.hand in [2,3]
 	if farewell:
 		attending=true
 		m.face=(m.look_at_point-m.at).angle()
@@ -929,6 +937,7 @@ func follow(u,m,index):
 	if carrying:m.speed=3.45
 	m.retry-=STEP
 	var next = m.at.move_toward(q,m.speed*STEP)
+	if m.hand==3:next=m.at.move_toward(q,.235)
 	if not personal_route and not m.escape and not valid(next) and m.detour.is_empty() and m.retry<=0:
 		m.detour=grid.get_point_path(cell(m.at),cell(q))
 		m.retry=.7
@@ -983,7 +992,10 @@ func follow(u,m,index):
 	m.stride=move_toward(m.stride,clampf(m.at.distance_to(m.prev)*2.22,0.,1.16),.37)
 	m.crouch=move_toward(m.crouch,1. if (kneel or working) and not moving else 0.,.295)
 	m.work_pose=move_toward(m.work_pose,1. if working and not moving else 0.,.26)
-	if carrying:
+	if m.hand==3:
+		m.crouch=1.-.85*m.job_height
+		m.work_pose=1.
+	elif carrying:
 		m.crouch=1.-m.job_height
 		m.work_pose=1.
 		m.work_kind=3
@@ -1000,7 +1012,7 @@ func recover(u):
 	if u.hurt>0:
 		for m in u.people:
 			if m.wounded<=0. or m.lost:continue
-			if m.on_bed:continue
+			if m.on_bed or m.dragged:continue
 			var aided=m.treated or (u.aid>0. and not m.assigned_medic)
 			med=med or aided
 			m.wounded-=STEP

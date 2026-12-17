@@ -16,7 +16,7 @@ var bodies={}
 var diversions=0
 
 func note_body(m):
-	if m.down<.5 or m.on_bed:return
+	if m.down<.5 or m.on_bed or m.dragged:return
 	var sign0=m.weight_side
 	var v=Vector2.from_angle(m.heading+sign0*(.64 if m.impact_pose.w==.5 else .18))
 	var p=m.at+Vector2(.29*m.impact_pose.z,sign0*.12).rotated(m.heading)
@@ -82,7 +82,7 @@ func begin(s):
 	people.clear()
 
 func admit(s,u,m):
-	if m.lost or m.on_bed:return
+	if m.lost or m.on_bed or m.dragged:return
 	var v:Vector2=m.at-m.prev
 	m.bias=Vector2.ZERO
 	m.avoidance=Vector2.ZERO

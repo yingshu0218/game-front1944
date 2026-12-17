@@ -1,12 +1,16 @@
 extends RefCounted
 ## A member can take part in only one job. Troopers store job numbers, never
 ## owning references, so failed assignments and new matches release cleanly.
+const Evac=preload("res://src/evacuation.gd")
 const MEET=0
 const UP=1
 const CARRY=2
 const DOWN=3
 const TEND=4
-const LABEL=["赶往伤员","抬起担架","担架转运","放下担架","就地照护"]
+const GRIP=5
+const PULL=6
+const SET_DOWN=7
+const LABEL=["赶往伤员","抬起担架","担架转运","放下担架","就地急救","俯身扶起","后退拖行","放稳伤员"]
 const END=1.61
 class Job:
 	var id=0
@@ -23,23 +27,32 @@ class Job:
 	var delivered=false
 	var center=Vector2.ZERO
 	var previous=Vector2.ZERO
-	var destination=Vector2.ZERO
+	var destination=Vector2.INF
+	var drag=null
+	var source=Vector2.INF
+	var checked=false
+	var reconsidered=false
 	var axis=Vector2.RIGHT
 	var lift=0.
 	var old_lift=0.
 	var waiting=0
 	func title():
-		return "送达照护" if delivered and phase==4 else ["赶往伤员","抬起担架","担架转运","放下担架","就地照护"][phase]
+		if phase==TEND and delivered:return "转移后急救"
+		if phase==PULL and drag.shield==Evac.FREE:return "拖离火线"
+		return LABEL[phase]
 var jobs=[]
 var lanes=[]
 var yields=0
 var serial=1
+var pulls=[0,0]
+var secured=[0,0]
 var lifts=[0,0]
 var deliveries=[0,0]
 var saves=[0,0]
 var singles=[0,0]
 var relays=[0,0]
 var broken=[0,0]
+var handovers=[0,0]
 
 func available(m):
 	return not m.vault and not m.lost and m.wounded<=0. and m.down<.05
@@ -48,6 +61,7 @@ func free_member(m):
 	m.job=0
 	m.hand=0
 	m.on_bed=false
+	m.dragged=false
 	m.job_height=0.
 	m.helping=false
 	m.treated=false
@@ -88,6 +102,8 @@ func solo(s,j):
 	j.bed=false
 	j.lift=0.
 	j.patient.on_bed=false
+	j.patient.dragged=false
+	j.drag=null
 	j.patient.job_height=0.
 	if j.crew.size()>1:
 		if j.crew[0].at.distance_squared_to(j.center)>j.crew[1].at.distance_squared_to(j.center):j.crew.reverse()
@@ -95,17 +111,24 @@ func solo(s,j):
 	if not j.crew.is_empty():
 		var m=j.crew[0]
 		m.hand=1
-		m.job_spot=bedside(s,j.center,m.at)
+		m.job_height=.0
+		m.job_spot=bedside(s,j.center,m.at,j.source)
 	singles[j.squad.team]+=1
 	phase(s,j,MEET)
 
-func bedside(s,p:Vector2,q:Vector2)->Vector2:
+func bedside(s,p:Vector2,q:Vector2,source=Vector2.INF)->Vector2:
 	var offset=q-p
 	if offset.length_squared()<.04:offset=Vector2.DOWN
-	for rot in [0.,1.57,-1.57,PI]:
+	var best=p
+	var score=-INF
+	for rot in [.0,.78,-.78,1.57,-1.57,PI]:
 		var place=p+offset.normalized().rotated(rot)*1.12
-		if s.valid(place) and s.sight.clear(p,place):return place
-	return p
+		if not Evac.clear(s,p,place) or Evac.blast_zone(s,place):continue
+		var value=3.*Evac.protection(s,place,source,.85)-absf(rot)
+		if value>score:
+			score=value
+			best=place
+	return best
 
 func best_helper(s,u,place:Vector2,skip):
 	var cost=19.*19.
@@ -128,6 +151,16 @@ func open_span(s,first:Vector2,last:Vector2,dir:Vector2)->bool:
 		if not s.valid(p):return false
 	return true
 
+func request_drag(s,j,helper,source:Vector2)->bool:
+	j.source=source
+	j.destination=Vector2.INF
+	j.drag=Evac.plan(s,j,helper,source)
+	if not j.drag:return false
+	j.destination=j.drag.at(j.drag.length)
+	j.crew=[helper]
+	helper.job_spot=j.drag.at(Evac.GAP)
+	return true
+
 func pick(s,u,host,patient):
 	var j=Job.new()
 	j.id=serial
@@ -139,26 +172,38 @@ func pick(s,u,host,patient):
 	j.center=patient.at
 	j.previous=j.center
 	var d=u.pos.distance_to(j.center)
-	# If a medic group is already next to the patient, stay there. For an
-	# outlying patient, draw a short unobstructed return path to the group.
-	if u.kind==2 and u!=host and d>=4. and u.alive>=2:
+	# A lone medic can pull an exposed patient. Already protected patients
+	# stay where they are. Reserve the longer stretcher trip for quiet ground.
+	if u.kind==s.Roster.AID:
+		var helper=best_helper(s,u,j.center,null)
+		if not helper:return false
+		request_drag(s,j,helper,Evac.direction(s,host,patient))
+	# A longer two-person trip is useful if it reaches real solid shelter
+	# beyond the short exposed exit. Never replace a safe solo route.
+	var quiet=not j.source.is_finite()
+	var longer=j.drag and j.drag.shield==Evac.FREE and d>6. and patient.wounded>6.
+	if u.kind==2 and (quiet or longer) and u!=host and d>=4. and u.alive>=2:
 		var home=j.center.direction_to(u.pos)
 		# Test the whole bed, including the helper at each end. If a new
 		# roadside object blocks the route, try a shorter arc towards home.
 		for offset in [.0,.48,-.48,.92,-.92]:
 			j.axis=home.rotated(offset)
 			var length=minf(8.6 if offset==.0 else 5.3,d-.7)
-			j.destination=j.center+j.axis*length
-			if not open_span(s,j.center,j.destination,j.axis):continue
+			var stop=j.center+j.axis*length
+			if not quiet and Evac.protection(s,stop,j.source)!=Evac.SOLID:continue
+			if not open_span(s,j.center,stop,j.axis) or Evac.blast_zone(s,stop):continue
+			if not Evac.clear(s,j.center-j.axis*END,stop+j.axis*END):continue
 			var back=best_helper(s,u,j.center-j.axis*END,null)
 			var front=best_helper(s,u,j.center+j.axis*END,back)
 			if front and back:
+				j.destination=stop
+				j.drag=null
 				j.crew=[back,front]
 				j.bed=true
 				back.job_spot=j.center-j.axis*END
 				front.job_spot=j.center+j.axis*END
 				break
-	if not j.bed:
+	if not j.bed and not j.drag:
 		var m=best_helper(s,u,j.center,null)
 		if m==null:return false
 		j.crew=[m]
@@ -184,6 +229,12 @@ func pick(s,u,host,patient):
 	jobs.append(j)
 	return true
 
+func local_job(patient):
+	if not patient.job or patient.assigned_medic:return null
+	for j in jobs:
+		if j.id==patient.job and j.patient==patient:return j
+	return null
+
 func assign(s,u):
 	if s.injuries[u.team]==0 or u.aboard or u.waiting or u.alive==0 or u.entrench>0. or u.retreat>0. or u.aid_after>s.tick:return
 	if not u.path.is_empty() and (u.kind!=2 or not u.auto):return
@@ -196,7 +247,8 @@ func assign(s,u):
 	for other in s.units if u.kind==2 else [u]:
 		if other.team!=u.team or other.hurt==0 or other.aboard:continue
 		for patient in other.people:
-			if patient.lost or patient.job!=0 or patient.wounded<=0. or patient.down<.24:continue
+			if patient.lost or patient.wounded<=0. or patient.down<.24:continue
+			if patient.job!=0 and (u.kind!=s.Roster.AID or not local_job(patient)):continue
 			var d=patient.at.distance_squared_to(u.pos)
 			if u.kind==2:
 				var helper=best_helper(s,u,patient.at,null)
@@ -211,7 +263,14 @@ func assign(s,u):
 				owner=other
 				candidate=patient
 				score=rate
-	if candidate!=null:pick(s,u,owner,candidate)
+	if candidate!=null:
+		# Do not strand an exposed casualty in a buddy's unfinished job.
+		# The new claim is committed before the previous helper is released.
+		var old=local_job(candidate)
+		if pick(s,u,owner,candidate) and old:
+			candidate.attended=false
+			end_job(s,old)
+			handovers[u.team]+=1
 
 func position_pair(j):
 	for k in 2:
@@ -227,6 +286,59 @@ func position_pair(j):
 
 func blocked(s,j,next:Vector2):
 	return not s.sight.clear(j.center,next+j.axis*END)
+
+# Only the route parameter advances. The rescuer backs along the same
+# curve a fixed distance ahead. Both positions count in subsequent tests.
+func coupled(j):
+	var m=j.crew[0]
+	var p=j.patient
+	j.center=j.drag.at(j.drag.walked)
+	m.job_spot=j.drag.at(j.drag.walked+Evac.GAP)
+	j.axis=j.center.direction_to(m.job_spot)
+	m.job_face=(-j.axis).angle()
+	m.hand=3
+	m.job_height=j.lift
+	p.job_spot=j.center
+	p.job_face=j.axis.angle() if p.impact_pose.w>.75 else (-j.axis).angle()
+	p.dragged=true
+	p.job_height=j.lift
+
+func drag_step(s,j,elapsed:int):
+	var m=j.crew[0]
+	var path=j.drag
+	if j.phase==GRIP:
+		j.lift=smoothstep(1.,9.,float(elapsed))
+		if elapsed>=9:
+			pulls[j.squad.team]+=1
+			phase(s,j,PULL)
+	elif j.phase==PULL:
+		var remain=path.length-path.walked
+		var amount=.186*lerpf(.5,1.,smoothstep(.0,4.,elapsed))*lerpf(.52,1.,smoothstep(.0,.63,remain))
+		var next=minf(path.walked+amount,path.length)
+		var ahead=path.at(next+Evac.GAP)
+		var blocked_path=m.at.distance_squared_to(m.job_spot)>.12
+		blocked_path=blocked_path or not Evac.clear(s,j.center,path.at(next)) or not Evac.clear(s,m.at,ahead)
+		if blocked_path or Evac.blast_zone(s,ahead):
+			j.waiting+=1
+			if j.waiting>=4:phase(s,j,SET_DOWN)
+		else:
+			path.walked=next
+			j.waiting=0
+			if next>=path.length:phase(s,j,SET_DOWN)
+	elif j.phase==SET_DOWN:
+		j.lift=1.-smoothstep(.0,7.,float(elapsed))
+		if elapsed>=7:
+			j.delivered=path.walked>=path.length
+			if j.delivered:secured[j.squad.team]+=1
+			j.transferred=true
+			solo(s,j)
+			if not j.delivered and not j.reconsidered:
+				j.reconsidered=true
+				if request_drag(s,j,m,j.source):return
+			if m.at.distance_squared_to(j.patient.at)<2.33 and Evac.clear(s,m.at,j.patient.at):
+				phase(s,j,TEND)
+			return
+	coupled(j)
 
 func update(s,j):
 	var u=j.squad
@@ -256,19 +368,41 @@ func update(s,j):
 		if j.lift<=0.:solo(s,j)
 		return
 	var elapsed=s.tick-j.since
-	if j.phase==MEET:
+	if j.phase in [GRIP,PULL,SET_DOWN]:
+		drag_step(s,j,elapsed)
+	elif j.phase==MEET:
 		var here=true
 		for m in j.crew:
 			m.job_face=(j.center-m.at).angle()
-			if m.at.distance_squared_to(m.job_spot)>.10:here=false
+			if m.at.distance_squared_to(m.job_spot)>.10 or not Evac.clear(s,m.at,p.at):here=false
 		if here:
-			if j.bed:
+			# Check the actual pickup point again after the approach. A
+			# casualty can be screened, or a new threat can arrive meanwhile.
+			if u.kind==s.Roster.AID and not j.bed and not j.transferred and not j.checked:
+				j.checked=true
+				var source=Evac.direction(s,j.host,p)
+				var helper=j.crew[0]
+				var occupied=j.drag and (not Evac.free_place(s,j,helper,j.destination) or not Evac.free_place(s,j,helper,j.drag.at(j.drag.length+Evac.GAP)))
+				if source!=j.source or occupied:
+					if request_drag(s,j,helper,source):
+						phase(s,j,MEET)
+						return
+					helper.job_spot=bedside(s,j.center,helper.at,j.source)
+					return
+			if j.drag:
+				if p.down<.98:return
+				phase(s,j,GRIP)
+				coupled(j)
+				s.events.append(["cloth",p.at,.9])
+			elif j.bed:
 				lifts[u.team]+=1
 				phase(s,j,UP)
 				position_pair(j)
 			else:phase(s,j,TEND)
 		elif elapsed>58:
-			if j.bed:solo(s,j)
+			if j.bed or j.drag:
+				j.checked=true
+				solo(s,j)
 			else:end_job(s,j)
 	elif j.phase==UP:
 		j.lift=smoothstep(.0,9.,float(elapsed))
@@ -296,13 +430,30 @@ func update(s,j):
 			solo(s,j)
 	elif j.phase==TEND:
 		var medic=j.crew[0]
-		if medic.at.distance_squared_to(p.at)<2.33 and s.sight.clear(medic.at,p.at):
+		# A new grenade or a shot at the medic can invalidate a previously
+		# protected treatment position. Only re-route once per rescue.
+		if u.kind==s.Roster.AID and not j.reconsidered:
+			var danger=Vector2.INF
+			if medic.notice_until>s.tick and medic.notice_origin.is_finite() and medic.hit_tick>=j.since:
+				danger=medic.notice_origin
+			if Evac.blast_zone(s,p.at):
+				for g in s.grenades.live:
+					if g.warned and g.flat().distance_to(p.at)<s.Grenades.RADIUS:
+						danger=g.flat()
+						break
+			if danger.is_finite():
+				j.reconsidered=true
+				if request_drag(s,j,medic,danger):
+					j.delivered=false
+					phase(s,j,MEET)
+					return
+		if medic.at.distance_squared_to(p.at)<2.33 and Evac.clear(s,medic.at,p.at):
 			p.attended=true
 			s.Reactions.together(s,medic,p)
 			p.treated=u.kind==2
 			medic.job_face=(p.at-medic.at).angle()
 		else:
-			medic.job_spot=bedside(s,j.center,medic.at)
+			medic.job_spot=bedside(s,j.center,medic.at,j.source)
 			phase(s,j,MEET)
 
 static func lane_axis(j,p:Vector2)->Vector2:
@@ -339,7 +490,7 @@ func step(s):
 		if u.kind!=2:assign(s,u)
 	for j in jobs:
 		j.squad.tasks[j.id]=j.center
-		if j.bed:lanes.append(j)
+		if j.bed or j.phase in [GRIP,PULL,SET_DOWN]:lanes.append(j)
 
 func finish(s):
 	for k in range(jobs.size()-1,-1,-1):

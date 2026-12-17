@@ -184,7 +184,7 @@ func cancel(m):
 # displacement after crowd corrections too, so a blocked landing cannot
 # turn into a walk through solid stone. Keep any parallel displacement.
 func constrain(s,m):
-	if m.vault or m.arc.w>.0 or m.lost or m.wounded>0. or m.on_bed or m.hand==2 or m.at==m.prev:return
+	if m.vault or m.arc.w>.0 or m.lost or m.wounded>0. or m.on_bed or m.hand in [2,3] or m.at==m.prev:return
 	var local=nearby.get(Vector2i((m.prev/CELL).floor()))
 	if local==null:return
 	for w in local:

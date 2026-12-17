@@ -159,7 +159,12 @@ static func sample(s,u,m,i):
 		crouch=m.impact_pose.x
 		prone=m.impact_pose.y
 		stoop=move_toward(m.motion.z,0.,.16)
-	if m.hand==2:
+	m.was_carry=m.carry_pose
+	var hauling=m.hand==3 and not dead
+	m.carry_pose.x=move_toward(m.carry_pose.x,1. if hauling else .0,.24)
+	m.carry_pose.y=move_toward(m.carry_pose.y,1. if m.dragged else .0,.24)
+	m.carry_pose.z=m.job_height if hauling or m.dragged else .0
+	if m.hand in [2,3]:
 		crouch=m.crouch
 		prone=0.
 		stoop=0.
@@ -194,6 +199,8 @@ static func sample(s,u,m,i):
 
 static func label(u,m):
 	if m.lost:return "阵亡" if m.down>.994 else Response.LABEL[m.collapse]
+	if m.dragged:return "由队友拖行"
+	if m.hand==3:return "后退拖行" if m.job_height>.86 else "扶住伤员"
 	if m.on_bed:return "担架转运"
 	if m.wounded>0.:return Response.LABEL[m.collapse] if m.down<.994 else Injury.label(m)
 	if m.down>.02:return "起身"

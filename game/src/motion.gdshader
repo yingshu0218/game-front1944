@@ -70,6 +70,10 @@ void vertex(){
 	float phase=INSTANCE_CUSTOM.x;
 	int row=int(INSTANCE_CUSTOM.w);
 	vec4 motion=texelFetch(pose_palette,ivec2(0,row),0);
+	vec4 rescue=texelFetch(pose_palette,ivec2(23,row),0);
+	float haul=rescue.g;
+	float trail_body=rescue.b;
+	float shoulder_up=rescue.a;
 	vec4 layer=texelFetch(pose_palette,ivec2(1,row),0);
 	vec4 hands=texelFetch(pose_palette,ivec2(2,row),0);
 	vec4 pulse=texelFetch(pose_palette,ivec2(3,row),0);
@@ -388,7 +392,7 @@ void vertex(){
 	yaw+=.153*checking-.11*falling_side*favour;
 	vec4 toss=texelFetch(pose_palette,ivec2(22,row),0);
 	float throwing=toss.r*(1.-work)*(1.-down)*(1.-jump);
-	float shield_head=texelFetch(pose_palette,ivec2(23,row),0).r*(1.-work)*(1.-down)*(1.-jump)*(1.-throwing);
+	float shield_head=rescue.r*(1.-work)*(1.-down)*(1.-jump)*(1.-throwing);
 	torso_angle-=.24*shield_head*(1.-prone);
 	tilt_body-=.13*shield_head;
 	yaw+=throwing*(.37*toss.g-.68*toss.b)*(1.-.56*prone);
@@ -423,6 +427,15 @@ void vertex(){
 	torso_angle+=fall_dir*(.257*pain.x+.087*pain.z+.13*pain.w+.058*wince_lag);
 	tilt_body+=hurt_side*(.26*pain.y+.43*pain.w+.13*pain.x);
 	yaw+=hurt_side*(.19*pain.w+.08*pain.z+.062*wince_lag);
+	// Ground drag is a coupled pose. Shift load onto a bent rear leg,
+	// lift the upper back of the casualty and leave both heels on the snow.
+	float tug=.012*cos(phase*2.)*walk*shoulder_up;
+	hip=mix(hip,vec3(-.059,.455+.195*shoulder_up+tug,.025*load),haul);
+	hip=mix(hip,vec3(.0,.175+.052*shoulder_up,.0),trail_body);
+	torso_angle=mix(torso_angle,-.936+.218*shoulder_up+.033*load,haul);
+	torso_angle=mix(torso_angle,-fall_dir*(1.526-.744*shoulder_up),trail_body);
+	yaw*=1.-.94*(haul+trail_body);
+	tilt_body*=1.-.86*(haul+trail_body);
 	mat3 chest=twist(yaw)*roll(tilt_body)*pitch(torso_angle)*twist(.98*on_side);
 	// The point of support is read from the finite wall cap. Carry the
 	// torso and both hands as one frame, then solve the legs to the floor.
@@ -555,6 +568,7 @@ void vertex(){
 		foot=mix(foot,heel0,slide0);
 		foot.y+=.038*trail_leg*sin(PI*slide0);
 		foot_tilt=mix(foot_tilt,mix(1.237,-1.84,forward_fall)+.14*side,slide0);
+		foot=mix(foot,vec3(-fall_dir*(.741-.05*side),.103,side*.206),trail_body);
 		vec3 pelvis=hip+vec3(.053*side*reach_swing-.041*side*crawl*twist_crawl,-.026*side*load*travel,.109*side);
 		pelvis.x-=side*crossing*(.048+.035*reach_swing);
 		pelvis.z+=.023*crossing*load;
@@ -596,7 +610,7 @@ void vertex(){
 			bone(p,n,vec3(0.,.917,.111*side),pelvis,knee,.431);
 		}
 	} else if(limb>8.5){
-		p*=dig||porter||brace?0.:smoothstep(.1,.6,work);
+		p*=dig||porter||brace?0.:smoothstep(.1,.6,work)*(1.-haul);
 		p+=vec3(.69,.018,.51);
 	} else if(limb>5.5 && limb<6.5){
 		// The eyes lead the change of direction. A glance has a hold between
@@ -637,6 +651,8 @@ void vertex(){
 		look+=hurt_side*(.24*pain.y-.31*pain.w+.08*wince_lag);
 		level-=shield_head*mix(.36,.58,prone);
 		look-=.21*shield_head;
+		level=mix(level,.14-.23*shoulder_up,haul);
+		level=mix(level,.28*fall_dir,trail_body);
 		mat3 neck=twist(look)*pitch(level)*roll(-.168*edge_roll+.037*calm*sin(.74*t)+.039*reply-.066*tuck-.48*tilt_body+.154*attentive+.11*down*falling_side);
 		p-=base;
 		float width=.925+.126*seed;
@@ -925,6 +941,13 @@ void vertex(){
 			hand=mix(hand,temple,shelter_arm);
 			pole=mix(pole,chest*vec3(.85,-.13,-.62),shelter_arm);
 			palm_lock*=1.-free_throw-shelter_arm;
+			// The grip travels with the shoulder line. The forearms stay
+			// outside the helmet and the elbows spread under the load.
+			vec3 grip_line=vec3(.603+.121*shoulder_up,.234+.346*shoulder_up,.255*side);
+			hand=mix(hand,grip_line,haul);
+			pole=mix(pole,vec3(-.54,-.54,.87*side),haul);
+			hand=mix(hand,vec3(-.069*fall_dir,.158+.075*shoulder_up,.339*side),trail_body);
+			palm_lock*=1.-haul;
 			vec3 reach=hand-shoulder;
 			float excess=max(0.,length(reach)-.611);
 			shoulder+=reach*(min(.059,excess)*palm_lock/max(.001,length(reach)));
@@ -1007,12 +1030,14 @@ void vertex(){
 			float busy=brace?0.:smoothstep(.085,.77,work);
 			mat3 slung=chest*twist(-.58)*pitch(1.19);
 
-			mat3 fallen_frame=twist(-.12+.48*seed+sprawl*.37)*roll(1.49);
+			mat3 fallen_frame=twist(mix(-.12+.48*seed+sprawl*.37,.035*falling_side,trail_body))*roll(1.49);
 			// Keep the item rigid as the fingers release. Its centre has a
 			// separate short slide and settles before the trailing sleeve.
 			float release=smoothstep(.134,.736,fall);
 			release=mix(release,1.-smoothstep(.41,.938,up),returning);
 			vec3 landing_spot=vec3(.011+.28*coast+.087*curve,.074+.024*impact,(.51+.121*variation)*falling_side);
+			// Keep the sling by the injured soldier’s trailing hand while moving.
+			landing_spot=mix(landing_spot,vec3(-.12*fall_dir,.141+.071*shoulder_up,.37*falling_side),trail_body);
 			vec3 carry_at=mix(holder,center+chest*vec3(-.294,.096,-.233),busy);
 			vec3 axis_x=normalize(mix(mix(prop[0],slung[0],busy),fallen_frame[0],release));
 			vec3 axis_y=mix(mix(prop[1],slung[1],busy),fallen_frame[1],release);

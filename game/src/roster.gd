@@ -54,8 +54,9 @@ static func call_sign(m)->String:
 
 static func condition(m)->String:
 	if m.lost:return "阵亡"
+	if m.dragged:return "转移中"
 	if m.on_bed:return "转运中"
-	if m.wounded>0.:return "救护中" if m.attended or m.assigned_medic else "待救护"
+	if m.wounded>0.:return "急救中" if m.attended else ("等候医疗兵" if m.assigned_medic else "待救护")
 	if m.hp<.48:return "重伤"
 	if m.hp<.88:return "轻伤"
 	if m.hand>0:return "救助中"

@@ -1,0 +1,150 @@
+extends SceneTree
+const Sim=preload("res://src/simulation.gd")
+const Relief=Sim.Relief
+const Evac=Relief.Evac
+const CORNER=preload("res://src/cover_corner.gd")
+const START=Vector2(0,-96)
+const FIRE=Vector2(22,-96)
+
+# Work in an empty strip of the existing map. The wall is beside the
+# casualty at first. Dragging around its end puts it across the incoming ray.
+func incident(team:int,wall:bool=true):
+	var s=Sim.new()
+	s.tick=80
+	var host=s.spawn(team,Sim.Roster.INF,START,0)
+	var unit=s.spawn(team,Sim.Roster.AID,START+Vector2(-2,1),3)
+	for u in [host,unit]:
+		s.groups[team].append(u)
+		for i in u.people.size():u.people[i].lost=i>0
+	var p=host.people[0]
+	p.at=START
+	p.prev=p.at
+	p.wounded=16.
+	p.down=1.
+	p.hp=0.
+	p.hit_tick=s.tick
+	p.notice_origin=FIRE
+	p.notice_until=s.tick+12
+	var m=unit.people[0]
+	m.at=START+Vector2(-2,1)
+	m.prev=m.at
+	if wall:s.grenades.add(Rect2(1.,-94.,.55,9.),1.28,Sim.Grenades.STONE)
+	s.refresh_numbers()
+	s.contact_system.prepare(s)
+	return [s,unit,host,p,m]
+
+func advance(s,j):
+	s.tick+=1
+	var m=j.crew[0]
+	var p=j.patient
+	p.treated=false
+	p.attended=false
+	s.relief.update(s,j)
+	s.follow(j.squad,m,m.number)
+	s.follow(j.host,p,p.number)
+	Sim.Pose.sample(s,j.squad,m,m.number)
+	Sim.Pose.sample(s,j.host,p,p.number)
+	s.recover(j.host)
+	s.relief.finish(s)
+	s.events.clear()
+
+func exposed(team):
+	var f=incident(team)
+	var s=f[0]
+	var p=f[3]
+	var m=f[4]
+	assert(Evac.protection(s,p.at,FIRE)==Evac.FREE)
+	assert(s.relief.pick(s,f[1],f[2],p))
+	var j=s.relief.jobs[0]
+	assert(j.drag and j.drag.shield==Evac.SOLID and not j.bed)
+	var dest=j.destination
+	assert(not Evac.clear(s,dest,FIRE))
+	var phases=[]
+	var lifted=false
+	for i in 145:
+		var old=p.at
+		var prev=m.at
+		advance(s,j)
+		if phases.is_empty() or j.phase!=phases[-1]:phases.append(j.phase)
+		if p.dragged:
+			assert(m.hand==3 and not p.attended and not p.treated)
+			assert(p.hp==0. and not p.on_bed and p.at.distance_to(old)<=.187)
+			assert(m.at.distance_to(prev)<.24 and Evac.clear(s,p.at,m.at))
+			assert(absf(m.at.distance_to(p.at)-Evac.GAP)<.36)
+			if p.carry_pose.z>.9 and m.carry_pose.x>.95:lifted=true
+		if p.hp>0.:
+			assert(lifted and j.phase==Relief.TEND and not p.dragged and p.at.is_equal_approx(dest))
+		if p.wounded<=0.:break
+	assert(phases==[Relief.MEET,Relief.GRIP,Relief.PULL,Relief.SET_DOWN,Relief.TEND])
+	assert(s.relief.saves[team]==1 and s.relief.secured[team]==1 and not p.lost)
+	assert(p.job==0 and m.job==0 and m.hand==0 and s.relief.jobs.is_empty())
+
+func protected_patient():
+	var f=incident(0,false)
+	var s=f[0]
+	var p=f[3]
+	var m=f[4]
+	s.grenades.add(Rect2(1.,-100.,.55,8.),1.28,Sim.Grenades.STONE)
+	assert(s.relief.pick(s,f[1],f[2],p))
+	var j=s.relief.jobs[0]
+	assert(not j.drag and not j.bed)
+	for i in 15:advance(s,j)
+	assert(p.treated and p.hp>0. and p.at==START and s.relief.pulls==[0,0])
+	assert(CORNER.screened(s,m,FIRE) and not CORNER.screened(s,m,START+Vector2(0,8)))
+	# Even when less than an arm's length away, a solid intervening
+	# object breaks contact and pauses the treatment.
+	var previous=p.hp
+	var middle=m.at.lerp(p.at,.5)
+	s.grenades.add(Rect2(middle-Vector2.ONE*.11,Vector2.ONE*.22),1.25,Sim.Grenades.STONE)
+	advance(s,j)
+	assert(not p.treated and p.hp==previous and j.phase==Relief.MEET)
+
+func interrupted():
+	var f=incident(1,false)
+	var s=f[0]
+	var p=f[3]
+	var m=f[4]
+	var unit=f[1]
+	assert(s.relief.pick(s,unit,f[2],p))
+	var j=s.relief.jobs[0]
+	assert(j.drag and j.drag.shield==Evac.FREE and j.destination.distance_to(FIRE)>START.distance_to(FIRE))
+	for i in 50:
+		advance(s,j)
+		if p.at.distance_to(START)>.85:break
+	var left=p.at
+	assert(p.dragged and left.distance_to(START)>.85 and left!=j.destination)
+	m.wounded=16.
+	m.hp=0.
+	s.relief.update(s,j)
+	assert(s.relief.jobs.is_empty() and not p.dragged and not p.job and not m.job)
+	assert(p.hp==0. and p.at==left and s.relief.secured==[0,0])
+	unit.people[1].lost=false
+	unit.people[1].at=left+Vector2(-2,1)
+	s.refresh_numbers()
+	assert(s.relief.pick(s,unit,f[2],p))
+	assert(s.relief.jobs[0].center==left and s.relief.jobs[0].crew==[unit.people[1]])
+
+func handover():
+	var f=incident(0)
+	var s=f[0]
+	var host=f[2]
+	var p=f[3]
+	var friend=host.people[1]
+	friend.lost=false
+	friend.at=p.at+Vector2(-2,-1)
+	s.refresh_numbers()
+	assert(s.relief.pick(s,host,host,p))
+	assert(friend.job==p.job and not p.assigned_medic)
+	s.tick+=posmod(f[1].id-s.tick,4)
+	s.relief.assign(s,f[1])
+	assert(friend.job==0 and p.assigned_medic and p.job==f[4].job)
+	assert(host.medwork==0 and s.relief.jobs.size()==1 and s.relief.jobs[0].drag)
+	assert(s.relief.handovers==[1,0])
+
+func _initialize():
+	for team in 2:exposed(team)
+	protected_patient()
+	interrupted()
+	handover()
+	print("Rescue route, coupled motion, treatment order, cover, interruption and handover PASS")
+	quit()

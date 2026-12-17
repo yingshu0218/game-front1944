@@ -30,6 +30,10 @@ void vertex(){
 	vec4 step0=texelFetch(pose_palette,ivec2(0,row),0);
 	vec4 posture=texelFetch(pose_palette,ivec2(1,row),0);
 	vec4 hand=texelFetch(pose_palette,ivec2(2,row),0);
+	vec4 rescue=texelFetch(pose_palette,ivec2(23,row),0);
+	float haul=rescue.g;
+	float trail_body=rescue.b;
+	float shoulder_up=rescue.a;
 	float part=round(mod(UV.x,16.));
 	float side=sign(UV.y);
 	vec3 p=VERTEX, n=NORMAL;
@@ -90,6 +94,8 @@ void vertex(){
 	hip=mix(hip,vec3(.016,.467,.091),jump);
 	hip+=vec3(.042,.045,.112)*sideways;
 	hip.y=mix(hip.y,(cap.r*(255./127.)+.033)/max(.9,length(MODEL_MATRIX[1].xyz))-.56,other.x);
+	hip=mix(hip,vec3(-.059,.455+.195*shoulder_up,.0),haul);
+	hip=mix(hip,vec3(.0,.175+.052*shoulder_up,.0),trail_body);
 	light=0.;
 	if(part>.5 && part<3.5){
 		float rear=step(side,0.);
@@ -122,6 +128,8 @@ void vertex(){
 		knee=mix(knee,vec3(drift-heading*(.411-.58*settle_leg)+.1*wave,.156+.224*load_leg+.239*bend_leg,(.246+.33*settle_leg)*side+.078*lie),laid);
 		foot=mix(foot,mix(vec3(-.733,.122,.485),vec3(-.843,.209,-.123),rear),sideways);
 		knee=mix(knee,mix(vec3(-.217,.274,.464),vec3(-.443,.111,-.12),rear),sideways);
+		foot.x=mix(foot.x,-.358*wave-.048*side,haul*shoulder_up);
+		foot=mix(foot,vec3(-heading*(.741-.05*side),.103,side*.206),trail_body);
 		if(part<1.5){
 			float tuck=rear*sit*(1.-legs.z-legs.w-other.y-other.x)+legs.w+(1.-rear)*other.y;
 			mat3 boot=lean(mix(-1.145*tuck,-1.47*heading,laid));
@@ -145,9 +153,13 @@ void vertex(){
 		float roll=.44*edge-.344*jump+.107*legs.y-.171*other.y;
 		bow+=heading*(.257*pain.x+.087*pain.z+.13*pain.w+.058*effort);
 		roll+=hurt_side*(.26*pain.y+.43*pain.w+.13*pain.x);
-		float shield_head=texelFetch(pose_palette,ivec2(23,row),0).r*(1.-work)*(1.-fall)*(1.-jump);
+		float shield_head=rescue.r*(1.-work)*(1.-fall)*(1.-jump);
 		bow-=.24*shield_head*(1.-ground);
 		roll-=.13*shield_head;
+		bow=mix(bow,-.936+.218*shoulder_up,haul);
+		bow=mix(bow,-heading*(1.526-.744*shoulder_up),trail_body);
+		turn*=1.-.94*(haul+trail_body);
+		roll*=1.-.86*(haul+trail_body);
 		float cs=cos(roll),sn=sin(roll);
 		mat3 chest=spin(turn)*mat3(vec3(1.,0.,0.),vec3(0.,cs,sn),vec3(0.,-sn,cs))*lean(bow)*spin(.98*sideways);
 		if(part<.5){
@@ -186,6 +198,8 @@ void vertex(){
 				b=mix(b,a+arc_point,throwing*right);
 				float shelter_arm=shield_head*(1.-right)*(1.-throwing);
 				b=mix(b,a+chest*vec3(.034,.256,.059),shelter_arm);
+				b=mix(b,vec3(.603+.121*shoulder_up,.234+.346*shoulder_up,.255*side),haul);
+				b=mix(b,vec3(-.069*heading,.158+.075*shoulder_up,.339*side),trail_body);
 				b.y=max(.095,b.y);
 				vec3 joint0=(a+b)*.5+vec3(-.111,-.197,.084*side);
 				joint0=mix(joint0,a+chest*vec3(.223,.11,-.167),shelter_arm);
@@ -196,11 +210,12 @@ void vertex(){
 				light=step(23.5,UV2.x);
 				if(light>.5)p=vec3(UV2.y,.036,0.)+(p-vec3(UV2.y,.036,0.))*hand.y*focus;
 				vec3 pos=mix(holder+orient*p,hip+chest*vec3(-.29,.095,-.23)+lean(1.19)*p,work);
-				p=mix(pos,vec3(drift,.074,.55*lie)+spin(tilt)*p,fall);
+				vec3 sling=mix(vec3(drift,.074,.55*lie),vec3(-.12*heading,.141+.071*shoulder_up,.37*sign(lie)),trail_body);
+				p=mix(pos,sling+spin(tilt*(1.-trail_body))*p,fall);
 				n=orient*n;
 			}else{
 				float show_item=part>8.5?1.-step(.5,action):step(.5,action)*(1.-step(1.5,action));
-				p=vec3(.65,.073,.22)+p*show_item*work;
+				p=vec3(.65,.073,.22)+p*show_item*work*(1.-haul);
 			}
 		}
 	}

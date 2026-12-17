@@ -385,7 +385,9 @@ func seek_care(force=false):
 	var best=null
 	var priority=-1
 	for job in s.relief.jobs:
-		var weight=2*int(job.squad.kind==Match.Roster.AID)+int(job.squad.team==team)
+		var weight=8*int(job.squad.kind==Match.Roster.AID)+4*int(job.squad.team==team)
+		if job.phase in [s.Relief.GRIP,s.Relief.PULL,s.Relief.SET_DOWN]:weight+=3
+		elif job.drag or job.bed:weight+=1
 		if weight>priority:
 			best=job
 			priority=weight

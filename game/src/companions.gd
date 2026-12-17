@@ -82,9 +82,11 @@ static func label(m,t):
 	if m.down>.01 and m.wounded<=0.:return "撑地起身"
 	if m.wounded>0.:
 		if m.down<.98:return "失去平衡"
+		if m.dragged:return "拖行转移"
 		if m.on_bed:return "担架转运"
 		return "接受照护" if m.attended else "等待救助"
 	if m.farewell_until>t:return "低头停留"
+	if m.hand==3:return "拖行伤员"
 	if m.hand==1 and m.touch_tick>=t-1:return "俯身照护" if m.work_pose>.6 else "屈膝靠近"
 	if m.hand==1:return "赶往同伴"
 	if m.look_at_tick<=t and t<m.look_at_tick+(16 if m.parting else 10):return "回望同伴"

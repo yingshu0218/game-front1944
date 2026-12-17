@@ -198,5 +198,10 @@ static func low_pose(s,u,m,_index):
 		m.peek=lerpf(m.was_peek,.79*sign0*m.rise,.54)
 
 static func screened(s,m,from:Vector2):
+	# A caregiver kneeling at a casualty has no assigned firing slot.
+	# Check the actual line from each shooter to the exposed torso.
+	if m.job and (m.hand==3 or (m.hand==1 and m.work_pose>.5)):
+		var h=1.04 if m.hand==3 else .85
+		if s.Relief.Evac.protection(s,m.at,from,h)==s.Relief.Evac.SOLID:return true
 	if not m.barrier or m.rise>.53 or not m.settled or m.seat<0:return false
 	return s.behavior.bounds[m.seat].intersects_segment(Vector3(m.at.x,0.,m.at.y),Vector3(from.x,0.,from.y))!=null

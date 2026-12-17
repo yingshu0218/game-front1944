@@ -45,7 +45,7 @@ static func plan(s,u):
 		if v.aboard or v.hurt==0:continue
 		for i in v.people.size():
 			var m=v.people[i]
-			if m.lost or m.wounded<=0. or m.job!=0:continue
+			if m.lost or m.wounded<=0. or (m.job!=0 and not s.relief.local_job(m)):continue
 			var key=m.identity
 			var cost=u.link.center.distance_to(m.at)+m.wounded*.62
 			if not s.sight.clear(u.link.center,m.at):cost+=5.

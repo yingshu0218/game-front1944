@@ -345,12 +345,14 @@ func readout():
 		var j=app.current_job
 		if j:
 			head=NAMES[j.squad.team]+"   /   "+Org.title(j.squad)+"   ·   "+j.title()
-			text="照护 "+Org.title(j.host)+"     参与救护 %d 人"%j.crew.size()
+			text=Org.title(j.host)+"伤员     参与救护 %d 人"%j.crew.size()
+			if j.drag and j.phase==s.Relief.PULL:
+				text+="     还需移动 %.1f"%(j.drag.length-j.drag.walked)
 		else:
 			head=NAMES[app.team]+"   /   医疗组"
 			text="等待救护任务" if s.groups[app.team][3].alive else "暂无救护人员"
 	elif u.kind==Org.AID:
-		text="待救护 %d     已救回 %d     转运 %d"%[s.injuries[u.team],s.rescued[u.team],s.relief.deliveries[u.team]]
+		text="待救护 %d     已救回 %d     转运 %d"%[s.injuries[u.team],s.rescued[u.team],s.relief.deliveries[u.team]+s.relief.secured[u.team]]
 		if not u.care and u.alive and is_finite(u.link.aid_gap):text+="     距步兵 %.0f"%u.link.aid_gap
 	else:
 		text="避弹 %d     隐蔽 %d     掩护 %d     前进 %d"%[u.evading,u.sheltered,u.relay.support_count,maxi(0,u.relay.forward_count-u.relay.settled_count)]

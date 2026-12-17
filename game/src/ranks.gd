@@ -295,6 +295,10 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 			pixels[w+90]=0
 			pixels[w+91]=0
 			pixels[w+92]=roundi(255.*lerpf(m.old_guard,m.guard,alpha))
+			var pull=m.was_carry.lerp(m.carry_pose,alpha)
+			pixels[w+93]=roundi(255.*pull.x)
+			pixels[w+94]=roundi(255.*pull.y)
+			pixels[w+95]=roundi(255.*pull.z)
 			if not m.lost and m.wounded<=0. and time>=0. and time<windup+recover:
 				if time>=1.8 and time<windup:
 					var held_item=16+u.team
