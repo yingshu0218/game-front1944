@@ -162,3 +162,13 @@ for i in range(2):
     output('grenade'+str(i),np.tanh(snap+echo+gravel),1.52,.9)
 tap=.75*note(345,.025,301)+.36*glint(.62)+dust(377,2400)*env(.021)*.69
 output('clink',np.tanh(tap+room(tap,.129)*.56),.36,.91)
+
+# Cloth snap and a damped knock, separate from the later ground contact.
+# The second variant carries a short leather strap / buckle aftersound.
+rng=np.random.default_rng(482013)
+for i in range(2):
+    cloth=.69*dust(960,6100)*env(.009,.00018)+.41*dust(487,2320)*env(.025,.001)
+    mass=note(96+23*i,.035,114)+.73*dust(125,431)*env(.021,.0008)
+    kit=shift(.41*dust(460,2560)*env(.017)+.22*glint(.42),.047) if i else .0
+    sound=np.tanh(.76*mass+.85*cloth+kit+.13*shift(dust(260,980)*env(.026),.078))
+    output('fabric'+str(i),sound+.21*room(sound,.083),.235,.91)

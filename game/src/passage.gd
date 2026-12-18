@@ -11,7 +11,8 @@ var bins={}
 var nearby=[]
 var people=[]
 
-# Soft, short-lived clearance along the body, not a blocked navigation cell.
+# Soft clearance around wounded and fallen people while they remain in
+# the field. A stationary body never closes a navigation cell.
 # Register once before steering so squad order cannot affect a crossing.
 var bodies={}
 var diversions=0

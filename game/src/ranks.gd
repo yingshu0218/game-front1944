@@ -1,6 +1,6 @@
 extends Node3D
 ## Two mesh densities per uniform share a single procedural pose layout.
-const ROW_BYTES=96
+const ROW_BYTES=100
 const ThrowMesh=preload("res://src/grenade_mesh.gd")
 const Response=preload("res://src/reaction_motion.gd")
 const Reactions=preload("res://src/companions.gd")
@@ -336,7 +336,7 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 			pixels[w+5]=roundi(pose.y*255.)
 			pixels[w+6]=roundi(pose.z*255.)
 			pixels[w+7]=roundi(work*255.)
-			var down=lerpf(m.old_pose.w,m.down,alpha)
+			var down=Response.visible_fall(m,lerpf(m.old_pose.w,m.down,alpha))
 			var lift=lerpf(m.old_lift,m.lift,alpha)
 			if m.fall_start>=0 and (m.lost or m.wounded>0.):
 				lift=lerpf(m.old_lift,m.impact_lift,alpha) if sim.tick==m.fall_start else m.impact_lift
@@ -378,6 +378,7 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 			var pose_time=now+sim.aftermath if m.fall_start>=0 else now
 			Reactions.write_pose(pixels,w,m,p,angle,pose_time,down,id,width)
 			sim.Injury.write_pose(pixels,w,m,pose_time)
+			sim.Injury.write_strike(pixels,w,m,pose_time,down)
 			Response.write(pixels,w,m,alpha)
 			if idx>=6 and (move.x>.02 or rest>.0) and pose.y<.34:
 				var right=Footing.anchor(m.right_plant,stride,1,move.y,p,angle,width)

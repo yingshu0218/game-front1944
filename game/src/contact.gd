@@ -456,7 +456,7 @@ func advance(s,u):
 		person.notice_origin=origin
 		person.notice_until=s.tick+14
 		s.Injury.record(person,landing,m.aim_at,height)
-		s.apply_pressure(unit,person,loss,false,STRESS[m.kit],is_rifle(m.kit),proximity(dist))
+		s.apply_pressure(unit,person,loss,false,STRESS[m.kit],is_rifle(m.kit),proximity(dist),false,path)
 		endured[unit.team]+=before-person.hp
 	if u.aiming>0 and u.entrench<=0 and not u.waiting:
 		u.state="交火中" if u.last_shot+5>=s.tick else "瞄准中"

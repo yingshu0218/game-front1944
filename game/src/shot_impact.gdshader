@@ -36,7 +36,19 @@ void fragment(){
 	}
 	if(wood){light=vec3(.877,.699,.477);dark=vec3(.329,.205,.127);}
 	if(hedge){light=vec3(.639,.637,.51);dark=vec3(.18,.191,.117);}
-	if(cue.x<.5){
+	if(cue.x<-.5){
+		// A small patch soaking into the surface after contact. Keep the
+		// irregular edge fixed as the darker centre slowly dries.
+		float spread=smoothstep(.01,2.34+seed,age);
+		float dry=smoothstep(2.,26.,age);
+		vec2 q=p+vec2(f,n)*.227;
+		float dist=length(q)+n*.28+f*.22;
+		float core=.16+.61*sqrt(spread);
+		float edge=1.-smoothstep(core-.17,core+.13,dist);
+		vec3 wet=mix(vec3(.287,.072,.054),vec3(.138,.024,.019),edge);
+		ALBEDO=mix(wet,vec3(.125,.053,.037),dry)+vec3(.052*f+.026*n);
+		ALPHA=edge*mat*smoothstep(.0,.49,age)*(.88+.128*n-.18*dry);
+	}else if(cue.x<.5){
 		p.x+=.32*n+.16*f;
 		p.y+=.38*f-.14*n;
 		p.x*=1.+p.y*.32;
@@ -50,6 +62,7 @@ void fragment(){
 		float billow=texture(grain,UV*.047+drift.yx+vec2(.016,-.031)*age).r-.5;
 		float plume=cue.x<1.5?1.:0.;
 		if(cue.x>2.5){light=vec3(.89,.879,.823);dark=vec3(.45,.429,.39);}
+		if(cue.x>3.5){light=vec3(.67,.591,.474);dark=vec3(.19,.137,.101);}
 		p.x+=plume*(p.y*.176*sin(seed*49.)+n*.22);
 		p.x*=1.+plume*p.y*.39;
 		float r=length(p)+n*.34+f*.176+billow*.49;
@@ -57,5 +70,6 @@ void fragment(){
 		ALBEDO=mix(dark,light,clamp(.19+curl*.78-.37*plume,0.,1.));
 		float a=(1.-smoothstep(.21,.98,r))*mix(.84,1.,curl);
 		ALPHA=a*(1.-smoothstep(.03,1.,age))*(cue.x>2.5?.33:.76+.24*plume);
+		if(cue.x>3.5){ALPHA*=1.66;}
 	}
 }

@@ -18,6 +18,19 @@ static func label(m)->String:
 	var side="" if m.wound_zone==TORSO else ("左" if m.wound_side<0 else "右")
 	return side+ZONES[m.wound_zone]+"负伤  ·  "+("接受照护" if m.attended or m.treated else ACTIONS[m.wound_zone])
 
+# Texel 24. The cloth/shoulder response leads the hands and knees.
+# The latter retain their own rhythm after the sharp flinch in texel 11.
+static func write_strike(buf:PackedByteArray,w:int,m,t:float,down:float):
+	var age=t-m.hit_tick-m.hit_delay
+	var lag=.0
+	if age>.43 and age<7. and down<.78:
+		lag=smoothstep(.43,1.87,age)*(1.-smoothstep(2.33,7.,age))
+		lag*=m.hit_weight*(1.-smoothstep(.27,.78,down))
+	buf[w+96]=m.wound_zone
+	buf[w+97]=roundi(255.*lag)
+	buf[w+98]=127+roundi(127.*m.hit_direction.x)
+	buf[w+99]=127+roundi(127.*m.hit_direction.y)
+
 # Slow contractions alternate with rest. The secondary motion lags the
 # initial effort. Both levels of detail read this same interpolated sample.
 static func write_pose(buf:PackedByteArray,w:int,m,t:float):

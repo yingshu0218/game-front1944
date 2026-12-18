@@ -174,6 +174,13 @@ void vertex(){
 	float brace_hit=(1.-already_low)*(1.-returning)*sin(PI*smoothstep(.013,.534,fall));
 	float prone_input=layer.y;
 	float prone=smoothstep(.012,.98,prone_input);
+	vec4 strike=texelFetch(pose_palette,ivec2(24,row),0);
+	vec3 hit_turn=hit_rotation(strike,recoil0,hurt_side,prone);
+	vec2 slip=grip_loss(strike,hurt_side,prone);
+	float weak_leg=float(round(strike.x*255.)==2.)*strike.y;
+	float sag=weak_leg*(1.-prone)*(1.-hips_down);
+	float slack=fatal*decline;
+	float elbow_loss=lowfall*already_low*smoothstep(.063,.435,fall);
 	float rising=max(0.,-follow.z);
 	float fold=smoothstep(.092,.91,layer.x);
 	float sit=mix(fold,layer.x,porter?1.:0.)*(1.-smoothstep(.44,.84,fall));
@@ -221,7 +228,7 @@ void vertex(){
 	float interrupt=(1.-smoothstep(.07,.92,aim))*(1.-prone);
 	float glance_turn=glance0*(.45+.55*interrupt);
 	float reflect=parting*(.25+.75*interrupt);
-	float reflex=(.61*shrink+.64*recoil0)*(1.-prone)*(1.-down);
+	float reflex=(.61*shrink+.32*recoil0)*(1.-prone)*(1.-down);
 	float signal_motion=(hands.w*(255./127.)-1.)*(1.-work)*(1.-aim)*(1.-prone)*(1.-down);
 	float wave=smoothstep(.02,1.,signal_motion);
 	float living=(1.-work)*(1.-prone)*(1.-down);
@@ -357,6 +364,9 @@ void vertex(){
 	hip+=vec3(.042,.045,.112)*on_side;
 	hip+=vec3(-.06,-.058,.056)*rolling_shot;
 	hip=mix(hip,vec3(.016,.58-.139*airborne,.091),jump);
+	// Shift onto the other foot. Keep both soles planted through the dip.
+	hip.y-=sag*(.135-.091*sit);
+	hip.z-=hurt_side*.081*sag;
 	float torso_angle=-.052-(.209*run+.085)*travel-.139*push+.079*stop_load-.065*follow.x;
 	torso_angle+=.034*landing-.035*effort-.161*sit-.288*low*(1.-.86*sit)+breathing-.26*flinch;
 	torso_angle-=.103*squeeze_body+.044*reply+.041*abs(shift)+.13*knee_bend;
@@ -367,7 +377,6 @@ void vertex(){
 	torso_angle+=.078*gather*(1.-rising);
 	torso_angle+=.124*buckle*(1.-travel_in)-.169*curve*(1.-already_low);
 	torso_angle-=.224*reflex+.099*reflect+.346*ease+.071*brace_hit;
-	torso_angle+=.091*recoil0*(1.-prone)*(1.-travel_in*buckle);
 	torso_angle-=.198*knee_brake+.131*sitting_load+.094*pant_guard+.092*favour;
 	torso_angle-=(.29*stumble+.174*outreach+.12*travel_in)*loss*(1.-already_low);
 	torso_angle-=startle*(.204-.076*sit);
@@ -391,7 +400,7 @@ void vertex(){
 	float tilt_body=.085*swivel-.061*load*travel+.022*slide+.135*tuck+.05*shift;
 	tilt_body+=walk_focus*(.038*load-.046*slide)+.034*back_step*load;
 	tilt_body+=.175*bank+.152*crawl*crawl_wave-.12*palm+.029*stop_load;
-	yaw+=.431*glance_turn+falling_side*(.167*brace_hit+.081*recoil0)+tend*(.082-.164*assist_change);
+	yaw+=.431*glance_turn+falling_side*.167*brace_hit+tend*(.082-.164*assist_change);
 	yaw+=.153*checking-.11*falling_side*favour;
 	vec4 toss=texelFetch(pose_palette,ivec2(22,row),0);
 	float throwing=toss.r*(1.-work)*(1.-down)*(1.-jump);
@@ -405,7 +414,7 @@ void vertex(){
 	yaw=mix(yaw,sprawl,smoothstep(.16,.88,fall));
 	yaw+=falling_side*(rolling+.17*sitting_load+.111*knee_brake);
 	yaw+=.081*helper_turn+.117*falling_side*planting;
-	tilt_body+=falling_side*(.094*recoil0+.151*curve)+.082*glance_turn+.043*ease;
+	tilt_body+=falling_side*.151*curve+.082*glance_turn+.043*ease;
 	tilt_body=mix(tilt_body,falling_side*(.099+.79*side_roll+.133*seed+.126*guard),chest_down);
 	tilt_body+=falling_side*(.146*curve-.095*impact+.193*rolling+.192*drift_roll);
 	tilt_body+=falling_side*(.32*already_low+.23*side_fall)*loss;
@@ -431,6 +440,12 @@ void vertex(){
 	torso_angle+=fall_dir*(.257*pain.x+.087*pain.z+.13*pain.w+.058*wince_lag);
 	tilt_body+=hurt_side*(.26*pain.y+.43*pain.w+.13*pain.x);
 	yaw+=hurt_side*(.19*pain.w+.08*pain.z+.062*wince_lag);
+	torso_angle+=hit_turn.x;
+	yaw+=hit_turn.y;
+	tilt_body+=hit_turn.z+hurt_side*elbow_loss*(.22+.12*slack);
+	// A limp body settles under its own weight, with a single small
+	// rotation after the shoulder has made contact.
+	tilt_body+=falling_side*slack*(.071+.113*variation)*smoothstep(.58,.927,fall);
 	// Ground drag is a coupled pose. Shift load onto a bent rear leg,
 	// lift the upper back of the casualty and leave both heels on the snow.
 	float tug=.012*cos(phase*2.)*walk*shoulder_up;
@@ -571,6 +586,8 @@ void vertex(){
 		foot.y+=.105*catch_step*sin(PI*smoothstep(.0,.29,fall));
 		foot=mix(foot,heel0,slide0);
 		foot.y+=.038*trail_leg*sin(PI*slide0);
+		foot.x-=.131*weak_leg*same_side*prone*(1.-down);
+		foot.z+=side*(.109*weak_leg*same_side*prone+.089*slack*slide0*trail_leg);
 		foot_tilt=mix(foot_tilt,mix(1.237,-1.84,forward_fall)+.14*side,slide0);
 		foot=mix(foot,vec3(-fall_dir*(.741-.05*side),.103,side*.206),trail_body);
 		vec3 pelvis=hip+vec3(.053*side*reach_swing-.041*side*crawl*twist_crawl,-.026*side*load*travel,.109*side);
@@ -590,6 +607,7 @@ void vertex(){
 		pole.x+=.38*lunge+.192*resting;
 		pole=mix(pole,loose_knee,smoothstep(.15,.80,fall));
 		pole=mix(pole,vec3(1.,-.7,.39*side),knee_brake*(.29+.66*tucked_leg));
+		pole.z+=.51*side*same_side*sag;
 		vec3 knee=joint(pelvis,foot,.444,.398,pole);
 		// Rear knee keeps a contact patch until both arms take the load.
 		vec3 pad=vec3(hip.x+.039,.099,side*.18);
@@ -655,6 +673,10 @@ void vertex(){
 		level-=.28*listen+.257*low_rest+.096*abs(wall_turn);
 		level+=fall_dir*(.151*pain.x+.06*pain.z+.077*wince_lag);
 		look+=hurt_side*(.24*pain.y-.31*pain.w+.08*wince_lag);
+		level-=.124*strike.y*(1.-prone)+.086*recoil0;
+		look-=.66*hit_turn.y;
+		level-=fall_dir*.096*slack*sin(PI*smoothstep(.41,.798,fall));
+		look+=falling_side*slack*(.156+.134*seed)*smoothstep(.64,.972,fall);
 		level-=shield_head*mix(.36,.58,prone);
 		look-=.21*shield_head;
 		level=mix(level,.14-.23*shoulder_up,haul);
@@ -791,6 +813,9 @@ void vertex(){
 		turn_prop=mix(turn_prop,-.38,jump)-.39*tuck_item;
 		incline+=tuck_item*(.63-.44*prone);
 		incline=mix(incline,.82,jump);
+		incline+=slip.x;
+		turn_prop+=slip.y;
+		holder.y+=slip.x*(.45-.37*prone);
 		mat3 prop=twist(turn_prop)*pitch(incline-.039*lift_arc+.007*seat)*roll(.285*on_side-.37*tuck_item);
 		vec3 tool=hip+vec3(.552+.081*labor,-.086-.118*labor,-.055);
 		mat3 tool_rot=pitch(.42+.345*cos(t*4.7));
@@ -872,8 +897,12 @@ void vertex(){
 			hand=mix(hand,cap_hand,plant_hand);
 			palm_lock*=1.-plant_hand;
 			float slow_hand=step(.0,falling_side*side);
-			float lag=slow_hand*(.145+.079*fatal);
+			float lag=slow_hand*(.145+.079*fatal)*(1.-already_low);
 			float palm_down=smoothstep(.145+lag,.68+lag,fall);
+			// The nearer forearm stays on the snow as the other elbow
+			// slides clear. A conscious soldier can still briefly brace.
+			float give_way=smoothstep(.047+.118*(1.-same_side),.54+.167*(1.-same_side),fall);
+			palm_down=mix(palm_down,give_way,lowfall*already_low);
 			vec3 loose=hip+twist(sprawl)*vec3(fall_dir*(.26+.316*slow_hand),.0,side*(.413+.081*seed));
 			loose.y=.083+.019*slow_hand+.026*impact;
 			// Distinct final silhouettes with front/rear hands on different
@@ -886,6 +915,8 @@ void vertex(){
 			rest_offset+=vec3(.135*slow_hand,.0,side*.122)*sitting;
 			rest_offset+=vec3(.151*(1.-slow_hand),.029,-side*.107)*kneefirst;
 			loose+=twist(sprawl)*rest_offset;
+			loose.z+=side*slack*(.073+.117*variation)*(1.-slow_hand);
+			loose.x+=.175*elbow_loss*(1.-same_side);
 			loose=mix(loose,hip+twist(sprawl)*vec3(-.538-.148*slow_hand,-.096,-falling_side*(.236+.106*slow_hand)),curl);
 			loose=mix(loose,hip+twist(sprawl)*vec3(-.852,-.106,-falling_side*.112),shoulderfall*slow_hand);
 			loose.y=max(.082,loose.y);
@@ -896,6 +927,7 @@ void vertex(){
 			support_point.x+=.24*catch_arm;
 			support_point.z+=side*.063*catch_arm;
 			float reaching=(1.-slow_hand)*sin(PI*smoothstep(.153,.883,fall))*(1.-already_low)*(1.-fatal)*decline;
+			reaching*=1.-.82*same_side*float(round(strike.x*255.)==1.);
 			vec3 near_chest=center+chest*vec3(.207,.276+.033*shallow,.082*side);
 			near_chest.y=max(.152+.116*side_fall,near_chest.y);
 			vec3 protected_point=near_chest;
@@ -947,6 +979,7 @@ void vertex(){
 			pole=mix(pole,vec3(-.29*fall_dir,-.76,1.19*side),palm_down);
 			pole+=vec3(-.13,-.25,side*.4)*(tend+planting);
 			pole+=vec3(.17,-.49,.39*side)*catch_arm;
+			pole+=same_side*vec3(-.31,-.36,.18*side)*abs(slip.x);
 			// The supporting hand keeps the gun. The opposite elbow leads
 			// while winding up, then extends and folds back into the grip.
 			float free_throw=throwing*lead;
@@ -1058,6 +1091,10 @@ void vertex(){
 			float release=smoothstep(.171-.063*fatal,.73-.132*fatal-.108*already_low,fall);
 			release=mix(release,1.-smoothstep(.41,.938,up),returning);
 			vec3 landing_spot=vec3(.011+.28*coast+.087*curve,.074+.024*impact,(.51+.121*variation)*falling_side);
+			// A low rifle is already in front of the elbows. Let it tip
+			// onto the snow instead of sliding back through the torso.
+			landing_spot=mix(landing_spot,vec3(.78+.16*seed,.074,.408+.115*variation),lowfall*already_low);
+			landing_spot.x+=slack*travel_in*.19*smoothstep(.49,.91,fall);
 			// Keep the sling by the injured soldier’s trailing hand while moving.
 			landing_spot=mix(landing_spot,vec3(-.12*fall_dir,.141+.071*shoulder_up,.37*falling_side),trail_body);
 			vec3 carry_at=mix(holder,center+chest*vec3(-.294,.096,-.233),busy);

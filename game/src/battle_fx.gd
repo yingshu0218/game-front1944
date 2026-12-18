@@ -141,7 +141,7 @@ func projectiles(view,s,alpha,now):
 
 func sync(view,s,alpha):
 	var now=s.tick-1.+alpha
-	fire.sync(view,now*s.STEP)
+	fire.sync(view,(now+s.aftermath)*s.STEP)
 	counts[0]=0
 	counts[1]=0
 	counts[2]=0

@@ -1,5 +1,5 @@
 extends Node3D
-## A finite number of real shot events, four draw batches. The same
+## A finite number of real shot events, five draw batches. The same
 ## simulation clock drives travel, sound, debris, pause and single-step.
 const Landing=preload("res://src/shot_landing.gd")
 const Materials=Landing.Scenery
@@ -23,6 +23,8 @@ var traces:MultiMesh
 var clouds:MultiMesh
 var chips:MultiMesh
 var scars:MultiMesh
+var marks:MultiMesh
+var next_mark=0
 var dust=ShaderMaterial.new()
 var next_scar=0
 
@@ -57,11 +59,28 @@ func _ready():
 	clouds=batch(quad,dust,LIMIT*2)
 	chips=batch(BoxMesh.new(),grit,LIMIT*3,true)
 	scars=batch(quad,dust,LIMIT*2)
+	marks=batch(quad,dust,128)
 
 func reset():
 	active.clear()
 	next_scar=0
-	for mm in [traces,clouds,chips,scars]:mm.visible_instance_count=0
+	next_mark=0
+	for mm in [traces,clouds,chips,scars,marks]:mm.visible_instance_count=0
+
+# One ground imprint at actual contact, independent of zoom or visibility.
+# The fixed ring also bounds memory when a patient recovers and falls again.
+func ground_mark(event):
+	var info=event[5]
+	var at:Vector2=info.mark
+	var seed0=float(hash(Vector2i(event[2],event[3]))&255)/255.
+	var axis=Vector2.from_angle(info.angle+(seed0-.5)*1.12)
+	var width=(.94+.265*seed0)*(1. if info.fatal else .84)
+	var base=Basis(Vector3(axis.x,0.,axis.y)*width,Vector3(axis.y,0.,-axis.x)*width*.79,Vector3.UP)
+	var k=next_mark%marks.instance_count
+	marks.set_instance_transform(k,Transform3D(base,Vector3(at.x,.021+.002*seed0,at.y)))
+	marks.set_instance_custom_data(k,Color(-1.,event[3]*.1,seed0,1. if info.fatal else .82))
+	next_mark+=1
+	marks.visible_instance_count=mini(next_mark,marks.instance_count)
 
 func remember(e,audible:bool):
 	var round0=Round.new()
@@ -131,6 +150,31 @@ func scar(path:Landing.Flight,clock:float,seed0:float):
 func cloud(path:Landing.Flight,p:Vector3,width:float,height:float,layer:int,t:float,seed0:float):
 	if t>=1.:return
 	draw(clouds,p,Basis.IDENTITY.scaled(Vector3(width,height,1.)),Color(float(layer),t,seed0,float(path.material)))
+
+# A short disturbance on the incoming side of the uniform. No sparks,
+# masonry crater or large dust plume on a human hit.
+func fabric(path:Landing.Flight,age:float,seed0:float,lite:bool):
+	if age>.245:return
+	var from=path.end.direction_to(path.muzzle)
+	var point=path.end+from*(.105+.51*age)+Vector3.UP*(.19*age)
+	var t=age/.245
+	var size=.139+.263*sqrt(t)
+	cloud(path,point,size,size*.87,4,t,seed0)
+	if lite or age>.177:return
+	var across=from.cross(Vector3.UP)
+	for i in 4:
+		var n=chips.visible_instance_count
+		if n>=chips.instance_count:return
+		var bits=hash(Vector2i(i,path.seed_value))
+		var side=(bits&255)/127.5-1.
+		var up=((bits>>8)&255)/255.
+		var v=across*side*1.64+from*(.37+.63*up)+Vector3.UP*(.39+.94*up)
+		var p=point+age*(v-Vector3.UP*age*6.6)
+		var r=.021*(1.-age/.18)
+		var rot=Basis(Vector3.RIGHT,up*4.+age*16.)*Basis(Vector3.UP,side*3.+age*11.)
+		chips.set_instance_transform(n,Transform3D(rot.scaled_local(Vector3(r,r*.41,r*1.89)),p))
+		chips.set_instance_color(n,Color("554c3e") if i%2 else Color("aea692"))
+		chips.visible_instance_count=n+1
 
 func impact(view,path:Landing.Flight,age:float,seed0:float):
 	var ground=path.material==Materials.EARTH
@@ -223,11 +267,14 @@ func sync(view,clock:float):
 				var near=path.at(along)
 				if near.distance_squared_to(focus)<6.25 and near.distance_squared_to(path.end)>1.:
 					passing.emit(view,clock,path,near)
-		if r.hit or elapsed<.0:continue
+		if elapsed<.0:continue
 		var seed0=float(path.seed_value&1023)/1023.
 		if not r.struck:
 			r.struck=true
 			r.passed=true
-			scar(path,r.born+path.duration,seed0)
+			if not r.hit:scar(path,r.born+path.duration,seed0)
 			if r.audible:striking.emit(view,clock,path)
-		if path.end.distance_squared_to(focus)<radius*radius:impact(view,path,elapsed,seed0)
+		if path.end.distance_squared_to(focus)>=radius*radius:continue
+		if r.hit:
+			if view.zoom<31.:fabric(path,elapsed,seed0,view.lite)
+		else:impact(view,path,elapsed,seed0)

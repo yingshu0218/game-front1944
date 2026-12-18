@@ -38,8 +38,15 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 - `area_order.gd` 区分防区、区域目标与指定地点。防区不吸附到地图据点，不申请突入，独立分队继承原命令。N 清除路线及轮换，保留正在执行的避让和救护。
 - `reaction_motion.gd` 在受击失去行动能力时保存射击姿势、持枪高度、运动趋势和支撑侧。单位的 `down` 在 8 到 17 个模拟步内从 0 走到 1，起身时递减。队友在失衡时就能赶往伤者或绕开，医疗组等身体落稳再接触。结算面板下只补完倒地动作。
 - `fall_motion.gdshaderinc` 给两种模型精度提供相同的髋部、肩部与触地时序。第 15 个纹素的红色通道低三位记录动作编号，第 4 位记录当场阵亡。伤员后续阵亡只停止挣扎。调整触地时刻时需同步 `reaction_motion.gd` 的 `touched_ground`。
-- `injury.gd` 从已有视觉落点估计动作部位，用角色方向区分左右。每行姿态数据 96 字节，第 22 个纹素保存腹、臂、腿和肩部动作强度，第 23 个纹素保存投掷姿态，第 24 个纹素的红色通道保存护头权重，另三个通道依次保存施救者拖行动作、伤员拖行动作和抬肩高度。近景和远景共享相同时间及救护衰减，切换镜头不消耗模拟随机数。部位不参与伤害、救护或存活判定。
+- `injury.gd` 从已有视觉落点估计动作部位，用角色方向区分左右。每行姿态数据 100 字节，第 22 个纹素保存腹、臂、腿和肩部动作强度，第 23 个纹素保存投掷姿态，第 24 个纹素的红色通道保存护头权重，另三个通道依次保存施救者拖行动作、伤员拖行动作和抬肩高度。第 25 个纹素保存部位、延迟动作权重和局部来弹方向。近景和远景共享相同时间及救护衰减，切换镜头不消耗模拟随机数。部位不参与伤害、救护或存活判定。
 - `default_behavior_test.gd` 检查无任务、有无掩体、双方防守、拆分继承、重新派遣以及整场对局的实际动作。`injury_test.gd` 逐项检查左右侧、动作变化、照护与转运、起身及静止。`encounter_ui_test.gd` 也覆盖 H、Shift 右键、N、B 和 J。
+
+## 命中与落地时序
+
+- `contact.gd` 传入命中弹道。命中结算仍在开火步完成。`reaction_motion.gd` 的 `visible_fall` 用飞行时长减去弹道提前量，推迟可见的失衡起点，并在首次触地时追平模拟。起身和爆炸不使用这段延迟。
+- `companions.gd` 提供短促的受击反应，`injury.gd` 另算较慢的握枪和重心变化。两种模型精度使用 `fall_motion.gdshaderinc` 中的同一组曲线。阵亡者只记录一次，已倒地的伤员随后阵亡时不再跌倒。当前遭遇战最多保留全场 67 人的姿势。原有的侧步避让会持续参考这些位置，地块仍可通行。
+- `fire_trails.gd` 把人体命中的织物碎屑和声音与环境弹痕分开。首次触地事件记录固定的地面位置，`shot_impact.gdshader` 据此绘制少量渗开的血迹。重新开局清空旧记录。
+- `impact_test.gd` 验证命中方向和时序、动作权重、触地时刻、声音去重、地面痕迹、阵亡姿势留存及重开清理。
 
 ## 掩体方向
 
@@ -82,7 +89,7 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 ## 弹道与命中
 
 - `shot_landing.gd` 为单发采样横向和纵向偏移，同一串连射使用稳定的方向变化叠加逐发扰动。`contact.gd` 先检查低姿射手的枪口前方，开火后按实际路径分段检查场景中已有的三维碰撞体。最先碰到的遮挡可以截停原本瞄准人体的子弹。射击事件保留瞄准点、最终落点和飞行信息，分别位于下标 2、11、12。命中和伤害在模拟步内结算。
-- `fire_trails.gd` 从游戏时钟读取子弹进度，用四批 MultiMesh 显示短暂的弹道、尘雾、碎屑和限量弹痕。普通弹和曳光使用 `shot_trace.gdshader`，尘雾与表面痕迹使用 `shot_impact.gdshader`。`field_audio.gd` 根据飞越镜头及抵达落点的时刻播放声音。相机、显示精度和声音开关不参与伤害计算。
+- `fire_trails.gd` 从游戏时钟读取子弹进度，用五批 MultiMesh 显示短暂的弹道、尘雾、碎屑、限量弹痕和地面血迹。普通弹和曳光使用 `shot_trace.gdshader`，尘雾与表面痕迹使用 `shot_impact.gdshader`。`field_audio.gd` 根据飞越镜头及抵达落点的时刻播放声音。相机、显示精度和声音开关不参与伤害计算。
 - `scatter_test.gd` 验证连射落点的连续性、曳光间隔、近处遮挡、重复绘制和重开清理。默认对局会核对飞行终点与实际落点、命中标记及材质，并交替测试两种渲染精度。
 
 ## 交火距离
@@ -115,7 +122,7 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 ```sh
 godot --headless --path game --import
 godot --headless --path game --script res://src/verify.gd
-for name in tactics_test encounter_ui_test default_behavior_test injury_test formation_test spacing_test grenade_test infantry_response_test medevac_test range_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test collapse_test continuity_test scatter_test landing_test balance_test footing_test passage_test wall_route_test suppression_test cover_priority_test
+for name in tactics_test encounter_ui_test default_behavior_test injury_test formation_test spacing_test grenade_test infantry_response_test medevac_test range_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test collapse_test continuity_test scatter_test landing_test balance_test footing_test passage_test wall_route_test suppression_test cover_priority_test impact_test
 do
     godot --headless --path game --script "$PWD/$name.gd"
 done

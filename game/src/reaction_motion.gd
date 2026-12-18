@@ -51,13 +51,35 @@ static func support_lost(m,first_notice=false)->bool:
 	if first_notice:ticks=ceili(ticks*.5)
 	return roundi(m.down*m.fall_ticks)>=ticks
 
-static func touched_ground(m,previous:float)->bool:
+static func contact_phase(m)->float:
 	# Same contact marker as fall_contacts in fall_motion.gdshaderinc.
 	var contact=.69
 	if m.collapse==Shape.SIT:contact=.51
 	elif m.collapse==Shape.REACH and not m.impact_fatal:contact=.78
-	contact=lerpf(contact,.47,smoothstep(.12,.78,m.impact_pose.y))
+	return lerpf(contact,.47,smoothstep(.12,.78,m.impact_pose.y))
+
+static func touched_ground(m,previous:float)->bool:
+	var contact=contact_phase(m)
 	return previous<contact and m.down>=contact
+
+# The shot is resolved once. Its visible streak still needs to reach the
+# victim. Spend that delay before the buckle, catching up by first contact
+# so the body sound, snow and rescue clocks all agree. Never retime a rise.
+static func visible_fall(m,phase:float)->float:
+	if m.hit_delay<=.0 or phase<=.0 or phase>=1. or m.fall_start<0 or m.rise_tick>=0:return phase
+	var contact=contact_phase(m)
+	if phase>=contact:return phase
+	var start=minf(.72*contact,m.hit_delay/m.fall_ticks)
+	return maxf(.0,phase-start)*contact/(contact-start)
+
+# A drop carries a fixed location, not a live reference to a casualty.
+# The original mark stays put if a medic subsequently moves the patient.
+static func ground_contact(m,landing:Vector2)->Dictionary:
+	var dir=1. if m.impact_pose.w>.75 else -1.
+	var angle=m.heading+ground_pose(m,1.).z
+	var offset=Vector2([.24,.36,-.42,.48][m.wound_zone]*dir,m.wound_side*[.14,.37,.18,.24][m.wound_zone])
+	var strength=lerpf(1.-.39*m.impact_pose.x,.26,m.impact_pose.y)
+	return {"mark":landing+offset.rotated(angle),"angle":angle,"strength":strength,"fatal":m.impact_fatal,"speed":m.impact_pose.z}
 
 # Project the hip slide and the long axis of the resting body onto the
 # snow. Keep the feet at the original position until the load transfers.

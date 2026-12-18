@@ -114,6 +114,11 @@ class Trooper:
 	var wounded := 0.0
 	var wound_zone=Injury.TORSO
 	var wound_side=1
+	# Visual samples in the frame of the person struck. Never move the
+	# actor or change the shot/medical outcome to animate an impact.
+	var hit_delay:=.0
+	var hit_direction:=Vector2.ZERO
+	var hit_weight:=1.
 	var hp := 1.0
 	# Immutable person identity and home address, independent of membership.
 	var identity := -1
@@ -807,10 +812,7 @@ func follow(u,m,index):
 		if tick>m.fall_start:
 			m.down=move_toward(m.down,1.,1./m.fall_ticks)
 			if m.down>.9999:m.down=1.
-		if Response.touched_ground(m,m.old_pose.w) and m.hit_tick>=0:
-			var ground=Response.ground_pose(m,m.down)
-			var landing=m.at+Vector2(ground.x,ground.y).rotated(m.heading)*1.14
-			events.append(["drop",landing,m.identity,tick,m.number%2])
+		publish_contact(m,m.old_pose.w,tick)
 		m.stride=move_toward(m.stride,0.,.48)
 		m.work_pose=0.
 		m.lift=move_toward(m.lift,0.,.26)
@@ -1084,7 +1086,7 @@ func recover(u):
 				fallen[u.team]+=1
 	u.morale=minf(100.,u.morale+STEP*((3.5 if not u.contact else .46)+(2.4 if med else 0.)))
 
-func apply_pressure(other,person,points,force,strain=.47,heavy_stagger=false,close_factor=.0,blast=false):
+func apply_pressure(other,person,points,force,strain=.47,heavy_stagger=false,close_factor=.0,blast=false,flight=null):
 	var protection=.59 if other.dug else 1.
 	if blast:protection=1. # The actual blast path already accounts for cover.
 	elif person.cover and (person.notice_until<=tick or behavior.faces(person,person.notice_origin)):protection*=.77
@@ -1095,6 +1097,11 @@ func apply_pressure(other,person,points,force,strain=.47,heavy_stagger=false,clo
 	person.cover_for=-1
 	person.cover_mark=-1
 	person.hit_tick=tick
+	person.hit_delay=maxf(.0,flight.duration-flight.lead)/STEP if flight!=null else .0
+	person.hit_weight=clampf(.28+.79*loss,.28,1.)
+	person.hit_direction=Vector2.ZERO
+	if person.notice_origin.is_finite() and person.notice_until>=tick:
+		person.hit_direction=person.notice_origin.direction_to(person.at).rotated(-person.heading)
 	other.shock=tick+8
 	behavior.shock(self,other,person.at,.63 if force else strain)
 	person.hp=maxf(.0,person.hp-loss)
@@ -1139,6 +1146,12 @@ func apply_pressure(other,person,points,force,strain=.47,heavy_stagger=false,clo
 			person.hp=0.
 		Reactions.event(self,other,person,person.lost)
 
+func publish_contact(m,previous:float,stamp:float):
+	if m.hit_tick<0 or not Response.touched_ground(m,previous):return
+	var ground=Response.ground_pose(m,m.down)
+	var landing=m.at+Vector2(ground.x,ground.y).rotated(m.heading)*1.14
+	events.append(["drop",landing,m.identity,stamp,m.number%2,Response.ground_contact(m,landing)])
+
 # The final shot can decide the match. Finish only the animation under the
 # results panel, without another AI step, medical action or scoring tick.
 func finish_falls(seconds:float)->bool:
@@ -1147,7 +1160,9 @@ func finish_falls(seconds:float)->bool:
 	for u in units:
 		for m in u.people:
 			if m.fall_start<0 or m.down>=1. or not (m.lost or m.wounded>0.):continue
+			var previous=m.down
 			m.down=minf(1.,m.down+seconds/(STEP*m.fall_ticks))
+			publish_contact(m,previous,tick+aftermath+seconds/STEP)
 			changed=true
 	if changed:aftermath+=seconds/STEP
 	return changed
@@ -1178,7 +1193,6 @@ func capture():
 func step():
 	if winner>=0:return
 	tick+=1
-	while not resting.is_empty() and resting[0].until<=tick:resting.pop_front()
 	age=tick*STEP
 	occupied.clear()
 	for u in units:

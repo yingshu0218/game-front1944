@@ -277,7 +277,7 @@ func use_lens(index):
 	target_zoom=[4.65,.89,1.68][lens]
 
 func fall_weight():
-	var phase=lerpf(actor.old_pose.w,actor.down,saved_alpha)
+	var phase=Model.Response.visible_fall(actor,lerpf(actor.old_pose.w,actor.down,saved_alpha))
 	return smoothstep(.10,.77,phase)
 
 func portrait_height(pose):
@@ -474,12 +474,14 @@ func puff(p,vel,sz,dur,col,offset=0.):
 	n.scale=Vector3.ONE*sz
 	puffs.append([n,p,vel,sz,dur,col,offset])
 
-func ground_contact(p):
+func ground_contact(p,contact):
 	if zoom>27. or p.distance_squared_to(focus)>88.:return
 	var c=Color(.87,.899,.918,.29) if season.winter else Color(.663,.584,.469,.19)
-	var size=.29 if lite else .37
+	var size=(.34 if lite else .45)*contact.strength
+	var forward=Vector2.from_angle(contact.angle)
 	for i in 2:
-		var dir=Vector3(.34-i*.63,.217+i*.054,.18-i*.23)
+		var along=forward*(.14+.45*contact.speed)+forward.orthogonal()*(.41-i*.82)
+		var dir=Vector3(along.x,.217+i*.054,along.y)*contact.strength
 		puff(point(p,.065)+dir*.38,dir,size,.41+i*.14,c)
 
 func rebound(p:Vector2,y:float,surface:int,speed:float):

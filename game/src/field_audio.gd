@@ -15,6 +15,9 @@ const CHIPS=[preload("res://assets/foley/chip0.wav"),preload("res://assets/foley
 const DETONATION=[preload("res://assets/foley/grenade0.wav"),preload("res://assets/foley/grenade1.wav")]
 const CLINK=preload("res://assets/foley/clink.wav")
 const THROW=preload("res://assets/rustle.wav")
+const Landing=preload("res://src/shot_landing.gd")
+const FABRIC=[preload("res://assets/foley/fabric0.wav"),preload("res://assets/foley/fabric1.wav")]
+var last_fabric=-10.
 var last_pass=-10
 var last_chip=-10
 var armor_counts=[0,0,0]
@@ -70,6 +73,7 @@ func stop():
 	armor_counts=[0,0,0]
 	last_pass=-10
 	last_chip=-10
+	last_fabric=-10.
 	followed_pulses=0
 	heard_cycles=0
 	heard_falls=0
@@ -125,11 +129,16 @@ func flyby(view,clock,path,near):
 	last_pass=clock
 
 func strike(view,clock,path):
-	if clock-last_chip<.064:return
 	var delta=Vector2(path.end.x,path.end.z)-view.focus
 	var gap=delta.length()
 	if gap>minf(18.,view.zoom*.49+4.):return
 	var side=clampf(delta.rotated(view.yaw).x/maxf(2.4,gap),-1.,1.)
+	if path.surface==Landing.ACTOR:
+		if clock-last_fabric>=.045:
+			emit(false,FABRIC[path.seed_value&1],-9.5-.84*gap,.91+.023*((path.seed_value>>5)&7),side)
+			last_fabric=clock
+		return
+	if clock-last_chip<.064:return
 	var hard=path.material in [Materials.STONE,Materials.HOUSE]
 	var pitch=[.84,1.04,.73,.94,.96][path.material]+.021*(path.seed_value%10)
 	var gain=-10.7 if hard else (-16. if path.material==Materials.LEAVES else -12.7)
@@ -176,7 +185,9 @@ func render(view,sim,enabled):
 			heard_cycles+=1
 		elif kind=="drop":
 			if front or gap<25.:
-				emit(front,falls[e[4]],-7.5 if front else -13.-gap*.36,1.,pan)
+				var weight=e[5].strength if e.size()>5 else 1.
+				var pitch=1.12-.17*weight+.014*(tag%6)
+				emit(front,falls[e[4]],(-7.5 if front else -13.-gap*.36)-11.*(1.-weight),pitch,pan)
 				heard_falls+=1
 		elif front:
 			last_front=play_report(e,0.,0.,true,0.)

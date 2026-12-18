@@ -168,7 +168,9 @@ func render_events(audible=true):
 			if audible and thud_time<=0 and event[1].distance_to(f.focus)<f.zoom:
 				cue(HITS,-9. if event[2] else -16.,randf_range(.82,1.37))
 				thud_time=.25
-		elif event[0]=="drop":f.ground_contact(event[1])
+		elif event[0]=="drop":
+			f.ground_contact(event[1],event[5])
+			f.bursts.fire.ground_mark(event)
 		elif audible and event[0]=="cloth" and f.zoom<10. and f.focus.distance_squared_to(event[1])<10.:
 			cue(CLOTH,-15.,event[2])
 		elif event[0]=="aid":f.healed(event[1])
@@ -612,8 +614,12 @@ func _process(delta):
 		f.direct=p.normalized()
 		f.target_yaw+=dt*1.52*(float(Input.is_key_pressed(KEY_Q))-float(Input.is_key_pressed(KEY_E)))
 	if s.winner>=0 and s.finish_falls(dt):
+		render_events(false)
+		s.events.clear()
+		f.simulate_fx(dt)
 		f.set_view(dt)
 		f.sync_infantry(1.)
+		f.bursts.fire.sync(f,(s.tick+s.aftermath)*s.STEP)
 	elif paused or confirm!="" or s.winner>=0:
 		f.set_view(dt)
 	else:

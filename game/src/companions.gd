@@ -1,8 +1,6 @@
 extends RefCounted
 ## Visual reactions share the fixed simulation clock. They never assign a job,
 ## move an actor, pull simulation RNG or keep a reference to another trooper.
-const STILL_LIMIT=48
-const STILL_TICKS=450
 
 class Resting:
 	var id:int
@@ -10,22 +8,19 @@ class Resting:
 	var kind:int
 	var origin:int
 	var people:Array
-	var until:int
-	func _init(u,m,i,t):
+	func _init(u,m,i):
 		id=u.id
 		team=u.team
 		kind=u.kind
 		origin=i
 		people=[m]
-		until=t+STILL_TICKS
 
 static func event(s,u,m,final_loss=false):
 	if final_loss:
 		m.lost_at=s.tick
-		# Retain a finished pose separately from the roster, including when
-		# the original group leaves play. Active people get buffer priority.
-		if s.resting.size()>=STILL_LIMIT:s.resting.pop_front()
-		s.resting.append(Resting.new(u,m,u.people.find(m),s.tick))
+		# One entry per final loss, bounded by the encounter roster. Keep
+		# the pose after a squad leaves play, until this match is discarded.
+		s.resting.append(Resting.new(u,m,u.people.find(m)))
 	var first=null
 	var second=null
 	var nearest=24.
@@ -97,15 +92,14 @@ static func label(m,t):
 # evaluate at render time so quarter-speed playback remains continuous.
 static func write_pose(buf:PackedByteArray,w:int,m,p:Vector2,angle:float,t:float,down:float,identity:int,width:float):
 	var has_fallen=m.wounded>0. or m.lost or down>.0
-	var impact=t-m.hit_tick
+	var impact=t-m.hit_tick-m.hit_delay
 	var age=t-m.look_at_tick
 	var flinch=0.
 	var glance=0.
 	var recoil=0.
 	var pause0=0.
 	if impact>=0. and impact<9.:
-		flinch=smoothstep(.0,1.08,impact)*(1.-smoothstep(1.43,6.65,impact))*(1.-down)
-		if m.wounded<=0. and not m.lost:flinch*=.42+.58*(1.-m.hp)
+		flinch=smoothstep(.0,.72,impact)*(1.-smoothstep(1.07,3.85,impact))*(1.-down)*m.hit_weight
 	if not has_fallen and m.hand!=2 and age>=0. and age<22.:
 		var turn=angle_difference(angle,(m.look_at_point-p).angle())
 		if absf(turn)>2.62:turn=absf(turn)*m.glance_side
