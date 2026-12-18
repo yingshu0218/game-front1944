@@ -21,6 +21,7 @@ func add_edges(s,b,rect:Rect2,unique):
 					var root=edge+wall*offset-slide*1.05
 					var tip=edge+wall*offset+slide*1.52
 					if not s.valid(root) or not s.valid(tip) or not s.valid(root.lerp(tip,.5)):continue
+					if not s.walls.room_for_feet(tip) or not s.walls.room_for_feet(root.lerp(tip,.5)):continue
 					if not s.sight.clear(root,tip+slide*EYE_SHIFT):continue
 					var index=b.spots.size()
 					b.add(s,root,"建筑墙角",unique,wall,rect,true)
@@ -70,6 +71,28 @@ static func clear(m):
 	m.edge_tick=0
 	m.edge_deadline=0
 	m.edge_view=Vector2.ZERO
+
+# The current threat still drives shelter selection and reactions every
+# tick. Only the idle body turn waits for a consistent new direction.
+static func rest_direction(s,u,m)->float:
+	var toward=s.behavior.cover_focus(s,u,m)
+	var bearing=m.at.angle_to_point(toward) if toward.is_finite() else (-s.behavior.normals[m.seat]).angle()
+	if not u.auto:return bearing
+	if m.rest_tick!=s.tick-1 or m.rest_slot!=m.seat:
+		m.rest_slot=m.seat
+		m.rest_view=bearing
+		m.pending_view=bearing
+		m.pending_since=s.tick
+	m.rest_tick=s.tick
+	if absf(angle_difference(m.rest_view,bearing))<.087:
+		m.pending_view=m.rest_view
+		m.pending_since=s.tick
+	elif absf(angle_difference(m.pending_view,bearing))>.075:
+		m.pending_view=bearing
+		m.pending_since=s.tick
+	elif s.tick-m.pending_since>=3:
+		m.rest_view=bearing
+	return m.rest_view
 
 static func can_show(m):
 	if m.barrier and m.rise<.74:return false

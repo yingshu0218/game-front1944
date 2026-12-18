@@ -51,6 +51,9 @@ func reset(u,t:int,delay:int=0):
 	rolling_until=-1
 
 static func available(m,t:int) -> bool:
+	# Let an unassigned walker finish rounding the end before selecting
+	# them for a new bound. An existing bound may itself include a detour.
+	if m.bypass and m.relay_role==FREE:return false
 	return not m.vault and m.spread_until<=t and not m.avoiding() and not m.lost and m.hp>.0 and m.wounded<=.0 and m.down<=.01 and m.job==0 and m.hand==0 and not m.on_bed and not m.helping and not m.yielding and m.work_pose<.12 and m.farewell_until<=t and m.stagger_until<=t and m.hesitate<=t
 
 static func ready(m) -> bool:
@@ -374,7 +377,7 @@ func update(s,u,blocked:bool):
 		# A teammate may have vacated a usable spot since the handoff.
 		# Look again without interrupting a reserved path or a corner.
 		var en_route=m.relay_role==TRAVEL and remaining>.9 and m.at.distance_squared_to(m.relay_point)>1.
-		if u.auto and m.seat<0 and (en_route or m.relay_role==SUPPORT) and t>=m.recheck and not m.cast and not in_burst(s,m):
+		if u.auto and not m.bypass and m.seat<0 and (en_route or m.relay_role==SUPPORT) and t>=m.recheck and not m.cast and not in_burst(s,m):
 			m.recheck=t+8+m.number%4
 			if m.relay_role==TRAVEL:s.behavior.choose(s,u,m,m.relay_point,true)
 			else:s.behavior.choose(s,u,m,m.at,false,Vector2.INF,false,s.behavior.OVERWATCH)

@@ -47,6 +47,13 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 - 近处的事件可短暂提供来袭方向，个人的观察目标和班内共享的可见位置用于补充。位置失效连续 3 个模拟间隔后释放预约，避免视线短暂改变造成来回换位。实际动作按本步当前目标复核。墙角按收身位置检查遮挡，探身位置仍须满足独立的视线检查。
 - `cover_test.gd` 检查交叉墙段、反面、越过墙端、位置被占用、目标转向和交替移动。`default_behavior_test.gd` 逐次检查整局依托掩体动作的障碍物轮廓、朝向及实际位置。无合适遮挡时允许卧倒，实测比例随场景和来袭方向变化。
 
+## 墙边通行和站稳
+
+- `low_wall.gd` 在登记掩体位置前读取矮墙轮廓，剔除会让士兵挤进墙内的站位。沿墙时检查两端的转弯空间、通道和出口，用近期来弹方向估算沿途失去遮挡的距离。绕行比直线多走不超过 6.5 个地图单位，且暴露风险在允许范围内时优先绕行。翻越还要通过高度、姿态、落点和相邻士兵等检查。
+- `simulation.gd` 为每名士兵保留选定的墙端，经过墙头后接回原路线。到达掩体后，允许脚下与指定位置相差 0.25 个地图单位。避弹、接敌、出掩体和新命令仍由原有逻辑处理。
+- `behavior.gd` 在最后两步附近检查反复受阻的情况。半秒内两次反向移动会触发重新选位，原位置对该士兵暂缓 3 秒。`passage.gd` 只减弱临近该位置时的预判侧移，保留身体间距。
+- `cover_corner.gd` 在没有瞄准目标、原地警戒时忽略约 5 度内的朝向波动。新方向持续约 0.3 秒才带动身体转向。`wall_route_test.gd` 覆盖墙端、绕路、来火、落点以及警戒转向。
+
 ## 掩体内的个人动作
 
 - `contact.gd` 将抵肩姿态和可开火的目标分开处理。`sightline` 只保留最后看见的位置。丢失目标时，待发动作立即取消，下一轮仍受可见性、弹药和原有武器冷却限制。
@@ -95,7 +102,7 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 ```sh
 godot --headless --path game --import
 godot --headless --path game --script res://src/verify.gd
-for name in tactics_test encounter_ui_test default_behavior_test injury_test formation_test spacing_test grenade_test infantry_response_test medevac_test range_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test collapse_test continuity_test scatter_test landing_test balance_test footing_test passage_test
+for name in tactics_test encounter_ui_test default_behavior_test injury_test formation_test spacing_test grenade_test infantry_response_test medevac_test range_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test collapse_test continuity_test scatter_test landing_test balance_test footing_test passage_test wall_route_test
 do
     godot --headless --path game --script "$PWD/$name.gd"
 done

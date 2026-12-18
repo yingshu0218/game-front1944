@@ -5,6 +5,13 @@ const Caps=preload("res://src/wall_caps.gd")
 const Road=preload("res://src/roadside.gd")
 const CELL=8.
 const DURATION=13
+const RADIUS=.265
+const END_MARGIN=.16
+# Extra distance along the walk, in map units. The normal short roadside
+# section can be passed at either end within this allowance.
+const WALK_EXTRA=6.5
+const LONG_WAY=1
+const UNDER_FIRE=2
 class Wall:
 	var at:Vector2
 	var normal:Vector2
@@ -15,7 +22,21 @@ class Wall:
 	func height(q:Vector2):
 		return top[clampi(floori((q-at).dot(along)+half),0,top.size()-1)]
 
+class Bypass:
+	var wall:Wall
+	var axis:Vector2
+	var first:Vector2
+	var last:Vector2
+	var across=false
+	var length=.0
+	var exposure=.0
+	var until=0
+	var touched=0
+	func point()->Vector2:
+		return last if across else first
+
 class Crossing:
+	var reason:int
 	var start:Vector2
 	var end:Vector2
 	var center:Vector2
@@ -30,6 +51,8 @@ var lanes=[]
 var began=0
 var landed=0
 var interrupted=0
+var walked=0
+var passed=0
 
 func add(p:Vector2,size:Vector2,width:float,tops:Array,climbable=true):
 	var wall=Wall.new()
@@ -60,6 +83,9 @@ func index_scene(s):
 		var p=Vector2(item[0],item[1])
 		var top=Caps.TOP.get(Vector2i(p))
 		if top and minf(item[2],item[3])<1.:centers[p]=add(p,Vector2(item[2],item[3]),.34,top)
+	return centers
+
+func bind_slots(s,centers):
 	for i in s.behavior.bounds:
 		var c=s.behavior.bounds[i].get_center()
 		var p=Vector2(c.x,c.z)
@@ -67,6 +93,14 @@ func index_scene(s):
 		# float error. Map props are authored on whole grid coordinates.
 		if p.distance_squared_to(p.round())<.000001:p=p.round()
 		if centers.has(p):by_slot[i]=centers[p]
+
+func room_for_feet(p:Vector2)->bool:
+	var local=nearby.get(Vector2i((p/CELL).floor()))
+	if local!=null:
+		for w in local:
+			var d=p-w.at
+			if absf(d.dot(w.normal))<w.width+RADIUS+.025 and absf(d.dot(w.along))<w.half+END_MARGIN+.025:return false
+	return true
 
 # Evaluate the projection against the actual finite wall, including
 # the stepped heights. A side view or a gap beyond its end has no rest.
@@ -94,38 +128,138 @@ func alongside(point:Vector2,ahead:Vector2)->bool:
 	if local==null:return false
 	for w in local:
 		var rel=point-w.at
-		if absf(rel.dot(w.along))>w.half or absf(rel.dot(w.normal))>w.width+.265:continue
+		if absf(rel.dot(w.along))>w.half or absf(rel.dot(w.normal))>w.width+RADIUS:continue
 		if is_zero_approx((ahead-point).dot(w.normal)):return true
 	return false
 
+# The navigation grid is coarser than a stone wall. Check both bends and
+# the lane between them, including physical clearance at the ends.
+func clear_leg(s,a:Vector2,b:Vector2)->bool:
+	if not s.sight.clear(a,b):return false
+	var samples=maxi(1,ceili(a.distance_to(b)/.36))
+	for i in range(1,samples+1):
+		var p=a.lerp(b,float(i)/samples)
+		if not s.valid(p) or not room_for_feet(p):return false
+	return true
+
+# A report of contact by itself does not mean the ends are under fire.
+# Use the observed origin of a recent incoming round, never hidden enemies.
+static func exposure(s,a:Vector2,b:Vector2,source:Vector2)->float:
+	if not source.is_finite():return .0
+	var length=a.distance_to(b)
+	var count=clampi(ceili(length),1,8)
+	var distance=.0
+	for i in count:
+		var p=a.lerp(b,(i+.5)/count)
+		if s.Relief.Evac.protection(s,p,source,.96)!=s.Relief.Evac.SOLID:distance+=length/count
+	return distance
+
+func around(s,w,axis,side,at,goal,source):
+	var edge=w.at+w.along*side*w.half
+	var offset=maxf(1.16,w.width+RADIUS+.28)
+	# A grid cell may extend past the rendered cap. Try a wider bend
+	# before deciding that this end is blocked.
+	for margin in [.56,1.12,1.72,2.28]:
+		var corner=edge+w.along*side*margin
+		var first=corner-axis*offset
+		var last=corner+axis*offset
+		if not clear_leg(s,at,first) or not clear_leg(s,first,last):continue
+		if not clear_leg(s,last,last.move_toward(goal,1.25)):continue
+		var route=Bypass.new()
+		route.wall=w
+		route.axis=axis
+		route.first=first
+		route.last=last
+		route.length=at.distance_to(first)+first.distance_to(last)+last.distance_to(goal)
+		route.exposure=exposure(s,at,first,source)+exposure(s,first,last,source)+exposure(s,last,goal,source)
+		return route
+	return null
+
+func follow_end(s,m,goal:Vector2)->bool:
+	var r=m.bypass
+	if r==null:return false
+	var w=r.wall
+	if s.tick-r.touched>2 or s.tick>r.until or (goal-w.at).dot(r.axis)<.42:
+		m.bypass=null
+		return false
+	r.touched=s.tick
+	# Crowd avoidance can put a walker just past the bend. Do not
+	# make him double back to touch a point already behind his feet.
+	if not r.across:
+		var side=w.along*signf((r.first-w.at).dot(w.along))
+		if m.at.distance_squared_to(r.first)<.075 or ((m.at-w.at).dot(side)>w.half+END_MARGIN+.12 and clear_leg(s,m.at,r.last)):
+			r.across=true
+	if r.across and (m.at-w.at).dot(r.axis)>w.width+RADIUS+.19:
+		m.bypass=null
+		m.detour.clear()
+		passed+=1
+		return false
+	return true
+
+func landing_free(s,u,m,contact,exit)->bool:
+	if not s.valid(exit) or not room_for_feet(exit) or not s.sight.clear(m.at,exit):return false
+	if u.contact_hold and (exit-u.pos).dot(u.line_dir)>3.5:return false
+	if m.rival_pos.is_finite() and exit.distance_squared_to(m.rival_pos)<minf(m.at.distance_squared_to(m.rival_pos),pow(s.Coordination.ENTRY_BUFFER if u.link.breach else s.Coordination.BUFFER,2.)):return false
+	for lane in lanes:
+		if contact.distance_squared_to(lane.center)<3.61:return false
+	for other in s.units:
+		if other.pos.distance_squared_to(exit)>484.:continue
+		for peer in other.people:
+			if peer!=m and not peer.lost and peer.at.distance_squared_to(exit)<1.85:return false
+	return true
+
 func try_cross(s,u,m,q:Vector2)->bool:
-	if m.vault_next>s.tick or not u.mission or not u.auto or u.kind!=0 or u.waiting or u.retreat>0. or u.dug or m.avoiding() or m.evade or m.job or m.hand or m.helping or m.yielding or m.hesitate>s.tick or m.stagger_until>s.tick or m.motion.y>.13 or m.preference==s.Pose.GROUND or m.edge or m.relay_role in [s.Relay.WAIT,s.Relay.SUPPORT] or m.at.distance_squared_to(q)<1.44:return false
+	if not u.mission or not u.auto or u.kind!=0 or u.waiting or u.retreat>0. or u.dug or m.avoiding() or m.evade or m.job or m.hand or m.helping or m.yielding or m.hesitate>s.tick or m.stagger_until>s.tick or m.edge or m.relay_role==s.Relay.WAIT:
+		m.bypass=null
+		return false
+	if follow_end(s,m,q):return false
 	var local=nearby.get(Vector2i((m.at/CELL).floor()))
-	if local==null:return false
+	if local==null or m.at.distance_squared_to(q)<1.44:return false
 	for w in local:
 		var rel=m.at-w.at
 		var d=rel.dot(w.normal)
-		if absf(d)>1.63 or absf(d)<.34:continue
+		if absf(d)>1.85 or absf(d)<.34:continue
 		var axis=-w.normal*signf(d)
 		var depth=(q-w.at).dot(axis)
-		if depth<.52 or m.at.direction_to(q).dot(axis)<.64:continue
+		if depth<.52:continue
+		var hit=m.at.lerp(q,absf(d)/(absf(d)+depth))
+		if absf((hit-w.at).dot(w.along))>w.half+END_MARGIN:continue
 		var contact=m.at+axis*absf(d)
-		if absf(rel.dot(w.along))>w.half-.43:continue
-		var h=w.height(contact)
-		if h>1.42:continue
 		var exit=contact+axis*(w.width+.81)
-		if not s.valid(exit) or not s.sight.clear(m.at,exit):continue
-		if u.contact_hold and (exit-u.pos).dot(u.line_dir)>3.5:continue
-		if m.rival_pos.is_finite() and exit.distance_squared_to(m.rival_pos)<minf(m.at.distance_squared_to(m.rival_pos),pow(s.Coordination.ENTRY_BUFFER if u.link.breach else s.Coordination.BUFFER,2.)):continue
-		var free=true
-		for lane in lanes:
-			if contact.distance_squared_to(lane.center)<3.61:free=false
-		for other in s.units:
-			if other.pos.distance_squared_to(exit)>484.:continue
-			for peer in other.people:
-				if peer!=m and not peer.lost and peer.at.distance_squared_to(exit)<1.85:free=false
-		if not free:continue
+		var h=w.height(contact)
+		var can_vault=m.vault_next<=s.tick and m.motion.y<=.13 and m.preference!=s.Pose.GROUND and m.relay_role!=s.Relay.SUPPORT
+		can_vault=can_vault and absf(d)<=1.63 and absf(rel.dot(w.along))<=w.half-.43 and h<=1.42 and m.at.direction_to(q).dot(axis)>=.64
+		var source=m.notice_origin if m.notice_until>s.tick else Vector2.INF
+		var direct=m.at.distance_to(q)
+		var best=null
+		var risk=INF
+		var reason=LONG_WAY
+		# A vault itself exposes the climber above the cap. Compare that
+		# cost and the landing with the full walk, not just one end.
+		var over=2.6+exposure(s,exit,q,source)
+		for side in [-1.,1.]:
+			var r=around(s,w,axis,side,m.at,q,source)
+			if r==null:continue
+			var value=r.length+r.exposure*1.6
+			var safe=r.length-direct<=WALK_EXTRA and r.exposure<=over+.75
+			if r.length-direct<=WALK_EXTRA and reason==LONG_WAY:reason=UNDER_FIRE
+			if reason==0 and not safe:continue
+			if value<risk or (safe and reason!=0):
+				best=r
+				risk=value
+			if safe:reason=0
+		var jump=reason!=0 and can_vault and landing_free(s,u,m,contact,exit)
+		if best and not jump:
+			best.touched=s.tick
+			best.until=s.tick+52
+			m.bypass=best
+			m.detour.clear()
+			m.stalled=maxi(m.stalled,s.tick+24)
+			walked+=1
+			return false
+		if not jump:continue
 		var lane=Crossing.new()
+		lane.reason=reason
 		lane.since=s.tick
 		lane.until=s.tick+DURATION
 		lane.start=m.at
@@ -191,8 +325,8 @@ func constrain(s,m):
 		var old=m.prev-w.at
 		var next=m.at-w.at
 		var side=signf(old.dot(w.normal))
-		var limit=w.width+.265
-		if absf(old.dot(w.normal))>limit+.94 or absf(next.dot(w.along))>w.half+.16:continue
+		var limit=w.width+RADIUS
+		if absf(old.dot(w.normal))>limit+.94 or absf(next.dot(w.along))>w.half+END_MARGIN:continue
 		var gap=next.dot(w.normal)*side
 		if gap>=limit or gap>=absf(old.dot(w.normal)):continue
 		var distance=m.prev.distance_to(m.at)
@@ -200,6 +334,9 @@ func constrain(s,m):
 		var tangent=(m.at-m.prev).dot(w.along)
 		var dir=signf(tangent) if absf(tangent)>.055 else (1. if shift>=0. else -1.)
 		var along=dir*minf(distance,maxf(absf(tangent),distance*.71))
+		# A correction at a firing slot may slide up to its target, never
+		# manufacture a sideways stride and overshoot it every other tick.
+		if m.settled or (m.seat>=0 and m.prev.distance_squared_to(s.behavior.spots[m.seat])<2.56):along=tangent
 		var outward=maxf(.0,limit-absf(old.dot(w.normal)))
 		var p=m.prev+w.along*along+w.normal*side*minf(.079,outward)
 		m.at=p if s.valid(p) and s.sight.clear(m.prev,p) else m.prev

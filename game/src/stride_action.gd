@@ -11,6 +11,7 @@ const LOW=5
 const NAMES=["","行进射击","侧移射击","后移射击","收步射击","低姿行进"]
 
 static func reset(m,t):
+	m.bypass=null
 	m.on_route=false
 	m.tracking_step=false
 	m.coast_ticks=0
@@ -32,7 +33,7 @@ static func adjust(s,u,m,q:Vector2,i:int) -> Vector2:
 	m.tracking_step=false
 	m.move_style=0
 	var t=s.tick
-	if s.Default.guarding(u) or not available(u,m,t) or m.seat>=0 or m.preference==s.Pose.GROUND or m.motion.y>.22 or not m.detour.is_empty():
+	if m.bypass or s.Default.guarding(u) or not available(u,m,t) or m.seat>=0 or m.preference==s.Pose.GROUND or m.motion.y>.22 or not m.detour.is_empty():
 		m.shift_goal=Vector2.INF
 		m.beat_until=-1
 		return q

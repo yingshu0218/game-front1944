@@ -162,6 +162,11 @@ func solve(s):
 			m.lean=lerpf(m.was_lean,clampf(side*1.89,-1.,1.),.53)
 		var tangent=request-walk.normalized()*maxf(0.,request.dot(walk.normalized()))
 		var travel=tangent*minf(.224,walk.length()*.58)*m.free_step
+		# A neighbour slightly left or right of the destination can
+		# otherwise reverse anticipatory steering on every step. Actual
+		# body separation is still solved below.
+		if m.seat>=0 and not m.bypass and not m.avoiding() and m.edge==0 and s.tick-m.reversed_at<=5:
+			travel*=smoothstep(.81,3.24,m.at.distance_squared_to(s.behavior.spots[m.seat]))
 		shift(s,m,travel)
 	# Relax remaining short distances symmetrically. Stop pairs exchanging
 	# sides between consecutive ticks even if their proposed steps crossed.

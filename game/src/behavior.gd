@@ -20,7 +20,7 @@ var count_waits=0
 var count_ducks=0
 var count_reforms=0
 func add(s,p:Vector2,label:String,unique,normal=Vector2.ZERO,boundary=Rect2(),building=false):
-	if not s.valid(p):return
+	if not s.valid(p) or not s.walls.room_for_feet(p):return
 	var key=Vector2i((p/1.36).round())
 	if unique.has(key):return
 	unique[key]=true
@@ -240,6 +240,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 			if not bins.has(cell):continue
 			for i in bins[cell]:
 				if taken.has(i) or corner.reserved.has(i):continue
+				if i==m.blocked_slot and s.tick<m.retry_slot and not from_point.is_finite():continue
 				var p=spots[i]
 				if limited and not u.mission.contains(p):continue
 				# Do not send a following rifleman back to the wall his
@@ -316,6 +317,8 @@ func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false
 			m.shelter_until=s.tick+23
 		m.exposed_since=-1
 		m.seat=selected
+		m.approach_step=Vector2.ZERO
+		m.reversed_at=-100
 		if deployed:s.spacing.claim(u.team,m.identity,spots[selected])
 		taken[selected]=true
 		corner.reserve(selected,1)
@@ -327,6 +330,25 @@ func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false
 		count_claimed+=1
 	return selected>=0
 
+# An occupied final step can be rejected by the crowd solver even if
+# the route was clear when selected. Two reversals within half a second
+# mean we should give the place up. Never count a real peek or reaction.
+func blocked_approach(s,m)->bool:
+	if m.settled or m.bypass or m.edge or m.evade or m.relay_role==s.Relay.WAIT or m.at.distance_squared_to(spots[m.seat])>4.:
+		m.approach_step=Vector2.ZERO
+		m.reversed_at=-100
+		return false
+	var step=m.at-m.prev
+	var back=step.dot(m.approach_step)<-.0036
+	m.approach_step=step
+	if not back:return false
+	if s.tick-m.reversed_at>5:
+		m.reversed_at=s.tick
+		return false
+	m.blocked_slot=m.seat
+	m.retry_slot=s.tick+30
+	return true
+
 # Recheck the assignment during travel, handoffs and guard duty. Give
 # momentary changes a few frames to settle. Keep the current order.
 func reconsider(s,u):
@@ -335,11 +357,12 @@ func reconsider(s,u):
 		var m=u.people[j]
 		if m.seat<0 or m.lost or m.wounded>0. or m.job or m.vault or m.avoiding() or m.yielding:continue
 		var focus=cover_focus(s,u,m)
-		if not focus.is_finite() or faces(m,focus):
-			m.exposed_since=-1
-			continue
-		if m.exposed_since<0:m.exposed_since=s.tick
-		if s.tick-m.exposed_since<3:continue
+		if not blocked_approach(s,m):
+			if not focus.is_finite() or faces(m,focus):
+				m.exposed_since=-1
+				continue
+			if m.exposed_since<0:m.exposed_since=s.tick
+			if s.tick-m.exposed_since<3:continue
 		if m.edge in [Corner.LOOK,Corner.OUT]:
 			m.edge=Corner.BACK
 			m.edge_deadline=s.tick+24
@@ -414,7 +437,7 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 	if m.seek_after<0:
 		m.seek_after=s.tick+index%4
 	var searching=u.mission!=null or s.Default.engaged(s,u) or not advancing or u.contact_hold or u.gather>s.tick or m.strain>.18 or (index+u.id)%3==0
-	if s.tick>=maxi(m.recheck,m.seek_after) and searching:
+	if not m.bypass and s.tick>=maxi(m.recheck,m.seek_after) and searching:
 		m.recheck=s.tick+6+(u.id+index)%6
 		choose(s,u,m,m.at if s.Default.guarding(u) else q)
 		if m.seat>=0:return spots[m.seat]

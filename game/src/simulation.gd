@@ -49,6 +49,7 @@ const Reactions=preload("res://src/companions.gd")
 var resting=[]
 class Trooper:
 	var action=ShotPose.new()
+	var bypass=null
 	var vault=null
 	var vault_next=-1
 	var arc=Vector4.ZERO
@@ -63,6 +64,11 @@ class Trooper:
 	var edge_deadline := 0
 	var edge_axis := Vector2.ZERO
 	var edge_view := Vector2.ZERO
+	var rest_tick := -10
+	var rest_slot := -1
+	var rest_view := .0
+	var pending_view := .0
+	var pending_since := -1
 	var peek := .0
 	var was_peek := .0
 	var barrier := 0
@@ -263,6 +269,10 @@ class Trooper:
 	var shelter_until := -1
 	var exposed_since := -1
 	var seat := -1
+	var approach_step := Vector2.ZERO
+	var reversed_at := -100
+	var blocked_slot := -1
+	var retry_slot := -1
 	var settled := false
 	var seat_until := 0
 	var seek_after := -1
@@ -446,8 +456,10 @@ func _init():
 		cover_tiles[cell(Vector2(t[0],t[1]))] = true
 
 	preload("res://src/roadside.gd").index_scene(self)
+	# Check building corners against the actual walls before indexing seats.
+	var wall_centers=walls.index_scene(self)
 	behavior.index_scene(self)
-	walls.index_scene(self)
+	walls.bind_slots(self,wall_centers)
 	grenades.index_scene(self)
 
 func _mark(rect,solid):
@@ -775,6 +787,7 @@ func follow(u,m,index):
 		return
 	if m.lost and m.fall<=tick:return
 	if m.wounded>0. or m.lost:
+		m.bypass=null
 		m.was_peek=m.peek
 		m.peek=move_toward(m.peek,.0,.32)
 		m.on_route=false
@@ -905,6 +918,12 @@ func follow(u,m,index):
 			if m.mark!=-1 or m.watching!=-1:contact_system.release(m,tick+7)
 			planted=false
 	else:m.yielding=false
+	# Once the feet have settled keep a small tolerance around the slot.
+	# Never lock a sidestep, a withdrawal, an evasive move or a new order.
+	if u.auto and m.settled and m.seat>=0 and not m.edge and not evading and not m.job and not m.yielding and not spreading and m.relay_role!=Relay.TRAVEL:
+		if q==behavior.spots[m.seat] and m.at.distance_squared_to(q)<.0625:
+			q=m.at
+			m.detour.clear()
 	if not valid(q):q=nearest(q)
 	var speed = (4.92 if u.order=="撤回" else 4.18)*m.stamina*(.76+.24*m.energy)
 	# A brief reaction from one nearby walker, with no break in a player order.
@@ -915,7 +934,9 @@ func follow(u,m,index):
 		if walls.try_cross(self,u,m,q):
 			walls.advance(self,m)
 			return
-		q=u.mission.waypoint(self,m,q)
+		q=m.bypass.point() if m.bypass else u.mission.waypoint(self,m,q)
+	elif m.bypass:
+		m.bypass=null
 	var to_goal=m.at.distance_squared_to(q)
 	m.arrival_gap=to_goal
 	if to_goal>43.:speed*=1.22
@@ -989,9 +1010,7 @@ func follow(u,m,index):
 		elif m.watching!=-1 and m.aim_at.is_finite() and not stressed and not m.yielding:
 			m.face=(m.aim_at-m.at).angle()
 		elif m.settled and m.seat>=0:
-			var view=behavior.cover_focus(self,u,m)
-			if view.is_finite():m.face=m.at.angle_to_point(view)
-			else:m.face=(-behavior.normals[m.seat]).angle()
+			m.face=m.at.angle_to_point(m.aim_at) if m.aim_at.is_finite() else behavior.Corner.rest_direction(self,u,m)
 		elif u.contact or u.shock>tick:m.face=u.look+.11*sin(m.gait+index*5.)
 		elif u.alert>tick:m.face=u.look+.21*sin(m.gait+index*4.3)
 		else:m.face=Response.observe(u,m,index,tick)
@@ -1014,6 +1033,7 @@ func follow(u,m,index):
 	elif following or m.tracking_step or watching_position or ((m.mark!=-1 or m.watching!=-1 or m.settled or tick<m.shoulder_until) and not moving):
 		var sighted=following or (not moving and m.lift>.75 and (m.settled or m.motion.y>.75))
 		var limit=.186 if sighted else .465
+		if m.rest_tick==tick:limit=.115
 		var turn=clampf(remaining*(.41 if sighted else .72),-limit,limit)
 		m.angular_rate=clampf(move_toward(m.angular_rate,turn,.088 if sighted else .19),maxf(-limit,minf(0.,remaining)),minf(limit,maxf(0.,remaining)))
 	if absf(remaining)<.006:m.angular_rate=remaining
