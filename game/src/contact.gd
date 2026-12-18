@@ -323,6 +323,12 @@ func advance(s,u):
 				m.next_scan=s.tick+(2+i%3 if nearby else 3+(i+u.id+s.tick)%5)
 			else:
 				m.aim_at=point(s,u.team,m.mark)
+				# A newly spotted target supplies the direction for cover.
+				# Decide now, before starting to raise the rifle.
+				if u.path.is_empty() and u.spread.last_contact==s.tick and m.at.distance_squared_to(m.prev)<.002 and s.behavior.leave_open_ground(s,u,m):
+					u.contact=true
+					u.alert=maxi(u.alert,s.tick+30)
+					continue
 				# Looking for a replacement after losing sight may start
 				# during recovery, but cannot shorten the weapon cycle.
 				var gap=m.aim_at.distance_to(origin)

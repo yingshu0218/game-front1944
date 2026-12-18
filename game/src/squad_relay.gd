@@ -54,7 +54,7 @@ static func available(m,t:int) -> bool:
 	if m.pressure.pinned:return false
 	# Let an unassigned walker finish rounding the end before selecting
 	# them for a new bound. An existing bound may itself include a detour.
-	if m.bypass and m.relay_role==FREE:return false
+	if m.relay_role==FREE and (m.bypass or (m.seat>=0 and not m.settled)):return false
 	return not m.vault and m.spread_until<=t and not m.avoiding() and not m.lost and m.hp>.0 and m.wounded<=.0 and m.down<=.01 and m.job==0 and m.hand==0 and not m.on_bed and not m.helping and not m.yielding and m.work_pose<.12 and m.farewell_until<=t and m.stagger_until<=t and m.hesitate<=t
 
 static func ready(m) -> bool:

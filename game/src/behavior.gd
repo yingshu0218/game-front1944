@@ -214,18 +214,30 @@ func allow_space(s,u):
 	u.contact_hold=not axis.is_zero_approx()
 	return u.contact_hold
 
-enum { NORMAL, OVERWATCH, REJOIN }
+enum { NORMAL, OVERWATCH, REJOIN, MARCH }
+const COVER_REACH=17.
+const KEEP_COVER=19.
+
+# A soldier can get to the next wall before the squad centre does. A
+# wider release radius keeps the assigned place during the last steps.
+static func reach_limit(s,u)->float:
+	return KEEP_COVER*KEEP_COVER if u.spread.deployed(s,u) else 91.
 
 # Check offers without releasing a seat or claiming one during selection.
 func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false,intent=NORMAL):
 	var relief=intent==REJOIN
+	var marching=intent==MARCH
 	var deployed=u.spread.deployed(s,u)
-	var reach=5. if from_point.is_finite() else (11.5 if deployed else sqrt(85.))
-	if intent==OVERWATCH:reach=minf(reach,3.5)
+	var reach=COVER_REACH if deployed else sqrt(85.)
+	if from_point.is_finite():reach=8. if deployed and not m.pressure.pinned else 5.
+	if intent==OVERWATCH:reach=minf(reach,9. if u.aiming>=2 else 4.5)
 	var first=Vector2i(((m.at-Vector2.ONE*reach)/BIN).floor())
 	var last=Vector2i(((m.at+Vector2.ONE*reach)/BIN).floor())
 	var best=INF
 	var focus=from_point if from_point.is_finite() else cover_focus(s,u,m)
+	# Before contact use the route ahead, never a hidden opponent. This
+	# direction only tests geometry, it does not create a contact report.
+	if marching:focus=u.dest
 	var direction=m.at.direction_to(focus) if focus.is_finite() else Vector2.from_angle(u.look)
 	var organized=u.kind==0 and u.auto
 	var forward=m.at.direction_to(q) if relief else (u.dest-u.pos).normalized()
@@ -245,11 +257,16 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 				if limited and not u.mission.contains(p):continue
 				# Do not send a following rifleman back to the wall his
 				# group just left. Incoming rounds override this preference.
-				if bound and (anchor-p).dot(forward)>6.8:continue
+				if bound:
+					var depth=(p-anchor).dot(forward)
+					if depth< -6.8:continue
+					# A long diagonal run can reach a flank. Do not let a
+					# single reservation outrun the whole supporting line.
+					if depth>10. and not u.link.breach:continue
 				if u.contact_hold and (p-u.pos).dot(u.line_dir)>3.5:continue
 				if m.rival_pos.is_finite() and not u.link.breach and p.distance_squared_to(m.rival_pos)<minf(s.Coordination.BUFFER*s.Coordination.BUFFER,m.at.distance_squared_to(m.rival_pos)):continue
 				var d=m.at.distance_squared_to(p)
-				if d>reach*reach or p.distance_squared_to(anchor)>(132.25 if deployed else 89.):continue
+				if d>reach*reach or p.distance_squared_to(anchor)>(COVER_REACH*COVER_REACH if deployed else 89.):continue
 				var edge=corner.exits.has(i)
 				var front=p.direction_to(focus) if focus.is_finite() else direction
 				if (organized or from_point.is_finite()) and focus.is_finite() and not screens(i,p,focus):continue
@@ -257,18 +274,27 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 				if from_point.is_finite():
 					# A free slot beside scenery may be on the exposed side.
 					# Only short, reachable detours count as a reaction.
-					if d>25. or not s.valid(p):continue
+					if not s.valid(p):continue
 					if not s.valid(m.at.lerp(p,.25)) or not s.valid(m.at.lerp(p,.75)):continue
 				var offset=q.distance_squared_to(p)
 				var gain=(p-m.at).dot(forward)
-				if relief and (gain<1.4 or offset>42. or d>80.):continue
-				if arrival and (offset>92. or d<.8 or gain<.0 or d>q.distance_squared_to(m.at)+77.):continue
+				if marching:
+					if gain<1.5 or gain>m.at.distance_to(u.dest):continue
+					if absf((p-m.at).cross(forward))>4.5:continue
+					if (p-u.pos).dot(forward)>7.5:continue
+				if relief and (gain<1.4 or offset>80. or d>132.25):continue
+				if arrival and (d<.8 or gain<.0):continue
+				if arrival and (offset>196. or d>q.distance_squared_to(m.at)+172.):continue
 				var score=(.2*d+.76*offset-.84*gain) if arrival else (.56*d+.32*offset)
+				if bound and not arrival:
+					# Close lateral cover beats a long exposed run. Prefer
+					# forward progress over retracing a completed bound.
+					score+=maxf(.0,-gain)*6.-minf(5.,maxf(.0,gain))*2.
 				if spreading:
 					var flank=(p-u.pos).cross(direction)
 					score+=maxf(.0,3.-absf(flank))*2.2
 					if flank*(m.at-u.pos).cross(direction)<-2.:score+=14.
-				if deployed:
+				if deployed or marching:
 					var room=s.spacing.room(u.team,m.identity,p)
 					if room<4.:continue
 					score+=maxf(.0,16.-room)*1.35
@@ -319,10 +345,10 @@ func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false
 		m.seat=selected
 		m.approach_step=Vector2.ZERO
 		m.reversed_at=-100
-		if deployed:s.spacing.claim(u.team,m.identity,spots[selected])
+		if deployed or intent==MARCH:s.spacing.claim(u.team,m.identity,spots[selected])
 		taken[selected]=true
 		corner.reserve(selected,1)
-		m.seat_until=s.tick+34+int(m.nerve*12.)
+		m.seat_until=s.tick+maxi(34+int(m.nerve*12.),ceili(m.at.distance_to(spots[selected])*3.5)+10)
 		m.best_gap=INF
 		m.stalled=s.tick+16
 		s.contact_system.release(m,s.tick+1)
@@ -384,7 +410,7 @@ func reconsider(s,u):
 func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 	m.strain=maxf(0.,m.strain-(.032 if m.cover else .021))
 	var advancing=not u.path.is_empty()
-	var catch_up=u.pos.distance_squared_to(m.at)>(144. if u.spread.deployed(s,u) else (93. if m.seat>=0 else 78.))
+	var catch_up=u.pos.distance_squared_to(m.at)>(reach_limit(s,u) if m.seat>=0 else (144. if u.spread.deployed(s,u) else 78.))
 	var obey=advancing and (not u.auto or u.order in ["撤回","重整","赶往救护","返回队后"])
 	var free=not (obey or u.waiting or u.dug or u.entrench>0. or u.retreat>0 or m.job!=0 or m.down>.01 or catch_up)
 	if not free:
@@ -395,7 +421,9 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 		if m.seat<0 and m.hesitate-s.tick<=3 and m.strain>.25:
 			m.hesitate=s.tick
 		else:return m.at
-	if not Corner.on_watch(s,u,m) and not (s.Default.guarding(u) and u.mission.contains(u.pos)):
+	var watching=Corner.on_watch(s,u,m) or (s.Default.guarding(u) and u.mission.contains(u.pos))
+	var marching=not watching and advancing and (m.seat>=0 or m.walking.x>.2) and u.auto and u.kind==s.Roster.INF and u.mission and not u.mission.direct and not u.mission.entered and not u.link.hold and m.preference==s.Pose.FREE
+	if not watching and not marching:
 		m.seek_after=-1
 		if m.seat>=0:
 			release(m)
@@ -404,6 +432,11 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 	if m.seat>=0:
 		var p=spots[m.seat]
 		var gap=m.at.distance_squared_to(p)
+		if marching and m.settled and (p-u.pos).dot(u.pos.direction_to(u.dest))<=1.:
+			# The team has caught up. Continue along the original order.
+			release(m)
+			m.recheck=s.tick+2
+			return q
 		if gap<m.best_gap-.053:
 			m.best_gap=gap
 			m.stalled=s.tick+16
@@ -418,7 +451,7 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 		var stale=not m.settled and (s.tick>=m.stalled or s.tick>=m.seat_until)
 		var outside=u.mission and (u.mission.direct or u.mission.defending) and u.mission.restrict_position(u,m) and not u.mission.contains(p)
 		var lagging=waiting and m.settled and (u.pos-p).dot((u.dest-u.pos).normalized())>7.5
-		if p.distance_squared_to(u.pos)>(144. if u.spread.deployed(s,u) else 91.) or (waiting and s.tick>=m.seat_until) or stale or lagging or outside:
+		if p.distance_squared_to(u.pos)>reach_limit(s,u) or (waiting and s.tick>=m.seat_until) or stale or lagging or outside:
 			release(m)
 			m.recheck=s.tick+3+index%4
 			return q
@@ -437,11 +470,23 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 	if m.seek_after<0:
 		m.seek_after=s.tick+index%4
 	var searching=u.mission!=null or s.Default.engaged(s,u) or not advancing or u.contact_hold or u.gather>s.tick or m.strain>.18 or (index+u.id)%3==0
-	if not m.bypass and s.tick>=maxi(m.recheck,m.seek_after) and searching:
-		m.recheck=s.tick+6+(u.id+index)%6
-		choose(s,u,m,m.at if s.Default.guarding(u) else q)
+	if not m.bypass and s.tick>=maxi(m.recheck,m.seek_after) and searching and not s.Relay.in_burst(s,m):
+		m.recheck=s.tick+3+(u.id+index)%4
+		if marching:
+			m.recheck=s.tick+7+index%4
+			choose(s,u,m,m.at.move_toward(u.dest,5.),false,Vector2.INF,false,MARCH)
+		else:choose(s,u,m,m.at if s.Default.guarding(u) else q)
 		if m.seat>=0:return spots[m.seat]
 	return q
+
+# The previous movement pass may have seen a teammate occupying this
+# place. Check again at the start of a volley, never between its rounds.
+func leave_open_ground(s,u,m)->bool:
+	if m.seat>=0 or m.relay_role!=s.Relay.FREE or m.cover_for>=0 or m.bypass:return false
+	if m.preference!=s.Pose.FREE or not s.Default.engaged(s,u):return false
+	if m.at.distance_squared_to(u.pos)>144.:return false
+	if u.order in ["撤回","重整"] or (u.mission and u.mission.direct):return false
+	return choose(s,u,m,m.at)
 
 func finish(s,u):
 	u.sheltered=0

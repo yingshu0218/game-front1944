@@ -150,7 +150,8 @@ func respond(s,u,m,i:int):
 	if strong and u.auto and u.stance==s.Pose.FREE:
 		s.behavior.choose(s,u,m,m.at,false,m.near_from)
 		if m.seat>=0:
-			start(m,SEEK,t,24+variation)
+			var distance=m.at.distance_to(s.behavior.spots[m.seat])
+			start(m,SEEK,t,maxi(24,ceili(distance*4.)+4)+variation)
 			return
 	if strong and u.stance==s.Pose.FREE:
 		start(m,DROP,t,13+variation)
@@ -183,7 +184,7 @@ func prepare(s,u):
 			if m.evade in [DROP,HIDE] and t-m.pressure.last<=8:
 				m.evade_until=maxi(m.evade_until,t+2)
 		if m.evade==SEEK:
-			if m.seat<0 or t>=m.evade_until or m.at.distance_squared_to(u.pos)>110.:
+			if m.seat<0 or t>=m.evade_until or m.at.distance_squared_to(u.pos)>s.behavior.reach_limit(s,u):
 				s.behavior.release(m)
 				m.evade=CLEAR
 				m.evade_next=t+8
@@ -202,8 +203,12 @@ func prepare(s,u):
 				start(m,RISE,t,span)
 			else:
 				if m.evade==HIDE and not u.path.is_empty():
-					s.behavior.release(m)
-					m.recheck=t+9
+					var source=s.behavior.cover_focus(s,u,m)
+					if s.Default.engaged(s,u) and s.behavior.faces(m,source):
+						m.seat_until=maxi(m.seat_until,t+16)
+					else:
+						s.behavior.release(m)
+						m.recheck=t+9
 				m.evade=CLEAR
 		if m.near_peak>0. and not under_cover(s,u,m):
 			var escalate=m.evade in [DUCK,TUCK] and m.near_load>1.18*m.nerve and m.seat<0 and not u.dug and m.motion.y<.28 and t-m.evade_at>=2 and u.stance==s.Pose.FREE and u.retreat<=0.

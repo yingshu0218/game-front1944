@@ -97,7 +97,7 @@ func dispatch(s,u,m,first:bool)->bool:
 	if q.distance_squared_to(m.at)<.15:return false
 	m.spread_goal=q
 	m.spread_at=s.tick+((m.identity*3+u.id)%5 if first else 0)
-	m.spread_until=m.spread_at+clampi(ceili(m.at.distance_to(q)*3.4)+5,10,38)
+	m.spread_until=m.spread_at+clampi(ceili(m.at.distance_to(q)*3.4)+5,10,64 if m.seat>=0 else 38)
 	m.detour.clear()
 	m.shift_goal=Vector2.INF
 	s.contact_system.release(m,s.tick+1)
