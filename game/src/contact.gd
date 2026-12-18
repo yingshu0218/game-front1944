@@ -76,6 +76,7 @@ func legal(s,a:Vector2,b:Vector2,reach:float)->bool:
 	return gap>.000001 and gap<=reach*reach and s.sight.clear(a,b)
 
 func eligible(u,m):
+	if m.pressure.pinned:return false
 	return not m.vault and Corner.can_show(m) and not m.avoiding() and m.relay_role not in [Relay.WAIT,Relay.TRAVEL] and u.kind!=2 and not u.aboard and not u.waiting and u.entrench<=0. and u.retreat<=0. and not m.lost and m.wounded<=0. and m.down<.01 and not m.helping and not m.yielding and m.brace<.1 and (m.seat<0 or m.settled) and m.work_pose<.12 and m.job==0 and (u.path.is_empty() or m.on_route or (u.auto and u.order!="撤回" and u.order!="重整"))
 
 # Opponents refer to stable roster indices, never to owning references.
@@ -330,6 +331,9 @@ func advance(s,u):
 				# the same field of view. A large turn still needs settling.
 				if gap<CLOSE or bearing.dot(origin.direction_to(m.aim_at))>.965:
 					acquire=2+acquire%3
+				# Only a new sight picture takes longer. Keep the weapon's
+				# own cycle and an ongoing burst intact under lighter fire.
+				if m.pressure.value>=s.Suppression.ALERT and gap>=CLOSE:acquire+=2
 				m.ready=maxi(m.rest,s.tick+acquire)
 				m.sequence_left=TRAIN[m.kit]
 				m.until=m.ready+9

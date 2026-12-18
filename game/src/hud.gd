@@ -1,6 +1,10 @@
 extends Control
 const Org=preload("res://src/roster.gd")
 const Model=preload("res://src/simulation.gd")
+const Pressure=Model.Suppression
+const STABLE=Color("99ccbd")
+const PINNED=Color("ff8a6c")
+const TRACK=Color("405253")
 const REG=preload("res://assets/SansRegular.otf")
 const BOLD=preload("res://assets/SansBold.otf")
 const TALL=preload("res://assets/BarlowCondensed-Bold.ttf")
@@ -186,7 +190,7 @@ func objective():
 
 func markers():
 	if f.zoom<21.:return
-	var used=[Rect2(18,74,389,87),Rect2(w*.5-291,12,582,67),Rect2(w-248,10,240,109)]
+	var used=[Rect2(18,74,476,114),Rect2(w*.5-291,12,582,67),Rect2(w-248,10,240,109)]
 	for u in app.s.units:
 		if u.total()==0:continue
 		var sel=u==app.unit()
@@ -257,6 +261,35 @@ func state(u):
 	if u.retreat>0. or u.medwork:return u.state
 	return "自主交火" if u.contact else "自主警戒"
 
+func pressure_color(amount:float,pinned:bool)->Color:
+	if pinned:return PINNED
+	return GOLD if amount>=Pressure.ALERT else STABLE
+
+func pressure_bar(r:Rect2,amount:float,col:Color,marks=false):
+	box(r,TRACK)
+	if amount>.0:box(Rect2(r.position,Vector2(maxf(1.,roundf(r.size.x*amount*.01)),r.size.y)),col)
+	if marks:
+		for level in [Pressure.ALERT,Pressure.PIN]:
+			var x=roundf(r.position.x+r.size.x*level*.01)
+			box(Rect2(x-1,r.position.y,2,r.size.y),INK)
+			box(Rect2(x-1,r.position.y-2,2,2),WEAK)
+
+func pressure_row(width,person,report):
+	var amount=person.pressure.value if person else report.average
+	var value=person.pressure.reading() if person else roundi(amount)
+	var pinned=person.pressure.pinned if person else report.pinned>0
+	var col=pressure_color(amount,pinned)
+	var label="稳定"
+	if person:label=person.pressure.caption()
+	elif pinned:label="%d 人被压制"%report.pinned
+	elif report.alert:label="%d 人受压"%report.alert
+	var tint=GOLD if not person and report.alert and not pinned else col
+	line(Vector2(40,145),Vector2(width+6,145))
+	tx("个人压制" if person else "平均压制",40,164,15,WEAK,BOLD)
+	pressure_bar(Rect2(113,160,width-252,8),amount,col,true)
+	right("%d%%"%value,width-91,164,16,col,BOLD)
+	right(label,width+6,164,15,tint,BOLD)
+
 func roster():
 	var left=w*.5-552
 	var y=h-108
@@ -275,6 +308,9 @@ func roster():
 		right("%d/%d"%[u.alive,u.people.size()],x+135,y+21,16,col,BOLD)
 		tx(state(u),x+13,y+47,15,WEAK)
 		if u.hurt:right("伤 %d"%u.hurt,x+135,y+47,14,GOLD)
+		var report=Pressure.group(u)
+		if report.count:
+			pressure_bar(Rect2(x+12,y+60,124,4),report.average,pressure_color(report.average,report.pinned>0))
 	for i in 4:
 		var labels=["全景","班组","单兵","救护"]
 		var keys=["wide","squad","person","care"]
@@ -376,13 +412,20 @@ func readout():
 			else:head+=" 独立行动"
 	var width=maxf(285.,maxf(BOLD.get_string_size(head,0,-1,17).x,REG.get_string_size(text,0,-1,16).x)+40.)
 	var armed=app.individual and f.actor.kit!=Org.BAG
-	if app.individual:width=maxf(width,385.)
-	box(Rect2(23,78,width,164 if armed else 73),DEEP,LINE)
+	var person=f.actor if app.individual else null
+	var squad=u
+	if app.view==app.CARE:squad=app.current_job.squad if app.current_job else s.groups[app.team][3]
+	var report=Pressure.group(squad) if not person else null
+	var show_pressure=Pressure.active(person) if person else report.count>0
+	var extra=36 if show_pressure else 0
+	if app.individual or show_pressure:width=maxf(width,385.)
+	box(Rect2(23,78,width,(164 if armed else 73)+extra),DEEP,LINE)
 	tx(head,40,100,17,PALE,BOLD)
 	tx(text,40,128,16,IV)
+	if show_pressure:pressure_row(width,person,report)
 	if app.individual:
-		if armed:equipment(f.actor,145)
-		var row=246 if armed else 155
+		if armed:equipment(f.actor,145+extra)
+		var row=(246 if armed else 155)+extra
 		tab("prev","上一人",Rect2(23,row,80,38),false,false,15)
 		tab("next","下一人",Rect2(108,row,80,38),false,false,15)
 		tab("lens","镜头 · "+LENSES[f.lens],Rect2(193,row,115,38),false,false,15)
@@ -393,6 +436,12 @@ func readout():
 	tab("gear","看装备 G",Rect2(w-235,76,103,38),false,false,16)
 	tab("formation","收起 F" if app.panel.opened else "编组 F",Rect2(w-126,76,103,38),app.panel.opened,false,16)
 	app.panel.draw(self)
+	if show_pressure and Rect2(23,146,width,37).has_point(mouse):
+		var at=325 if app.individual else 192
+		box(Rect2(23,at,422,88),DARK,LINE)
+		tx("近弹、命中和爆炸累积压制，隐蔽后恢复更快。",39,at+17,15,IV)
+		tx("个人达到 35% 时压低姿势，75% 时暂停射击。",39,at+43,15,GOLD)
+		tx("降至 45% 可重新接敌。按 F 查看步兵个人压制。",39,at+69,15,WEAK)
 	if app.notice_time>0.:
 		box(Rect2(w*.5-205,h-165,410,39),DEEP,LINE)
 		mid(app.notice,w*.5,h-146,17,PALE)

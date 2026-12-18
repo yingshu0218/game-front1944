@@ -3,7 +3,7 @@ config_version=5
 [application]
 config/name="西线 1944"
 config/description="圣弥村 · 小队遭遇战"
-config/version="0.45.0"
+config/version="0.46.0"
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://assets/crest.svg"

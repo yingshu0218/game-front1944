@@ -1,5 +1,6 @@
 extends RefCounted
 const Reflex=preload("res://src/near_miss.gd")
+const Suppression=preload("res://src/suppression.gd")
 var reflex=Reflex.new()
 const Coordination=preload("res://src/coordination.gd")
 const AidFollow=preload("res://src/aid_follow.gd")
@@ -190,6 +191,7 @@ class Trooper:
 	var near_point := Vector2.ZERO
 	var near_peak := .0
 	var near_load := .0
+	var pressure=Suppression.new()
 	var flinch := .0
 	var old_flinch := .0
 	var dip_until := 0
@@ -1096,6 +1098,11 @@ func apply_pressure(other,person,points,force,strain=.47,heavy_stagger=false,clo
 	other.shock=tick+8
 	behavior.shock(self,other,person.at,.63 if force else strain)
 	person.hp=maxf(.0,person.hp-loss)
+	if person.hp<=.0:person.pressure.clear()
+	else:
+		# Blast impact already contains the attenuation of the actual wall.
+		var impulse=90.*close_factor if blast else 28.+20.*loss
+		person.pressure.add(tick,impulse/person.nerve)
 	if heavy_stagger and person.hp>.0 and not person.helping and not other.waiting:
 		person.stagger_until=tick+9
 		person.dip_until=tick+20
@@ -1174,6 +1181,8 @@ func step():
 	while not resting.is_empty() and resting[0].until<=tick:resting.pop_front()
 	age=tick*STEP
 	occupied.clear()
+	for u in units:
+		for m in u.people:m.pressure.recover(self,u,m)
 	grenades.advance(self)
 	relief.step(self)
 	reflex.begin(self)

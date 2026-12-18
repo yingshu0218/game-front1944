@@ -29,6 +29,7 @@ var prone_from=Vector2.INF
 # The eyes can lose a contact before the hands should leave the gun.
 # Never store a target ID here. Only a fresh visible focus renews the hold.
 func interrupted(s,u,m)->bool:
+	if m.pressure.pinned:return true
 	if u.waiting or u.aboard or u.retreat>0. or u.entrench>0. or u.order in ["撤回","重整"]:return true
 	if m.cast or m.threw+s.Grenades.RECOVER>s.tick or m.hide_until>s.tick or m.hesitate>s.tick:return true
 	return not s.Gear.can_refill(m,s.tick) or not s.behavior.Corner.can_show(m)

@@ -64,6 +64,7 @@ func notice(s,a:Vector2,b:Vector2,team:int,wall:bool):
 				amount=maxf(amount,.34+.36*(1.-pass2/(PASS*PASS)))
 			if beside:landings+=1
 			else:close_passes+=1
+			m.pressure.incoming(s,u,m,a,amount)
 			# Several cues in one step supply one impulse, not a sequence
 			# of restarts. Keep the direction of the strongest cue.
 			if amount>m.near_peak:
@@ -103,7 +104,7 @@ static func under_cover(s,u,m)->bool:
 	if not s.behavior.faces(m,m.near_from):return false
 	var t=s.tick
 	var hidden=t<m.hide_until
-	var pressure=m.near_peak>.84*m.nerve or m.near_load>.82*m.nerve
+	var pressure=m.pressure.pinned or m.near_peak>.84*m.nerve or m.near_load>.82*m.nerve
 	if pressure or hidden:
 		var gap=6+(m.identity*7+int(m.nerve*19.))%5+roundi(3.*m.near_load/m.nerve)
 		m.hide_until=maxi(m.hide_until,t+gap)
@@ -123,7 +124,7 @@ func respond(s,u,m,i:int):
 	var committed=m.seat>=0 and m.at.distance_squared_to(s.behavior.spots[m.seat])<9.
 	var screened=(m.settled or committed) and (m.notice_until<=t or s.behavior.faces(m,m.near_from))
 	var sheltered=screened or m.motion.y>.43 or u.dug or u.stance==s.Pose.GROUND
-	var strong=m.near_peak>.83*m.nerve or m.near_load>.89*m.nerve
+	var strong=m.pressure.pinned or m.near_peak>.83*m.nerve or m.near_load>.89*m.nerve
 	var light=sheltered or (not moving and not strong) or u.retreat>0. or u.order in ["撤回","重整"]
 	m.evade_side=-1. if Vector2.from_angle(m.heading).cross(m.near_point-m.at)>0. else 1.
 	m.flinch=maxf(m.flinch,.55+.45*m.near_peak)
@@ -165,7 +166,7 @@ func prepare(s,u):
 	for i in u.people.size():
 		var m=u.people[i]
 		m.old_flinch=m.flinch
-		if s.grenades.live.is_empty() and not m.escape and m.evade==CLEAR and m.near_peak<=0. and m.near_load<=0. and m.flinch<=0.:continue
+		if s.grenades.live.is_empty() and not m.escape and m.evade==CLEAR and m.near_peak<=0. and m.near_load<=0. and m.flinch<=0. and not m.pressure.pinned:continue
 		if not available(u,m) or m.farewell_until>t or m.stagger_until>t:
 			cancel(s.behavior,m)
 			continue
@@ -173,6 +174,14 @@ func prepare(s,u):
 		if (m.escape or not s.grenades.live.is_empty()) and Reaction.update(s,u,m):
 			paused+=1
 			continue
+		if m.pressure.pinned:
+			# Keep the existing animation and shelter. A pause in incoming
+			# fire allows the feet to move to safety before resuming fire.
+			if m.settled and m.seat>=0:
+				m.hide_until=maxi(m.hide_until,t+1)
+				m.seat_until=maxi(m.seat_until,t+10)
+			if m.evade in [DROP,HIDE] and t-m.pressure.last<=8:
+				m.evade_until=maxi(m.evade_until,t+2)
 		if m.evade==SEEK:
 			if m.seat<0 or t>=m.evade_until or m.at.distance_squared_to(u.pos)>110.:
 				s.behavior.release(m)
@@ -198,7 +207,8 @@ func prepare(s,u):
 				m.evade=CLEAR
 		if m.near_peak>0. and not under_cover(s,u,m):
 			var escalate=m.evade in [DUCK,TUCK] and m.near_load>1.18*m.nerve and m.seat<0 and not u.dug and m.motion.y<.28 and t-m.evade_at>=2 and u.stance==s.Pose.FREE and u.retreat<=0.
-			if (m.evade==CLEAR and t>=m.evade_next) or escalate:respond(s,u,m,i)
+			var exposed=m.pressure.pinned and m.seat<0 and m.motion.y<.28 and not u.dug
+			if (m.evade==CLEAR and (t>=m.evade_next or exposed)) or escalate:respond(s,u,m,i)
 			elif m.evade==CLEAR and m.near_peak>.68 and m.flinch<.03 and m.motion.y<.24:
 				# During recovery allow a short neck/shoulder tuck, but
 				# never reset an actor's full fall or extend the recovery.

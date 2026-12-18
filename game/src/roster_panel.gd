@@ -70,33 +70,34 @@ func draw(h):
 	var app=h.app
 	var list=rows(app)
 	var left=app.team==1 and not app.individual
-	var x=23. if left else h.w-454.
-	var y=158. if left else 122.
+	var x=23. if left else h.w-554.
+	var y=194. if left else 122.
 	var shorter=(12-list.size())*29
-	var panel=Rect2(x,y,431.,555.-shorter)
+	var panel=Rect2(x,y,531.,555.-shorter)
 	h.hit("list_bg",panel)
 	h.box(panel,h.DARK,h.LINE)
 	h.tx("步兵编组",x+16,y+24,20,h.IV,h.BOLD)
 	h.tx("已选 %d 人"%picked.size(),x+122,y+25,16,h.PALE)
-	h.tab("list_all","本页全选",Rect2(x+246,y+8,92,32),false,false,15)
-	h.tab("list_clear","清空",Rect2(x+344,y+8,71,32),false,false,15)
+	h.tab("list_all","本页全选",Rect2(x+346,y+8,92,32),false,false,15)
+	h.tab("list_clear","清空",Rect2(x+444,y+8,71,32),false,false,15)
 	for i in 3:
 		var count=0
 		for id in picked:
 			if app.s.contact_system.actors[id].home==i:count+=1
 		var label=h.TITLES[i]+("   ·   %d"%count if count else "")
-		h.tab("list_page"+str(i),label,Rect2(x+16+135*i,y+49,129,34),page==i,false,16)
+		h.tab("list_page"+str(i),label,Rect2(x+16+168*i,y+49,163,34),page==i,false,16)
 	h.tx("原编号",x+46,y+100,14,h.MUTE)
 	h.tx("职责",x+112,y+100,14,h.MUTE)
 	h.tx("状态",x+224,y+100,14,h.MUTE)
-	h.mid("点击选队",x+366,y+100,14,h.MUTE,h.REG)
+	h.tx("个人压制",x+308,y+100,14,h.MUTE)
+	h.mid("点击选队",x+466,y+100,14,h.MUTE,h.REG)
 	for i in list.size():
 		var m=list[i]
 		var u=app.s.contact_system.owners[m.identity]
 		var b=y+115+29*i
 		var cy=b+13
 		var chosen=m.identity in picked
-		var rect=Rect2(x+14,b,299,27)
+		var rect=Rect2(x+14,b,399,27)
 		var hover=h.hit("list_pick"+str(m.identity),rect)
 		var enabled=Form.available(m)
 		var col=h.IV if enabled else h.MUTE.darkened(.22)
@@ -110,11 +111,17 @@ func draw(h):
 		if m.lost:status="阵亡"
 		elif m.vault:status="翻越中"
 		elif m.wounded>0.:status=Org.condition(m)
-		h.tx(status,x+224,cy,14,h.GOLD if leader else col)
-		h.tab("list_unit"+str(u.id),Org.title(u),Rect2(x+317,b,98,27),u==app.unit(),false,14)
+		elif m.pressure.pinned:status=m.pressure.caption()
+		h.tx(status,x+224,cy,14,h.PINNED if m.pressure.pinned else (h.GOLD if leader else col))
+		if h.Pressure.active(m):
+			var tint=h.pressure_color(m.pressure.value,m.pressure.pinned)
+			h.pressure_bar(Rect2(x+308,cy-3,51,6),m.pressure.value,tint)
+			h.right("%d%%"%m.pressure.reading(),x+405,cy,14,tint if m.pressure.value>0. else h.MUTE,h.BOLD)
+		else:h.right("—",x+405,cy,14,h.MUTE)
+		h.tab("list_unit"+str(u.id),Org.title(u),Rect2(x+417,b,98,27),u==app.unit(),false,14)
 	y-=shorter
-	h.line(Vector2(x+16,y+466),Vector2(x+415,y+466))
+	h.line(Vector2(x+16,y+466),Vector2(x+515,y+466))
 	h.tx("可跨班勾选，右键地图派出所选队员。",x+16,y+483,15,h.WEAK)
-	h.tab("list_group","单独行动" if picked.size()==1 else "编为一队",Rect2(x+16,y+501,134,41),false,not picked.is_empty(),16)
-	h.tab("list_separate","拆为单兵",Rect2(x+156,y+501,127,41),false,false,16)
-	h.tab("list_return","归原班",Rect2(x+289,y+501,126,41),false,false,16)
+	h.tab("list_group","单独行动" if picked.size()==1 else "编为一队",Rect2(x+16,y+501,163,41),false,not picked.is_empty(),16)
+	h.tab("list_separate","拆为单兵",Rect2(x+184,y+501,163,41),false,false,16)
+	h.tab("list_return","归原班",Rect2(x+352,y+501,163,41),false,false,16)

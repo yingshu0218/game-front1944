@@ -47,6 +47,13 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 - 近处的事件可短暂提供来袭方向，个人的观察目标和班内共享的可见位置用于补充。位置失效连续 3 个模拟间隔后释放预约，避免视线短暂改变造成来回换位。实际动作按本步当前目标复核。墙角按收身位置检查遮挡，探身位置仍须满足独立的视线检查。
 - `cover_test.gd` 检查交叉墙段、反面、越过墙端、位置被占用、目标转向和交替移动。`default_behavior_test.gd` 逐次检查整局依托掩体动作的障碍物轮廓、朝向及实际位置。无合适遮挡时允许卧倒，实测比例随场景和来袭方向变化。
 
+## 单兵压制
+
+- `suppression.gd` 在每个 `Trooper` 上保存 0 至 100 的压制值和是否被压制。通过 `near_miss.gd` 已检查阵营、距离和遮挡的弹道传入近弹刺激。`simulation.gd` 传入本人中弹和经过遮挡衰减的爆炸冲击。单个模拟步最多累积 44 点，不额外扣血或抽取随机数。
+- 每个模拟步只恢复一次，最新刺激后留出两个模拟步。来火方向、实际掩体、卧姿与个人镇定程度影响恢复速度。35 点起改变低姿与中远距离重新瞄准时间，75 点起锁定压制，降到 45 点才释放。短暂避弹、正常武器冷却和救护仍独立计时。
+- `contact.gd` 检查能否射击，`squad_relay.gd` 在掩护和前进任务中跳过被压制者。`hud.gd` 和 `roster_panel.gd` 只读个人值。班组平均只统计尚能行动的队员，暂停中改编后也会立刻更新。
+- `suppression_test.gd` 检查局部弹道、遮挡、恢复门槛、伤亡、编组归属和整场中的独立反击。
+
 ## 墙边通行和站稳
 
 - `low_wall.gd` 在登记掩体位置前读取矮墙轮廓，剔除会让士兵挤进墙内的站位。沿墙时检查两端的转弯空间、通道和出口，用近期来弹方向估算沿途失去遮挡的距离。绕行比直线多走不超过 6.5 个地图单位，且暴露风险在允许范围内时优先绕行。翻越还要通过高度、姿态、落点和相邻士兵等检查。
@@ -102,7 +109,7 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 ```sh
 godot --headless --path game --import
 godot --headless --path game --script res://src/verify.gd
-for name in tactics_test encounter_ui_test default_behavior_test injury_test formation_test spacing_test grenade_test infantry_response_test medevac_test range_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test collapse_test continuity_test scatter_test landing_test balance_test footing_test passage_test wall_route_test
+for name in tactics_test encounter_ui_test default_behavior_test injury_test formation_test spacing_test grenade_test infantry_response_test medevac_test range_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test collapse_test continuity_test scatter_test landing_test balance_test footing_test passage_test wall_route_test suppression_test
 do
     godot --headless --path game --script "$PWD/$name.gd"
 done

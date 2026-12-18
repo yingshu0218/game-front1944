@@ -86,6 +86,9 @@ static func sample(s,u,m,i):
 		if m.at.distance_squared_to(m.action.prone_from)<.81:ground=true
 	var low=not on_task and (m.preference==LOW or leaning or (free and not moving and m.settled and (u.shock>s.tick or m.strain>.2)))
 	if free and m.spread_until>s.tick:low=true
+	if free and m.pressure.value>=s.Suppression.ALERT:
+		low=true
+		if m.pressure.pinned and not moving and m.seat<0:ground=true
 	var leaving=m.relay_role==Relay.TRAVEL and not Corner.waiting_aim(s,m) and not on_task
 	if leaving:
 		# Unfold before shifting the next foot. Keep a manual posture.
