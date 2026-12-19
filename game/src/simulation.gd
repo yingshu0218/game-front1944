@@ -463,10 +463,11 @@ func _init():
 	for b in land.buildings:
 		var s = Vector2(b[2],b[3])
 		var rect = Rect2(Vector2(b[0],b[1])-s*.5,s)
+		var yaw=land.turns.get(str(blockers.size()),.0)
 		blockers.append(rect)
-		sight.add(rect)
-		_mark(rect.grow(2.3),false)
-		_mark(rect.grow(.88),true)
+		sight.add(rect,yaw)
+		_mark(rect.grow(2.3),false,yaw)
+		_mark(rect.grow(.88),true,yaw)
 	for b in land.shelter:
 		var s = Vector2(b[2],b[3])
 		_mark(Rect2(Vector2(b[0],b[1])-s*.5,s).grow(2.0),false)
@@ -481,13 +482,15 @@ func _init():
 	walls.bind_slots(self,wall_centers)
 	grenades.index_scene(self)
 
-func _mark(rect,solid):
-	var a = cell(rect.position)
-	var b = cell(rect.end)
+func _mark(rect,solid,yaw=.0):
+	var center=rect.get_center()
+	var bounds=Transform2D(yaw,center)*Rect2(-rect.size*.5,rect.size)
+	var a = cell(bounds.position)
+	var b = cell(bounds.end)
 	for i in range(a.x,b.x+1):
 		for j in range(a.y,b.y+1):
 			var c = Vector2i(i,j)
-			if rect.has_point(world(c)):
+			if rect.has_point(center+(world(c)-center).rotated(-yaw)):
 				if solid: grid.set_point_solid(c)
 				else: cover_tiles[c] = true
 

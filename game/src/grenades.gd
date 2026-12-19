@@ -46,18 +46,20 @@ var thrown=[0,0]
 var bursts=0
 var rebounds=0
 
-func add(r:Rect2,height:float,kind:int):
+func add(r:Rect2,height:float,kind:int,house=null):
 	var box=AABB(Vector3(r.position.x,-1.,r.position.y),Vector3(r.size.x,height+1.,r.size.y))
+	if house!=null:
+		r=Rect2(Vector2(house.bounds.position.x,house.bounds.position.z),Vector2(house.bounds.size.x,house.bounds.size.z))
 	var a=Vector2i(((r.position-Vector2.ONE*.1)/CELL).floor())
 	var b=Vector2i(((r.end+Vector2.ONE*.1)/CELL).floor())
 	for x in range(a.x,b.x+1):
 		for z in range(a.y,b.y+1):
 			var k=Vector2i(x,z)
 			if not tiles.has(k):tiles[k]=[]
-			tiles[k].append([box,kind])
+			tiles[k].append([box,kind,house])
 
 func index_scene(s):
-	for r in s.blockers:add(r,11.,HOUSE)
+	for r in s.blockers:add(r,11.,HOUSE,s.sight.turned.get(r))
 	for site in Road.SECTIONS:
 		add(Rect2(Vector2(site.x,site.y)-Road.SIZE*.5,Road.SIZE),1.198 if site.z==0 else 1.074,STONE if site.z==0 else TIMBER)
 	for item in s.land.shelter:
@@ -90,17 +92,23 @@ func obstruction(a:Vector3,b:Vector3):
 			if local==null:continue
 			for item in local:
 				var box:AABB=item[0]
-				var hit=box.intersects_segment(a,end)
+				var house=item[2]
+				var start=a if house==null else house.inverse*a
+				var stop=end if house==null else house.inverse*end
+				var hit=box.intersects_segment(start,stop)
 				if hit==null:continue
 				var normal=Vector3.ZERO
 				for axis in 3:
-					if absf(hit[axis]-box.position[axis])<.001 and b[axis]>a[axis]:
+					if absf(hit[axis]-box.position[axis])<.001 and stop[axis]>start[axis]:
 						normal[axis]=-1.
 						break
-					if absf(hit[axis]-box.end[axis])<.001 and b[axis]<a[axis]:
+					if absf(hit[axis]-box.end[axis])<.001 and stop[axis]<start[axis]:
 						normal[axis]=1.
 						break
 				if normal==Vector3.ZERO:continue
+				if house!=null:
+					hit=house.world*hit
+					normal=house.world.basis*normal
 				end=hit
 				first=[end,normal,item[1]]
 	return first

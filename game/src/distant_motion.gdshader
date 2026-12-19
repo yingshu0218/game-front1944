@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode cull_disabled, specular_disabled;
 #include "res://src/fall_motion.gdshaderinc"
 #include "res://src/dressing.gdshaderinc"
+#include "res://src/rest_pose.gdshaderinc"
 // Only used when even the full projected character is a few pixels high.
 // This shares the exact meshes, instance indices and pose clock of the
 // detailed view. Reconstruct the silhouette from endpoints, skipping the
@@ -105,6 +106,14 @@ void vertex(){
 	vec4 cap=texelFetch(pose_palette,ivec2(19,row),0);
 	float jump=smoothstep(.0,.22,cap.g)*(1.-smoothstep(.74,1.,cap.g));
 	float sideways=other.z*ground;
+	float style=fract(INSTANCE_CUSTOM.y*.618034+.321);
+	vec4 shelter=texelFetch(pose_palette,ivec2(15,row),0);
+	float plant=max(other.x,shelter.b*(1.-fall)*(1.-work)*(1.-ground)*(1.-step0.x));
+	float top=cap.r*(255./127.);
+	float kneeling_wall=cover_knee(top,style,plant);
+	float brace_load=cover_weight(other.x,hand.y,.0);
+	float placing=sin(3.141593*other.x)*focus;
+	float support_y=(top+.087)/max(.9,length(MODEL_MATRIX[1].xyz));
 	hip=mix(hip,vec3(.107,.735,.057),legs.y);
 	hip=mix(hip,vec3(-.133,.405,.016),legs.z);
 	hip=mix(hip,vec3(-.076,.489,.006),legs.w);
@@ -112,7 +121,9 @@ void vertex(){
 	hip=mix(hip,vec3(.016,.467,.091),jump);
 	hip+=vec3(.042,.045,.112)*sideways;
 	hip-=vec3(.0,.135-.091*sit,.081*hurt_side)*weak_leg*(1.-ground)*(1.-contacts.x);
-	hip.y=mix(hip.y,(cap.r*(255./127.)+.033)/max(.9,length(MODEL_MATRIX[1].xyz))-.56,other.x);
+	hip.y=mix(hip.y,clamp(support_y-.56,.379,.932),other.x);
+	hip.x+=brace_load-.067*plant*(1.-shelter.g);
+	hip.z+=.055*other.x;
 	hip=mix(hip,vec3(-.059,.455+.195*shoulder_up,.0),haul);
 	hip=mix(hip,vec3(.0,.175+.052*shoulder_up,.0),trail_body);
 	light=0.;
@@ -136,8 +147,10 @@ void vertex(){
 		knee=mix(knee,vec3(.0,.099,.183*side),legs.w);
 		foot=mix(foot,vec3(mix(-.467,.383,rear),mix(.229,.108,rear),.215*side),other.y);
 		knee=mix(knee,vec3(mix(-.042,.316,rear),mix(.096,.495,rear),.192*side),other.y);
-		foot=mix(foot,vec3(.023+.226*side,.108,.246*side),other.x);
-		knee=mix(knee,vec3(.19+.12*side,.395,.23*side),other.x);
+		foot=mix(foot,cover_foot(side,style),plant);
+		foot=mix(foot,vec3(mix(.338,-.351,rear),mix(.108,.231,rear),.207*side),kneeling_wall);
+		knee=mix(knee,vec3(.19+.12*side,.395,.23*side),plant);
+		knee=mix(knee,vec3(.054,.099,side*.194),rear*kneeling_wall);
 		foot=mix(foot,vec3(.35*side,.342,.35*side),jump);
 		knee=mix(knee,vec3(.24+.22*side,.412,.294*side),jump);
 		float laid=max(ground,fall);
@@ -151,7 +164,7 @@ void vertex(){
 		foot.x=mix(foot.x,-.358*wave-.048*side,haul*shoulder_up);
 		foot=mix(foot,vec3(-heading*(.741-.05*side),.103,side*.206),trail_body);
 		if(part<1.5){
-			float tuck=rear*sit*(1.-legs.z-legs.w-other.y-other.x)+legs.w+(1.-rear)*other.y;
+			float tuck=rear*kneeling_wall+rear*sit*max(.0,1.-legs.z-legs.w-other.y-plant)+legs.w+(1.-rear)*other.y;
 			mat3 boot=lean(mix(-1.145*tuck,-1.47*heading,laid));
 			p=foot+boot*(p-vec3(0.,.107,.111*side));
 			n=boot*n;
@@ -169,8 +182,10 @@ void vertex(){
 		float edge=(texelFetch(pose_palette,ivec2(15,row),0).r*255.-127.)/127.*(1.-fall);
 		turn+=.148*legs.x-.248*legs.y+.24*other.y-.13*legs.w;
 		bow+=.26*sideways-.103*other.w+.074*legs.x-.271*legs.y-.135*legs.z+.208*legs.w-.18*other.y;
+		bow=mix(bow,cover_bend(top,style)+.036*hand.y,other.x);
+		turn+=other.x*(.057+.128*style);
 		bow=mix(bow,-.76,jump);
-		float roll=.44*edge-.344*jump+.107*legs.y-.171*other.y;
+		float roll=other.x*(.121-.083*style)-.044*placing+.44*edge-.344*jump+.107*legs.y-.171*other.y;
 		bow+=heading*(.257*pain.x+.087*pain.z+.13*pain.w+.058*effort);
 		roll+=hurt_side*(.26*pain.y+.43*pain.w+.13*pain.x);
 		bow+=hit_turn.x;
@@ -196,7 +211,8 @@ void vertex(){
 			vec3 holder=hip+chest*vec3(.284,.294+.102*sit,.124);
 			holder=mix(holder,vec3(.84,.165,.312),ground);
 			holder=mix(holder,hip+chest*vec3(.0,.516,.193)+vec3(.294-.024*hand.y,.091-.05*ground,-.076),focus);
-			mat3 orient=spin(mix(-.679+.42*turn,.0,max(focus,ground)))*lean(mix(-.405+.245*sit,.031*hand.y,max(focus,ground)));
+			holder.y=mix(holder.y,support_y,other.x*focus)+.081*placing;
+			mat3 orient=spin(mix(-.679+.42*turn,.0,max(focus,ground)))*lean(mix(-.405+.245*sit,.031*hand.y*(1.-.67*other.x)+.073*placing,max(focus,ground)));
 			vec2 change=texelFetch(pose_palette,ivec2(20,row),0).rg;
 			float tuck_item=change.y*sin(3.141593*change.x)*(1.-focus)*(1.-work)*(1.-fall)*(1.-jump);
 			vec4 toss=texelFetch(pose_palette,ivec2(22,row),0);

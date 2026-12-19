@@ -15,6 +15,14 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 - `main.gd` 和 `hud.gd` 处理输入、视角及对局读数。重开会创建新模拟，同一开局与同一输入可重现结果。新一局使用下一个随机种子。
 - `make_map.py` 和 `make_winter.py` 生成村庄与冬季场景数据，导入工程时无需运行。保留的独立车辆素材和制作工具没有接入攻防战。
 
+## 村庄布局和依托射击
+
+- 在仓库根目录依次运行 `python make_map.py`、`python make_trim.py`、`python make_winter.py` 可重新生成场景。三个工具共用 `village.py` 的房屋朝向、街道曲线和农舍便道。建筑主体与门窗使用同一个旋转中心。雪地车辙与道路、投影和地面贴图随村庄一同生成。
+- `sight.gd` 为每幢房屋保留局部矩形和世界变换。寻路网格、视线裁剪、遮挡、探身位置和转运拐点都使用该朝向。子弹与手榴弹在房屋坐标中检测交点，再将接触点和法线转回世界坐标。
+- `low_wall.gd` 在开火时检查双脚、举枪、朝向、支撑位置及架枪过渡进度。架稳会改善单发精度、减小连发上跳和偏弹散布。近景与远景使用 `rest_pose.gdshaderinc` 共用脚位、躯干倾角和重心移动。
+- `shot_landing.gd` 对原本可能命中的弹道沿来弹方向检查目标附近的实体。部分落点被遮挡时，子弹改落在遮挡物上。没有额外的随机判定，也不直接减少命中后的伤害。
+- `cover_fire_test.gd` 逐栋检查转向建筑的可见边缘、碰撞点和法线，对比 1,000 个均匀采样下的无遮挡、架枪、正面沙袋和侧面沙袋，并检查八种武器的依托效果。
+
 ## 近距离交火
 
 - `contact.gd` 将目标选择、近距离命中修正和班组移动分别处理。近距离权重从 6 到 52 个地图单位逐渐降低。持续抵肩、停稳并对准同一目标时积累稳瞄时间，脱离瞄准就清零。被压制、移动开枪和对方卧倒都会影响射击。完整命中仍要求弹道抵达人体。命中位置同时决定伤情和近距离伤害修正。
@@ -158,7 +166,7 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 godot --headless --path game --import
 godot --headless --path game --script res://src/verify.gd
 godot --headless --path game --script "$PWD/close_fire_test.gd"
-for name in tactics_test encounter_ui_test default_behavior_test injury_test formation_test spacing_test grenade_test infantry_response_test medevac_test rear_evac_test advance_test range_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test collapse_test continuity_test scatter_test landing_test balance_test footing_test passage_test wall_route_test suppression_test cover_priority_test impact_test effects_test bleeding_test
+for name in cover_fire_test tactics_test encounter_ui_test default_behavior_test injury_test formation_test spacing_test grenade_test infantry_response_test medevac_test rear_evac_test advance_test range_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test collapse_test continuity_test scatter_test landing_test balance_test footing_test passage_test wall_route_test suppression_test cover_priority_test impact_test effects_test bleeding_test
 do
     godot --headless --path game --script "$PWD/$name.gd"
 done

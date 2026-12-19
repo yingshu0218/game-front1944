@@ -54,12 +54,14 @@ def flush(name):
  if not faces:return
  pieces.append((name,np.array(faces,np.float32),np.array(colors,np.uint8)))
  faces.clear();colors.clear()
-houses=[(8, -13, 15, 8.5, 6.6, 2), (-21, -10, 8.5, 6, 6.4, 0), (24, -11, 8, 6, 4.7, 0), (16, -26, 9, 6.4, 5.8, 0), (27, -24, 8, 6, 3.8, 1), (-15, 12, 9, 7, 5.4, 0), (2, 12, 8, 7, 5.9, 0), (24, 16, 6.7, 7, 3.5, 1), (0, 25, 11, 6, 3.7, 1), (-18, 26, 8.4, 5.5, 5, 0), (-11, -73, 8, 6, 4.4, 0), (-41, -58, 5.3, 4, 3.4, 0), (27, 73, 15, 6.5, 5.5, 3), (-85, 48, 10, 6, 4.8, 1), (-73.25453979641611, 55.26483467348094, 8, 5.5, 4.6, 0), (78, -54, 10, 6, 4.8, 1), (101, 58, 10, 6, 4.8, 1), (113.61378418837482, 67.30056987394839, 8, 5.5, 4.6, 0), (-98.67807324317461, -60.58609257507766, 8, 5.5, 4.6, 0), (-130, 88, 10, 6, 4.8, 1), (-117.64010555142276, 98.7837057043173, 8, 5.5, 4.6, 0), (139, -78, 10, 6, 4.8, 1)]
+from village import turn_faces
+houses=json.loads((out/'land.json').read_text())['trim']
 # The existing window recesses lie on the two long faces. Add stone caps,
 # blue-grey glazing, lintels, steps, hinges, dormers and rain gutters.
 r.seed(5100)
 stone=tone('b6aa91');timber=tone('5b4b3b');metal=tone('4b4d48')
-for k,(x,z,w,d,h,kind) in enumerate(houses):
+for k,(x,z,w,d,h,kind,angle) in enumerate(houses):
+ saved=len(faces)
  L=x-.5*w
  count=max(2,round(w/2.7))
  rise=d*(.42 if kind!=2 else .48)
@@ -125,6 +127,7 @@ for k,(x,z,w,d,h,kind) in enumerate(houses):
      box(x+5+a*.678,11.86+v*.31,z+2.408*s,.656,.077,.135,tone('695c49'))
      box(x+5+2.247*s,11.86+v*.31,z+a*.678,.135,.077,.656,tone('695c49'))
     rod((x+5+2.14*a,14.,z+2.28*s),(x+5+2.14*a,15.6,z+2.28*s),.16,.025,tone('46413e'),4)
+ turn_faces(faces,saved,x,z,angle)
 flush("Trim")
 blob=bytearray()
 gl={'asset':{'version':'2.0','generator':'Orchard Forge'},'materials':[{'name':'Paint','doubleSided':True,'pbrMetallicRoughness':{'metallicFactor':0,'roughnessFactor':.91}}],'scenes':[{'nodes':[]}],'scene':0,'nodes':[],'meshes':[],'bufferViews':[],'accessors':[]}

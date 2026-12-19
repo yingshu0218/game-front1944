@@ -35,7 +35,7 @@ class Flight:
 # The line of a burst walks, corrects, then walks again. The rest tick
 # remains fixed for the burst. Its envelope moves with the current aim,
 # so switching target or stopping early cannot leave a trail of future hits.
-static func deviation(d:float,scatter:float,lateral:float,depth:float,m)->Vector2:
+static func deviation(d:float,scatter:float,lateral:float,depth:float,m,rest=.0)->Vector2:
 	var width=.85+2.15*smoothstep(5.,91.,d)+maxf(.0,d-Gear.FIELD)*.022
 	var offset=Vector2(lateral*(.28+.72*scatter),depth*(.56+.67*scatter))
 	if m!=null:
@@ -48,7 +48,9 @@ static func deviation(d:float,scatter:float,lateral:float,depth:float,m)->Vector
 		var angle=sweep+step*(1. if seed0&256 else -1.)
 		var drift=Vector2(sin(angle)*.65,cos(angle*.87+float((seed0>>9)&31))*.94)
 		offset=drift+offset*(.52 if sub else .31)
-		width*=1.+Gear.climb(m)*(.55 if m.motion.y>.75 or (m.settled and m.barrier!=0) else 1.)
+		var support=maxf(rest,1. if m.motion.y>.75 else .0)
+		width*=1.+Gear.climb(m)*lerpf(1.,.55,support)
+	width*=1.-.22*rest
 	var p=offset*Vector2(width,.54+width*1.58)
 	# A short round can line up with the target. A passing one clears
 	# the silhouette. Neither is an extra hit in the middle of a streak.
@@ -56,7 +58,7 @@ static func deviation(d:float,scatter:float,lateral:float,depth:float,m)->Vector
 	if p.y>-.46 and absf(p.x)<.39:p.x=.39 if p.x>=0. else -.39
 	return p
 
-static func sample(s,origin:Vector2,focus:Vector2,score:float,draw:float,key:int,height:float,large:bool=false,m=null) -> Vector4:
+static func sample(s,origin:Vector2,focus:Vector2,score:float,draw:float,key:int,height:float,large:bool=false,m=null,rest=.0) -> Vector4:
 	var delta=focus-origin
 	var d=delta.length()
 	var along=delta/maxf(d,.001)
@@ -74,7 +76,7 @@ static func sample(s,origin:Vector2,focus:Vector2,score:float,draw:float,key:int
 		y=height+depth*.13
 	else:
 		var spread=sqrt(clampf((draw-score)/maxf(1.-score,.0001),0.,1.))
-		var off=deviation(d,spread,side*wobble,depth,m)
+		var off=deviation(d,spread,side*wobble,depth,m,rest)
 		if large:off.x+=side*.85
 		point=focus+across*off.x+along*off.y
 		y=.045
@@ -91,6 +93,32 @@ static func sample(s,origin:Vector2,focus:Vector2,score:float,draw:float,key:int
 		return Vector4(contact.x,maxf(.36,wall_y),contact.y,WALL)
 	var touches=y>.2 and point.distance_squared_to(focus)<=rim*rim
 	return Vector4(point.x,y,point.y,ACTOR if touches else FLOOR)
+
+# Sample the part of the silhouette below the sight line. Only a real
+# surface between the shooter and the lower body can take this shot.
+# This also covers someone without a reserved slot, e.g. a moving medic.
+static func shield(s,target,tip:Vector3):
+	var level=lerpf(lerpf(.83,.57,target.motion.x),.23,target.motion.y)
+	var p=Vector3(target.at.x,level+Works.ground(target.at),target.at.y)
+	return s.grenades.obstruction(p,p.move_toward(tip,2.42))
+
+static func exposure(target,material:int)->float:
+	if material==Scenery.LEAVES:return .86
+	if material==Scenery.HOUSE:return .68
+	var up=target.rise if target.barrier else 1.-target.motion.x
+	var exposed=lerpf(.51,.69,clampf(up,.0,1.))
+	if material==Scenery.EARTH:exposed-=.06
+	if material==Scenery.TIMBER and target.barrier==2:exposed+=.08
+	return exposed
+
+# Reuse the original shot sample. A marginal on-target round may
+# strike the parapet, but no miss is converted to an actor hit.
+static func intercept(s,target,tip:Vector3,hit:Vector4,ratio:float)->Vector4:
+	if hit.w!=ACTOR or ratio<.45:return hit
+	var block=shield(s,target,tip)
+	if block==null or ratio<exposure(target,block[2]):return hit
+	var point=block[0]
+	return Vector4(point.x,point.y,point.z,WALL)
 
 static func muzzle(s,m,origin:Vector2,dist:float,pose:float)->Vector3:
 	var dir=origin.direction_to(m.aim_at)

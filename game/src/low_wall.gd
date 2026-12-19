@@ -118,6 +118,15 @@ func support(m)->float:
 	if absf((contact-wall.at).dot(wall.along))>wall.half-.05:return .0
 	return wall.height(contact)
 
+# The front hand must have reached a real cap on this foot plant.
+# Check the ray again at release, independent of the previous pose.
+func steadiness(m)->float:
+	if m.action.mode!=m.action.MANTLE or m.action.fixed_seat!=m.seat:return .0
+	if m.stride>.14 or m.at.distance_squared_to(m.prev)>.002 or m.lift<.95:return .0
+	if not m.aim_at.is_finite() or absf(angle_difference(m.heading,m.at.angle_to_point(m.aim_at)))>.16:return .0
+	if support(m)<=.0:return .0
+	return smoothstep(.34,.97,m.action.low.x)*smoothstep(.74,.99,m.rise)
+
 static func slope(f:Vector2,n:Vector2,d:Vector2)->float:
 	return f.dot(n)*signf(d.dot(n))
 

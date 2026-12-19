@@ -12,11 +12,13 @@ var returns=0
 var signals=0
 
 func add_edges(s,b,rect:Rect2,unique):
+	var yaw=s.sight.angle(rect)
 	for sx in [-1.,1.]:
 		for sy in [-1.,1.]:
-			var edge=rect.get_center()+Vector2(sx,sy)*rect.size*.5
-			for wall in [Vector2(sx,0.),Vector2(0.,sy)]:
-				var slide=Vector2(sx,sy)-wall
+			var edge=rect.get_center()+(Vector2(sx,sy)*rect.size*.5).rotated(yaw)
+			for face in [Vector2(sx,0.),Vector2(0.,sy)]:
+				var wall=face.rotated(yaw)
+				var slide=(Vector2(sx,sy)-face).rotated(yaw)
 				for offset in [1.25,1.65,2.05,2.45]:
 					var root=edge+wall*offset-slide*1.05
 					var tip=edge+wall*offset+slide*1.52
@@ -211,7 +213,12 @@ static func low_pose(s,u,m,_index):
 		m.expose_at=0
 	var alert=on_watch(s,u,m) or m.aim_at.is_finite() or m.notice_until>t
 	if withdrawing(s,m) or leaving(s,m) or not alert:
-		m.rest_until=maxi(t+1,m.rest_until)
+		# Shared reports do not move every head on the same frame.
+		# Each soldier looks up in his own time. A close personal
+		# contact still takes priority over waiting for the group.
+		var urgent=m.rival_pos.is_finite() and m.at.distance_squared_to(m.rival_pos)<s.Contact.CLOSE*s.Contact.CLOSE
+		var lag=0 if urgent else (m.identity*5+int(m.stamina*31.)+m.seat*3)%8
+		m.rest_until=maxi(t+1+lag,m.rest_until)
 		m.expose_at=0
 	elif t>=m.rest_until and m.expose_at==0:
 		m.expose_at=t

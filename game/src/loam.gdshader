@@ -117,8 +117,8 @@ void fragment(){
 	}
 	float lamp=glow.w*(1.-smoothstep(.0,glow.z,distance(glow.xy,p)));
 	// Freshly cut banks and approaches to the timber floor.
-	float bank=smoothstep(.0,.115,-world.y);
-	base=mix(base,vec3(.116,.074,.049)*(.76+.61*chips+.33*detail),bank);
+	float bank=smoothstep(.0,.17,-world.y+(.077*detail+.066*chips)*smoothstep(.0,.04,-world.y));
+	base=mix(base,vec3(.332,.259,.19)*(.83+.48*chips+.42*detail+.31*clump),bank);
 	snow_light*=1.-bank;
 	ALBEDO=base;
 	EMISSION=snow_light+vec3(.174,.215,.265)*(pools*.53+waves*edge*rain*min(1.,pools+.153))+vec3(1.,.32,.081)*lamp*.64;

@@ -5,9 +5,9 @@ const SECTIONS=[
 	Vector3i(-46,-6,0),Vector3i(-42,5,1),Vector3i(-38,-13,1),
 	Vector3i(-36,-4,0),Vector3i(-32,4,1),Vector3i(-26,15,0),
 	Vector3i(-22,3,0),Vector3i(-14,4,1),
-	Vector3i(46,5,0),Vector3i(42,-4,1),Vector3i(38,13,0),
-	Vector3i(36,4,1),Vector3i(32,-4,0),Vector3i(20,-17,1),
-	Vector3i(22,3,1),Vector3i(14,-4,0),
+	Vector3i(48,12,0),Vector3i(42,-9,1),Vector3i(35,16,0),
+	Vector3i(36,6,1),Vector3i(34,-7,0),Vector3i(22,-18,1),
+	Vector3i(24,5,1),Vector3i(14,-4,0),
 	# Broken field boundaries on the outer approach. Leave both the
 	# roadway and the gaps between the farm plots open to movement.
 	Vector3i(-66,-4,1),Vector3i(-62,4,0),Vector3i(-64,-14,0),

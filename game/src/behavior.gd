@@ -30,7 +30,7 @@ func add(s,p:Vector2,label:String,unique,normal=Vector2.ZERO,boundary=Rect2(),bu
 	bins[b].append(spots.size())
 	if boundary.has_area():
 		var box=AABB(Vector3(boundary.position.x,-1.,boundary.position.y),Vector3(boundary.size.x,2.,boundary.size.y))
-		footprint[spots.size()]=box
+		footprint[spots.size()]=s.sight.turned.get(boundary,box) if building else box
 		if not building:bounds[spots.size()]=box
 	spots.append(p)
 	normals.append(normal)
@@ -43,11 +43,14 @@ func index_scene(s):
 	preload("res://src/roadside.gd").seats(s,self,unique)
 	for r:Rect2 in s.blockers:
 		var mid=r.get_center()
+		var yaw=s.sight.angle(r)
 		for sign0 in [-1,1]:
 			for i in maxi(1,int(r.size.x/2.1)):
-				add(s,Vector2(r.position.x+1.15+2.1*i,mid.y+sign0*(r.size.y*.5+1.89)),"建筑旁",unique,Vector2(0.,sign0),r,true)
+				var offset=Vector2(1.15+2.1*i-r.size.x*.5,sign0*(r.size.y*.5+1.89))
+				add(s,mid+offset.rotated(yaw),"建筑旁",unique,Vector2(0.,sign0).rotated(yaw),r,true)
 			for i in maxi(1,int(r.size.y/2.1)):
-				add(s,Vector2(mid.x+sign0*(r.size.x*.5+1.89),r.position.y+1.15+2.1*i),"建筑旁",unique,Vector2(sign0,0.),r,true)
+				var offset=Vector2(sign0*(r.size.x*.5+1.89),1.15+2.1*i-r.size.y*.5)
+				add(s,mid+offset.rotated(yaw),"建筑旁",unique,Vector2(sign0,0.).rotated(yaw),r,true)
 	for piece in s.land.shelter:
 		var center=Vector2(piece[0],piece[1])
 		var length=maxf(piece[2],piece[3])
@@ -79,7 +82,7 @@ const FRONT=.46
 func screens(i:int,p:Vector2,focus:Vector2)->bool:
 	if i<0 or not focus.is_finite() or normals[i].dot(p.direction_to(focus))>-FRONT:return false
 	if not footprint.has(i):return false
-	var box:AABB=footprint[i]
+	var box=footprint[i]
 	var eye=Vector3(p.x,0.,p.y)
 	return not box.has_point(eye) and box.intersects_segment(eye,Vector3(focus.x,0.,focus.y))!=null
 

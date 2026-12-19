@@ -473,6 +473,17 @@ func advance(s,u):
 	if u.aiming>0 and u.entrench<=0 and not u.waiting:
 		u.state="交火中" if u.last_shot+5>=s.tick else "瞄准中"
 
+static func accuracy_factor(m,rest:float)->float:
+	var bonus=.24
+	if m.kit in [Roster.COMPACT,Roster.US_COMPACT]:bonus=.14
+	var factor=1.+bonus*rest
+	if TRAIN[m.kit]>1:
+		var planted=maxf(1. if m.motion.y>.75 else .0,rest)
+		factor*=1.-Gear.climb(m)*lerpf(1.,.42,planted)
+		if m.kit in [Roster.SUPPORT,Roster.US_SUPPORT]:
+			factor*=lerpf(.81,1.18,planted)
+	return factor
+
 func fire_round(s,u,m,origin,pose,tip,dist,reach,height,level):
 	m.sequence_left-=1
 	m.series_step=TRAIN[m.kit]-m.sequence_left
@@ -496,27 +507,19 @@ func fire_round(s,u,m,origin,pose,tip,dist,reach,height,level):
 	var close=proximity(dist)
 	var settled=smoothstep(3.,16.,m.sight_ticks)*(1.-smoothstep(34.,58.,dist))
 	score+=NEAR_CHANCE[m.kit]*.13*(1.-close)*settled*bias
-	if TRAIN[m.kit]>1:
-		var braced=m.motion.y>.75 or (m.settled and m.barrier!=0)
-		var rise=Gear.climb(m)
-		score*=1.-rise*(.42 if braced else 1.)
-		if m.kit in [Roster.SUPPORT,Roster.US_SUPPORT]:
-			score*=1.18 if braced else .81
+	var rest=s.walls.steadiness(m)
+	score*=accuracy_factor(m,rest)
 	var target=actors[m.mark]
-	# A shooter peeking over a parapet still presents a smaller target.
-	# A flank, the far end of the wall and leaving the bay remove that
-	# advantage. The shot itself must still clear the physical barrier.
-	var in_bay=target.settled and target.seat>=0 and s.behavior.source[target.seat] in [s.Works.TRENCH,s.Works.BAGS]
-	if (in_bay or target.cover) and s.behavior.faces(target,origin):
-		if target.cover:score*=1.-.39*close
-		if in_bay:score*=lerpf(.84,.95,close)
 	# Posture and the visible fraction of the target affect the shot,
 	# not the weapon cycle. The sampled ray still has to reach the body.
 	if close>.0:
-		if level>height:score*=.62
+		if level>height:score*=.83
 		var movement=clampf(m.at.distance_to(m.prev)*5.,.0,1.)
 		score*=1.-close*(.24*movement+.15*target.motion.y+.14*m.pressure.value*.01)
-	var landing=Landing.sample(s,origin,m.aim_at,minf(.85,score),s.rng.randf(),m.identity,level,false,m)
+	score=minf(.89,score)
+	var draw=s.rng.randf()
+	var landing=Landing.sample(s,origin,m.aim_at,score,draw,m.identity,level,false,m,rest)
+	landing=Landing.intercept(s,target,tip,landing,draw/maxf(.000001,score))
 	var path=Landing.flight(s,m,tip,landing,level)
 	var success=path.surface==Landing.ACTOR
 	landing=Vector4(path.end.x,path.end.y,path.end.z,path.surface)

@@ -1,5 +1,6 @@
 """Original procedural diorama. Run from the build directory (NumPy, SciPy, Pillow)."""
 import math,random,struct,json,os
+from village import outline, lanes, drives
 from pathlib import Path
 import numpy as np
 from scipy.ndimage import gaussian_filter, zoom, distance_transform_edt
@@ -176,8 +177,9 @@ for mesh in glb['meshes']:
  cast(p,186 if name=='Bocage' else 241)
 ao=Image.new('L',(N,N));dd=ImageDraw.Draw(ao)
 def vec(x,z):return (int(N*.5+x*k),int(N*.5+z*k))
-for x,z,w,d in land['buildings']+land['shelter']:
- dd.rectangle((vec(x-w*.5,z-d*.5),vec(x+w*.5,z+d*.5)),225)
+for i,(x,z,w,d) in enumerate(land['buildings']+land['shelter']):
+ angle=land['turns'].get(str(i),0)
+ dd.polygon([vec(*p) for p in outline(x,z,w,d,angle)],225)
 for v,x,z,s,a in roots:
  p=pieces[v][1].copy()*s
  X,Z=p[:,:,0].copy(),p[:,:,2].copy()
@@ -195,11 +197,14 @@ def noise(n):
 fine=noise(1090);clump=noise(335);rolling=noise(47)
 # Snow compressed in pairs of ruts. The road center stays slightly higher.
 wear=np.zeros((N,N),np.float32)
-for t,g in [(X-.292*Z-1.6*np.sin(Z*.09),1.12),(Z-1.6*np.sin(X*.045),1.25),(Z+62+np.sin(X*.058),1.),(Z-62+np.sin(X*.058),1.),(X+95+np.sin(Z*.092)*1.8,.88),(X-88+np.sin(Z*.085)*1.8,.88)]:
+main,cross=lanes(X,Z)
+for t,g in [(cross,1.12),(main,1.25),(Z+62+np.sin(X*.058),1.),(Z-62+np.sin(X*.058),1.),(X+95+np.sin(Z*.092)*1.8,.88),(X-88+np.sin(Z*.085)*1.8,.88)]:
  offset=np.abs(t+.121*rolling+.035*clump)
  d=np.abs(offset-g)
  a=.54*np.exp(-d*d*6.7)+.22*np.exp(-np.power((d-.52)*7.,2))+.28*np.exp(-offset*offset*.17)
  wear=np.maximum(wear,a)
+drive=drives(X,Z)+.22*rolling+.12*clump
+wear=np.maximum(wear,.38*np.exp(-np.power((drive-.74)*3.,2))+.26*np.exp(-drive*drive*.53))
 wear=np.maximum(wear,np.clip((3.41-np.abs(Z-82))*.293,0,.53))
 wear=np.clip(wear*(1.02+.125*clump+.084*fine+.076*rolling),0,1)
 packed=np.clip(np.stack([wear,light,occlusion],axis=2),0,1)

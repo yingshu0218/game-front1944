@@ -1,5 +1,6 @@
 """Original procedural diorama. Run from the build directory (NumPy, SciPy, Pillow)."""
 import math,random,struct,json,os
+from village import HOMES, YARDS, turn_faces, outline, lanes, drives, street, north, south
 from pathlib import Path
 import numpy as np
 from scipy.ndimage import gaussian_filter, zoom, distance_transform_edt
@@ -27,21 +28,11 @@ def hedge(x1,z1,x2,z2):
   a=R(.02,.98)
   grove(x1+(x2-x1)*a+R(-1,1),z1+(z2-z1)*a+R(-1,1),R(.46,1.04))
 # Village
-home(8,-13,15,8.5,6.6,2)
-home(-9,-12,8,7.5,5.6)
-home(-21,-10,8.5,6,6.4)
-home(-16,-23,10,5.4,3.8,1)
-home(24,-11,8,6,4.7)
-home(16,-26,9,6.4,5.8)
-home(27,-24,8,6,3.8,1)
-home(-29,10,9,6,4.4)
-home(-15,12,9,7,5.4)
-home(2,12,8,7,5.9)
-home(14,11,7,5,4.8)
-home(24,16,6.7,7,3.5,1)
-home(0,25,11,6,3.7,1)
-home(-18,26,8.4,5.5,5)
-for w in [(-19,-5,13),(-24,-20,7,1),(17,-17,9,1),(-7,16,12,1),(-19,18,12),(9,20,10),(19,7,9),(30,-10,8,1),
+angles={}
+for x,z,w,d,h,kind,deg in HOMES:
+ angles[len(houses)]=math.radians(deg)
+ home(x,z,w,d,h,kind)
+for w in [(-19,-5,13),(-24,-20,7,1),(19,-18,7,1),(-7,16,12,1),(-19,18,12),(5,21,8),(20,15,7,1),(32,-12,7,1),
           (-12,-58,11,1),(-32,-55,13),(15,69,14),(33,58,8,1),(-35,14,9,1)]:wall(*w)
 # Orchard & railway station
 home(-35,-67,12,7,4.5,1);home(-11,-73,8,6,4.4);home(-41,-58,5.3,4,3.4)
@@ -55,7 +46,7 @@ for x,z in [(-85,48),(78,-54),(101,58),(-112,-72),(-130,88),(139,-78),(-69,-128)
  home(x,z,10,6,4.8,1)
  home(x+R(10,14),z+R(7,14),8,5.5,4.6)
  wall(x,z+6,10)
-for x,z,s in [(-26,18,1.2),(-3,-8,1.1),(26,8,.95),(-17,-15,.7),(-8,26,1),(18,26,1),(33,-24,.9),(7,20,.75),(-10,6,1.1),(-39,6,1.12),(31,-6,1.12),(-22,-45,1.15),(-3,-67,1),(12,65,.93),(43,69,1.4)]:grove(x,z,s)
+for x,z,s in [(-26,18,1.2),(-4,-7,1.1),(23,8,.95),(-17,-15,.7),(-8,26,1),(18,26,1),(31,-24,.9),(7,23,.75),(-10,6,1.1),(-39,6,1.12),(31,-6,1.12),(-22,-45,1.15),(-3,-67,1),(12,65,.93),(43,69,1.4)]:grove(x,z,s)
 for x,z,l,d in [(-140,-28,66,0),(-62,-33,34,0),(-39,-45,25,0),(-5,-41,52,0),(63,-38,75,0),(-138,33,45,0),(-77,36,49,0),(-19,43,30,0),(28,35,38,0),(78,36,40,0),(-149,-83,44,0),(-90,-84,38,0),(3,-86,52,0),(74,-88,60,0),(-143,64,46,0),(-64,65,58,0),(55,68,64,0),(-72,-78,36,1),(-69,-30,20,1),(-50,16,13,1),(53,8,20,1),(57,-80,36,1),(72,45,20,1),(117,-77,28,1),(-126,42,18,1),(-102,-68,30,1),(-93,45,17,1),(-58,92,28,1),(41,86,42,1),(-112,89,21,1)]:
  hedge(x,z,x+l*(1-d),z+l*d)
 for i in range(230):
@@ -66,6 +57,9 @@ for i in range(95):
  x,z=R(-145,145),R(-106,106)
  if abs(z)<11 or abs(x)<32 or 77<z<89:continue
  grove(x,z,R(.52,1.12))
+for x,z,w,d,h,kind,deg in YARDS:
+ angles[len(houses)]=math.radians(deg)
+ home(x,z,w,d,h,kind)
 # Static geometry batches. All triangles get flat normals and per-vertex tints.
 pieces=[];faces=[];colors=[]
 def tone(c,a=1.):
@@ -362,6 +356,7 @@ for idx,(x,z,w,d,h,kind) in enumerate(houses):
   state=r.getstate();r.seed(947+idx)
   damaged(idx,x,z,w,d,h,col,roof)
   r.setstate(state)
+ turn_faces(faces,saved,x,z,angles.get(idx))
 flush('Masonry')
 # Railway & telegraph 
 for z in [80.8,83.5]:
@@ -376,13 +371,13 @@ for x,z in [(45,74),(-47,75),(122,75)]:
  rod((x,9.33,z),(x,10.6,z),2.62,.06,(79,76,68),14);block(x,z,4,4)
 for x in range(-162,163,18):
  for t in [-1,1]:
-  z=4+t*.76
+  z=4.7+street(x)+t*.76
   if x<162:
    for j in range(4):
-    p=lambda a:(x+a*4.5,6.4-.8*sin(a*pi/4),z)
+    p=lambda a:(x+a*4.5,6.4-.8*sin(a*pi/4),z+(street(x+18)-street(x))*a/4)
     rod(p(j),p(j+1),.027,.027,(53,53,46),3)
   box(x,6.15,z,.14,.34,.15,(181,177,142))
- box(x,5.98,4,.17,.19,2.3,(71,56,44));rod((x,0,4),(x,6.66,4),.15,.095,(104,82,60))
+ box(x,5.98,4.7+street(x),.17,.19,2.3,(71,56,44));rod((x,0,4.7+street(x)),(x,6.66,4.7+street(x)),.15,.095,(104,82,60))
 caps={}
 for x,z,l,side in walls:
  caps[(x,z)]=[]
@@ -453,7 +448,7 @@ for index,(x,z,s) in enumerate(trees):
 flush("Orchard")
 for i in range(8600):
  x,z=R(-143,143),R(-107,107)
- if abs(z)<5 or abs(x-.25*z)<5 or abs(z-82)<4:continue
+ if abs(z-street(x))<5 or abs(x-(north if z<0 else south)(z))<4 or abs(z-82)<4:continue
  c=tone(C(['a3a457','8f914a','777a3e','a8a253','b5a866','998b4d']),R(.84,1.15))
  h=R(.09,.31)
  for j in range(3):
@@ -483,6 +478,7 @@ for x,z,rad in terraces:
 for idx,(x,z,w,d,h,kind) in enumerate(houses):
  if idx in RUINS:continue
  if abs(x)>146:continue
+ saved=len(faces)
  if kind==2:old_clock(x+5,z)
  for side in [-1,1]:
   for corner in [1,-1]:
@@ -493,6 +489,7 @@ for idx,(x,z,w,d,h,kind) in enumerate(houses):
     box(xx,v,zz,.171,.075,.174,tone('413f35'))
  for j in range(18):
   grit(x+R(-w*.5,w*.5),.008,z+d*.52+R(.06,.98),R(.28,.65))
+ turn_faces(faces,saved,x,z,angles.get(idx))
 # Broken handcarts, wheels, split boards, tied parcels, old barrels.
 def wheel(x,y,z,rad):
  for j in range(14):
@@ -538,12 +535,12 @@ for i in range(1920):
   x=a+(X0-a)*t+(delta if X0==a else .0)
   z=b+(Z0-b)*t+(delta if Z0==b else .0)
  elif i<1190:
-  x=R(-122.,121.);z=1.6*sin(x*.045)+C([-1,1])*R(4.12,6.)
+  x=R(-122.,121.);z=street(x)+C([-1,1])*R(4.12,6.)
  elif i<1550:
   x=R(-58.,12.);z=-62.-sin(x*.058)+C([-1,1])*R(2.93,6.)
  else:
   x=R(-88.,90.);z=R(-63.,69.)
-  if abs(z)<5.4 or abs(x-.28*z)<4.4:continue
+  if abs(z-street(x))<5.4 or abs(x-(north if z<0 else south)(z))<4.4:continue
  kind=C(['a29149','838642','787932','8a8038','afa95e','73803e'])
  for k in range(6):
   xx=x+R(-.57,.57);zz=z+R(-.57,.57)
@@ -586,7 +583,7 @@ for i,(name,p,co) in enumerate(pieces):
 gl['buffers']=[{'byteLength':len(blob)}]
 js=json.dumps(gl).encode();js+=b' '*(-len(js)%4)
 (out/'bocage.glb').write_bytes(struct.pack('<4s4I',b'glTF',2,28+len(js)+len(blob),len(js),0x4e4f534a)+js+struct.pack('<2I',len(blob),0x004e4942)+blob)
-(out/'land.json').write_text(json.dumps({'buildings':solid,'shelter':shelter,'trees':[[x,z,s] for x,z,s in trees if abs(x)<150 and abs(z)<111]}))
+(out/'land.json').write_text(json.dumps({'buildings':solid,'turns':angles,'trim':[[*b,angles.get(i,0)] for i,b in enumerate(houses) if i not in RUINS and abs(b[0])<146],'shelter':shelter,'trees':[[x,z,s] for x,z,s in trees if abs(x)<150 and abs(z)<111]}))
 
 # Procedural soil material, ambient occlusion, and roads.
 N=3072;W=432.;k=N/W
@@ -595,11 +592,14 @@ X=axis[None,:];Z=axis[:,None]
 def noise(n):
  return zoom(rng.normal(size=(n,n)).astype('f'),N/n,order=1)
 fine=noise(1170);clump=noise(240);cloud=noise(55);warp=noise(24)
-cross=np.abs(X-.292*Z-1.6*np.sin(Z*.09))+clump*.11+fine*.075
-main=np.abs(Z-1.6*np.sin(X*.045))+clump*.11+fine*.075
+main,cross=lanes(X,Z)
+cross=np.abs(cross)+clump*.11+fine*.075
+main=np.abs(main)+clump*.11+fine*.075
 branch=np.minimum(np.abs(Z+62+np.sin(X*.058)),np.abs(Z-62+np.sin(X*.058)))+clump*.15+fine*.116
 perp=np.minimum(np.abs(X+95+np.sin(Z*.092)*1.8),np.abs(X-88+np.sin(Z*.085)*1.8))+clump*.1+fine*.08
 lines=np.minimum(np.minimum(main*.79,cross*.95),np.minimum(branch*1.1,perp*1.37))
+drive=drives(X,Z)+clump*.21+fine*.066
+lines=np.minimum(lines,drive*1.67+.49)
 terrain=np.zeros((N,N,3),dtype='f')
 def mix(c,f):
  a=np.clip(f,0,1)
@@ -617,6 +617,7 @@ mix([100,112,58],1.-(lines-3)*.65)
 mix([154,128,88],(3.1-lines)*1.49)
 mix([179,146,101],np.maximum(0,(2.21-lines))*.6)
 tracks=np.minimum(np.minimum(abs(main-1.25),abs(cross-1.12)),np.minimum(abs(branch-1),abs(perp-.88)))
+tracks=np.minimum(tracks,abs(drive-.74)*1.35)
 mix([100,73,55],.83-tracks*2.76)
 mix([94,80,56],.46-np.abs(tracks-.42)*2.65)
 mix([161,136,97],(.21-np.abs(tracks-.33))*3.25)
@@ -625,8 +626,8 @@ mix([121,115,98],(3.6-abs(Z-82)+fine*.12)*1.38)
 ao=Image.new('L',(N,N));dd=ImageDraw.Draw(ao)
 def vec(x,z):return (int(N*.5+x*k),int(N*.5+z*k))
 def rect(x,z,w,d,v):dd.rectangle((vec(x-w*.5,z-d*.5),vec(x+w*.5,z+d*.5)),v)
-for x,z,w,d in solid:
- rect(x,z,w+.45,d+.45,205)
+for i,(x,z,w,d) in enumerate(solid):
+ dd.polygon([vec(*p) for p in outline(x,z,w+.45,d+.45,angles.get(i,0))],205)
 for x,z,w,d in shelter:rect(x,z,w,d,147)
 for x,z,s in trees:dd.ellipse([vec(x-s*1.85,z-s*1.85),vec(x+s*1.85,z+s*1.85)],int(R(65,118)))
 mask=np.asarray(ao).astype('f')
@@ -663,7 +664,9 @@ for i,(x,z,w,d,h,kind) in enumerate(houses):
  xx,zz=vec(x,z)
  dx,dz=int(k*w*.85),int(k*d*1.1)
  b=np.s_[zz-dz:zz+dz,xx-dx:xx+dx]
- q=np.maximum(np.abs(X[:,xx-dx:xx+dx]-x)-w*.46,np.abs(Z[zz-dz:zz+dz,:]-z)-d*.54)
+ u=X[:,xx-dx:xx+dx]-x;v=Z[zz-dz:zz+dz,:]-z
+ a=angles.get(i,0)
+ q=np.maximum(np.abs(u*cos(a)+v*sin(a))-w*.46,np.abs(v*cos(a)-u*sin(a))-d*.54)
  debris[b]=np.maximum(debris[b],np.clip(.77-.31*q+.08*clump[b]+.09*fine[b],0,1))
 road=np.clip((3.45-lines)*1.39,.0,1.)
 wet=np.clip(.39-.108*tracks+.198*cloud+.163*clump+.032*fine+.193*road+.11*warp,.015,.98)

@@ -179,12 +179,15 @@ func site(s,j,helper,end:Vector2,seat=-1):
 	consider(s,j,helper,end,PackedVector2Array(),seat)
 	if score<old or seat<0:return
 	var b=s.behavior
-	var box:AABB=b.footprint[seat]
+	var shape=b.footprint[seat]
+	var yaw=.0 if shape is AABB else shape.angle
+	var box:AABB=shape if shape is AABB else shape.local
 	var middle=Vector2(box.position.x,box.position.z)+Vector2(box.size.x,box.size.z)*.5
 	var normal=b.normals[seat]
 	var tangent=normal.orthogonal()
-	var half=.5*(absf(tangent.x)*box.size.x+absf(tangent.y)*box.size.z)
-	var depth=.5*(absf(normal.x)*box.size.x+absf(normal.y)*box.size.z)
+	var axis=normal.rotated(-yaw).abs()
+	var half=.5*(axis.y*box.size.x+axis.x*box.size.z)
+	var depth=.5*(axis.x*box.size.x+axis.y*box.size.z)
 	for side in [-1.,1.]:
 		var edge=middle+tangent*(half+1.12)*side
 		var back=edge+normal*(depth+1.1)
