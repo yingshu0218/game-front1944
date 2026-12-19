@@ -189,30 +189,3 @@ for i,(first,decay) in enumerate([(.136,.262),(.053,.179)]):
     wash=(dust(131,870)+.67*dust(76,355)+.31*dust(460,2180))*env(decay,.036)
     tail=slap+.56*room(hit,decay)+.49*wash
     output('film_tail'+str(i),shift(np.tanh(tail),first),1.38 if not i else 1.04,.84)
-# A wet smack, a loose spray, then individual drops falling back.
-splash=dust(628,8700)*env(.024,.00012)+.77*note(168,.025,426)
-splash+=.45*dust(120,1400)*env(.051,.004)+.37*dust(1900,12600)*env(.051,.023)
-for _ in range(33):
-    f=rng.uniform(630,3100)
-    drop=note(f,rng.uniform(.002,.012),-.38*f)+.35*dust(1000,6200)*env(.006)
-    splash+=shift(drop,rng.uniform(.041,.29))*rng.uniform(.04,.25)
-output('film_water',np.tanh(.79*splash),.36,.88)
-
-# Quiet lap and trickle at the edge of the thaw. Crossfade the last
-# quarter second over the beginning to loop without a click.
-rng=np.random.default_rng(490728)
-n=4*sr
-over=sr//4
-t=np.arange(n+over)/sr
-brook=dust(175,1250)*.46+dust(580,4900)*.23+dust(3700,9400)*.073
-brook*=.78+.11*np.cos(t*6)+.07*np.sin(t*17)+.08*np.sin(t*3)
-for i in range(288):
-    f=rng.uniform(490,2450)
-    decay=rng.uniform(.005,.032)
-    a=int(rng.uniform(.0,n+over))
-    u=t[:min(len(t)-a,int(sr*decay*6))]
-    bubble=np.sin(2*np.pi*f*u*(1.+2.8*u))*(1.-np.exp(-u/.001))*np.exp(-u/decay)
-    brook[a:a+len(u)]+=bubble*rng.uniform(.23,1.28)
-fade=np.linspace(.0,np.pi*.5,over)
-brook[:over]=brook[:over]*np.sin(fade)+brook[n:]*np.cos(fade)
-write(folder/'film_brook.wav',sr,(brook[:n]/max(abs(brook))*25500).round().astype('<i2'))

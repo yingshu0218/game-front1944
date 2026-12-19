@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled, specular_schlick_ggx;
 #include "res://src/fall_motion.gdshaderinc"
+#include "res://src/dressing.gdshaderinc"
 uniform float winter=0.;
 uniform vec3 weather=vec3(1.,0.,0.);
 uniform float elapsed=0.;
@@ -175,6 +176,10 @@ void vertex(){
 	float prone_input=layer.y;
 	float prone=smoothstep(.012,.98,prone_input);
 	vec4 strike=texelFetch(pose_palette,ivec2(24,row),0);
+	vec4 stain_data=texelFetch(pose_palette,ivec2(25,row),0);
+	vec3 site=place_injury(VERTEX,limb,hurt_side,round(strike.x*255.),stain_data);
+	injury_state=stain_data*site.z;
+	injury_uv=site.xy;
 	vec3 hit_turn=hit_rotation(strike,recoil0,hurt_side,prone);
 	vec2 slip=grip_loss(strike,hurt_side,prone);
 	float weak_leg=float(round(strike.x*255.)==2.)*strike.y;
@@ -1303,6 +1308,7 @@ void fragment(){
 		ar-=wet*(fabric>2.5?.22:.077);
 		tone+=wet*rim*vec3(.032,.052,.065);
 	}
+	tone=wound_colour(tone,fleck,injury_state,injury_uv);
 	ALBEDO=max(tone,vec3(.004));
 	ROUGHNESS=ar;
 	SPECULAR=gloss;

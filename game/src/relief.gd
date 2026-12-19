@@ -25,6 +25,7 @@ class Job:
 	var transferred=false
 	var lowering_alone=false
 	var delivered=false
+	var mobile=false
 	var center=Vector2.ZERO
 	var previous=Vector2.ZERO
 	var destination=Vector2.INF
@@ -38,6 +39,7 @@ class Job:
 	var waiting=0
 	var prepared=0
 	func title():
+		if mobile:return "就近包扎" if phase==TEND else "靠近轻伤员"
 		if phase==TEND and delivered:return "转移后急救"
 		if phase==PULL and drag.shield==Evac.FREE:return "拖离火线"
 		return LABEL[phase]
@@ -71,6 +73,7 @@ func free_member(m):
 	m.detour.clear()
 
 func end_job(s,j):
+	if j.patient.bleeding and j.patient.bandage_job==j.id:s.Injury.interrupt(j.patient)
 	for m in j.crew:
 		if m.job==j.id:free_member(m)
 	if j.patient.job==j.id:free_member(j.patient)
@@ -96,6 +99,7 @@ func cancel(s,u):
 	u.aid_after=s.tick+14
 
 func phase(s,j,p):
+	if j.phase==TEND and p!=TEND and j.patient.bleeding:s.Injury.interrupt(j.patient)
 	j.phase=p
 	j.since=s.tick
 	j.prepared=0
@@ -345,7 +349,11 @@ func drag_step(s,j,elapsed:int):
 func update(s,j):
 	var u=j.squad
 	var p=j.patient
-	if p.lost or p.wounded<=0. or u.aboard or u.waiting or u.retreat>0. or u.entrench>0. or (not u.path.is_empty() and not u.auto) or not s.units.has(u) or not s.units.has(j.host):
+	if j.mobile:
+		p.attended=false
+		p.treated=false
+	var invalid=not mobile_safe(s,j.host,p) if j.mobile else p.wounded<=0.
+	if p.lost or invalid or u.aboard or u.waiting or u.retreat>0. or u.entrench>0. or (not u.path.is_empty() and not u.auto) or not s.units.has(u) or not s.units.has(j.host):
 		end_job(s,j)
 		return
 	j.previous=j.center
@@ -382,12 +390,12 @@ func update(s,j):
 			# Kneel and reach during the last two ticks of settling. Credit
 			# that time only if the medic stays at the same pickup point.
 			# Do not rotate, lift, heal or move a falling patient.
-			if p.down<1.:
+			if not j.mobile and p.down<1.:
 				if j.drag and p.down>=.8:j.prepared=mini(2,j.prepared+1)
 				return
 			# Check the actual pickup point again after the approach. A
 			# casualty can be screened, or a new threat can arrive meanwhile.
-			if u.kind==s.Roster.AID and not j.bed and not j.transferred and not j.checked:
+			if u.kind==s.Roster.AID and not j.mobile and not j.bed and not j.transferred and not j.checked:
 				j.checked=true
 				var source=Evac.direction(s,j.host,p)
 				var helper=j.crew[0]
@@ -442,7 +450,7 @@ func update(s,j):
 		var medic=j.crew[0]
 		# A new grenade or a shot at the medic can invalidate a previously
 		# protected treatment position. Only re-route once per rescue.
-		if u.kind==s.Roster.AID and not j.reconsidered:
+		if u.kind==s.Roster.AID and not j.mobile and not j.reconsidered:
 			var danger=Vector2.INF
 			if medic.notice_until>s.tick and medic.notice_origin.is_finite() and medic.hit_tick>=j.since:
 				danger=medic.notice_origin
@@ -461,6 +469,10 @@ func update(s,j):
 			p.attended=true
 			s.Reactions.together(s,medic,p)
 			p.treated=u.kind==2
+			if p.treated:
+				if medic.hit_tick+3>=s.tick or medic.avoiding():
+					s.Injury.interrupt(p)
+				else:s.Injury.dress(p,j.id,s.tick)
 			medic.job_face=(p.at-medic.at).angle()
 		else:
 			medic.job_spot=bedside(s,j.center,medic.at,j.source)
@@ -484,6 +496,45 @@ func make_room(s,m,desired:Vector2)->Vector2:
 	m.yielding=false
 	return desired
 
+func mobile_safe(s,host,p)->bool:
+	return p.bleeding and available(p) and not p.helping and not p.avoiding() and not p.cast and p.notice_until<=s.tick and p.hit_tick+9<s.tick and not host.aboard and not host.waiting and host.retreat<=0. and host.path.is_empty() and s.injuries[host.team]==0 and not Evac.blast_zone(s,p.at)
+
+# Walking wounded keep their place. Only a free medic close by and with a
+# clear path can tend them. Any downed casualty pre-empts this work.
+func dress_nearby(s,u):
+	if u.medwork or not u.auto or u.aboard or u.waiting or u.retreat>0. or u.entrench>0. or u.aid_after>s.tick:return
+	for host in s.units:
+		if host.team!=u.team:continue
+		for p in host.people:
+			if not p.bleeding or p.job or p.speed>.15 or not mobile_safe(s,host,p):continue
+			var medic=best_helper(s,u,p.at,p)
+			if not medic or medic.at.distance_squared_to(p.at)>6.*6. or medic.notice_until>s.tick:continue
+			var j=Job.new()
+			j.mobile=true
+			j.id=serial
+			serial+=1
+			j.created=s.tick
+			j.squad=u
+			j.host=host
+			j.patient=p
+			j.center=p.at
+			j.crew=[medic]
+			medic.job_spot=bedside(s,p.at,medic.at)
+			medic.job_face=(p.at-medic.at).angle()
+			medic.job=j.id
+			medic.hand=1
+			p.job=j.id
+			p.assigned_medic=true
+			p.job_spot=p.at
+			p.job_face=medic.job_face+PI
+			s.contact_system.release(p,s.tick+3)
+			u.medwork+=1
+			u.care=true
+			u.path.clear()
+			phase(s,j,MEET)
+			jobs.append(j)
+			return
+
 func step(s):
 	for u in s.units:
 		u.tasks.clear()
@@ -493,7 +544,9 @@ func step(s):
 				m.attended=false
 	lanes.clear()
 	for k in range(jobs.size()-1,-1,-1):update(s,jobs[k])
-	if s.injuries[0]+s.injuries[1]==0:return
+	if s.tick%6==0:
+		for u in s.units:
+			if u.kind==s.Roster.AID and s.injuries[u.team]==0:dress_nearby(s,u)
 	for u in s.units:
 		if u.kind==2:assign(s,u)
 	for u in s.units:
@@ -505,6 +558,6 @@ func step(s):
 func finish(s):
 	for k in range(jobs.size()-1,-1,-1):
 		var j=jobs[k]
-		if j.patient.lost or j.patient.wounded<=0.:
+		if j.patient.lost or (not j.patient.bleeding if j.mobile else j.patient.wounded<=0.):
 			if not j.patient.lost and j.delivered:saves[j.squad.team]+=1
 			end_job(s,j)

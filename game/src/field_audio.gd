@@ -9,8 +9,6 @@ const FORE=12
 const VOICES=40
 const RETURNS=6
 const MIX="Field_Combat"
-const Water=preload("res://src/runoff.gd")
-const WATER_HIT=preload("res://assets/foley/film_water.wav")
 const PRESSURE=preload("res://assets/foley/film_press.wav")
 const TAILS=[preload("res://assets/foley/film_tail0.wav"),preload("res://assets/foley/film_tail1.wav")]
 const THUNDER=[preload("res://assets/foley/steel0.wav"),preload("res://assets/foley/steel1.wav")]
@@ -207,10 +205,6 @@ func strike(view,clock,path):
 			last_fabric=clock
 		return
 	if clock-last_chip<.064:return
-	if path.surface==Landing.FLOOR and Water.wet(Vector2(path.end.x,path.end.z)):
-		emit(false,WATER_HIT,-10.5-.74*gap,.9+.024*(path.seed_value%10),side)
-		last_chip=clock
-		return
 	var hard=path.material in [Materials.STONE,Materials.HOUSE]
 	var pitch=[.84,1.04,.73,.94,.96][path.material]+.021*(path.seed_value%10)
 	var gain=-10.7 if hard else (-16. if path.material==Materials.LEAVES else -12.7)

@@ -1,6 +1,6 @@
 extends Node3D
 ## Two mesh densities per uniform share a single procedural pose layout.
-const ROW_BYTES=100
+const ROW_BYTES=104
 const ThrowMesh=preload("res://src/grenade_mesh.gd")
 const Response=preload("res://src/reaction_motion.gd")
 const Reactions=preload("res://src/companions.gd")
@@ -239,7 +239,9 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 			if d>radius*radius:continue
 			# Whole foreground silhouettes are culled, never slices through
 			# a face or arm. Movement, jobs and the selected unit stay intact.
-			if subject!=null and subject!=m and companion!=m:
+			# Keep the actual rescuers and patient together in the close
+			# shot, even when the medic kneels between them and the lens.
+			if subject!=null and subject!=m and companion!=m and (subject.job==0 or subject.job!=m.job):
 				if occludes_subject(m.visible_at(alpha)):continue
 			var idx=u.team*3+u.kind+(6 if d<detail*detail else 0)
 			if counts[idx]>=320:continue
@@ -379,6 +381,7 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 			Reactions.write_pose(pixels,w,m,p,angle,pose_time,down,id,width)
 			sim.Injury.write_pose(pixels,w,m,pose_time)
 			sim.Injury.write_strike(pixels,w,m,pose_time,down)
+			sim.Injury.write_wound(pixels,w,m,pose_time)
 			Response.write(pixels,w,m,alpha)
 			if idx>=6 and (move.x>.02 or rest>.0) and pose.y<.34:
 				var right=Footing.anchor(m.right_plant,stride,1,move.y,p,angle,width)

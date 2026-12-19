@@ -48,12 +48,16 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 - `fire_trails.gd` 把人体命中的织物碎屑和声音与环境弹痕分开。首次触地事件记录固定的地面位置，`shot_impact.gdshader` 据此绘制少量渗开的血迹。重新开局清空旧记录。
 - `impact_test.gd` 验证命中方向和时序、动作权重、触地时刻、声音去重、地面痕迹、阵亡姿势留存及重开清理。
 
-## 地表与声场
+## 出血、包扎与声场
 
-- `runoff.gd` 沿村道生成融雪水面。水纹、足迹、落点判断与流水声共用同一条水道轮廓。着色器使用模拟时钟，保留最近 12 个水面扰动。
+- `simulation.gd` 为每个士兵保存出血状态、包扎任务和完成时间。`injury.gd` 只在实际受伤时重新开启出血，新的伤口会清除此前的包扎记录。伤口表现由弹道抵达时间驱动，不叠加伤害。
+- `relief.gd` 在医疗组的 TEND 阶段检查距离、遮挡和中断。连续接触 18 个模拟步才完成包扎。普通照护与转运不会清除出血。空闲医疗兵只在本方没有倒地伤员时就近照顾能走动的伤员，遇到新的救护任务立即让位。
+- 两档步兵模型通过姿态纹理的第 26 个像素和 `dressing.gdshaderinc` 显示伤口与敷料。近景跟拍会保留同一救护任务的人员。
+- `fire_trails.gd` 在每个模拟步采样伤员的位置。地面有 256 个血迹槽位和 384 个血滴槽位。移动、上担架、阵亡或包扎完成时封存原地血迹的扩散时长，`shot_impact.gdshader` 只继续更新颜色。直接阵亡会留下有限的残余渗血。暂停与重复绘制不会额外生成血滴。
 - `contact.gd` 在伤害结算后给实际命中的弹道记录反应强度。血雾持续约 0.3 秒，远景会简化。拖行血滴按路程采样，单独使用 384 个循环槽位。所有随机外观由已有事件派生，不消耗战斗随机数。
 - `field_audio.gd` 为近处枪声叠加低频，按射手位置选择村内或旷野回声。远处枪声最多延迟 0.52 秒，独立于弹道经过和命中声音。近处爆炸后，战斗总线逐渐恢复音量与高频。音效由 `foley.py` 合成，工程已带音频文件。
-- `effects_test.gd` 检查入水与干地落点、血雾、拖痕、声音延迟、爆炸后听觉恢复、暂停和重开。
+- `effects_test.gd` 检查落点、血雾、声音延迟、爆炸后听觉恢复、暂停和重开。
+- `bleeding_test.gd` 检查包扎中断、再受伤、拖行与担架、原地血迹封存、轻伤救护优先级和真实遭遇战。
 
 ## 掩体方向
 
@@ -129,7 +133,7 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 ```sh
 godot --headless --path game --import
 godot --headless --path game --script res://src/verify.gd
-for name in tactics_test encounter_ui_test default_behavior_test injury_test formation_test spacing_test grenade_test infantry_response_test medevac_test range_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test collapse_test continuity_test scatter_test landing_test balance_test footing_test passage_test wall_route_test suppression_test cover_priority_test impact_test effects_test
+for name in tactics_test encounter_ui_test default_behavior_test injury_test formation_test spacing_test grenade_test infantry_response_test medevac_test range_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test collapse_test continuity_test scatter_test landing_test balance_test footing_test passage_test wall_route_test suppression_test cover_priority_test impact_test effects_test bleeding_test
 do
     godot --headless --path game --script "$PWD/$name.gd"
 done

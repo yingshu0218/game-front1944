@@ -49,7 +49,6 @@ const CLOTH=preload("res://assets/rustle.wav")
 const SLOSH=preload("res://assets/wetstep.wav")
 var rain_bed=AudioStreamPlayer.new()
 var hearth=AudioStreamPlayer.new()
-var brook=AudioStreamPlayer.new()
 var heard_person=null
 var heard_step=-1
 var last_posture=0.
@@ -68,12 +67,9 @@ func _ready():
 	wind.play()
 	add_child(rain_bed)
 	add_child(hearth)
-	add_child(brook)
-	brook.stream=preload("res://assets/foley/film_brook.wav")
-	brook.playback_type=AudioServer.PLAYBACK_TYPE_STREAM
 	rain_bed.stream=preload("res://assets/shower.ogg")
 	hearth.stream=preload("res://assets/hearth.ogg")
-	for bed in [rain_bed,hearth,brook]:
+	for bed in [rain_bed,hearth]:
 		bed.volume_db=-65.
 		bed.play()
 	for i in 12:
@@ -132,7 +128,6 @@ func footfalls(alpha):
 	if heard_person==member:
 		if step0!=heard_step and member.walking.x>.46 and member.last_pace>.17:
 			if pose>.57:cue(CLOTH,-18.,randf_range(.85,1.08))
-			elif f.runoff.wet(member.at):cue(SLOSH,-10.-.25*f.zoom,randf_range(.9,1.17))
 			elif f.season.winter:cue(FOOT[posmod(step0,3)],-9.5-.21*f.zoom,randf_range(.67,.75))
 			elif f.skies.weights.y>.5:cue(SLOSH,-12.-.31*f.zoom,randf_range(.85,1.17))
 			else:cue(FOOT[posmod(step0,3)],-15.-.26*f.zoom+member.walking.y*2.,randf_range(.88,1.09))
@@ -149,8 +144,6 @@ func mix_scene(dt):
 	var fire=gain*nearby*(1.-.79*overhead)*(1.-.55*sky.y)
 	wind.volume_db=(-10.+4.7*sky.y-2.*sky.z) if f.season.winter else -9.-7.*sky.y-3.5*sky.z
 	hearth.volume_db=move_toward(hearth.volume_db,linear_to_db(.002+.61*fire),dt*61.)
-	var current=f.runoff.level(f.focus,f.zoom) if not paused and not menu and confirm=="" else .0
-	brook.volume_db=move_toward(brook.volume_db,linear_to_db(.0004+.115*current),dt*75.)
 	rain_bed.volume_db=linear_to_db(.001+gain*(.61-.23*overhead)*sky.y*(.0 if f.season.winter else 1.))
 
 func silence():
@@ -158,7 +151,6 @@ func silence():
 	music.stop()
 	wind.stop()
 	hearth.stop()
-	brook.stop()
 	rain_bed.stop()
 	for c in cues:c.stop()
 
@@ -178,7 +170,7 @@ func render_events(audible=true):
 				thud_time=.25
 		elif event[0]=="drop":
 			f.ground_contact(event[1],event[5])
-			f.bursts.fire.ground_mark(event)
+			if s.winner>=0 and s.aftermath>.0:f.bursts.fire.ground_mark(event)
 		elif audible and event[0]=="cloth" and f.zoom<10. and f.focus.distance_squared_to(event[1])<10.:
 			cue(CLOTH,-15.,event[2])
 		elif event[0]=="aid":f.healed(event[1])
@@ -588,9 +580,9 @@ func handle(key):
 	if key not in ["pause","step","speed"]:cue(CLICK,-14.)
 
 func step_once():
+	var first=s.events.size()
 	s.step()
-	for j in s.relief.jobs:
-		f.bursts.fire.drag_trace(j.patient,s.tick,s.STEP)
+	f.bursts.fire.bleeding_step(s,first)
 	if view==CARE:seek_care()
 	elif view==PERSON and f.actor.lost and s.tick>=f.actor.fall+6:watch_person(1)
 	elif view==SQUAD and unit().total()==0:overview()

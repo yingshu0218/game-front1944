@@ -377,6 +377,8 @@ func readout():
 		head+="   /   "+Org.call_sign(m)+"   ·   "+m.duty
 		text=Model.Pose.label(u,m)
 		if not m.lost:text+="     "+Org.condition(m)
+		var bleeding=Model.Injury.blood_status(m)
+		if bleeding!="":text+="     "+bleeding
 		if m.kit!=Org.BAG and not m.lost and m.wounded<=0.:
 			text+="     射程 %.0f"%Model.Gear.REACH[m.kit]
 			if s.tick-m.fired<24 and m.last_span>.0:
@@ -386,6 +388,8 @@ func readout():
 		if j:
 			head=NAMES[j.squad.team]+"   /   "+Org.title(j.squad)+"   ·   "+j.title()
 			text=Org.title(j.host)+"伤员     参与救护 %d 人"%j.crew.size()
+			var bleeding=Model.Injury.blood_status(j.patient)
+			if bleeding!="":text+="     "+bleeding
 			if j.drag and j.phase==s.Relief.PULL:
 				text+="     还需移动 %.1f"%(j.drag.length-j.drag.walked)
 		else:

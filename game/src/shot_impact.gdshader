@@ -49,24 +49,28 @@ void fragment(){
 		ALBEDO=mix(vec3(.33,.051,.038),vec3(.111,.029,.018),smoothstep(.4,18.,age));
 		ALPHA=edge*mat*smoothstep(.0,.073,age)*(.892+.23*n);
 	}else if(cue.x<-.5){
-		// A small patch soaking into the surface after contact. Keep the
-		// irregular edge fixed as the darker centre slowly dries.
-		float spread=smoothstep(.01,4.44+seed,age);
-		float dry=smoothstep(2.,26.,age);
-		vec2 q=p+vec2(f,n)*.227;
-		float dist=length(q)+n*.28+f*.22;
-		float core=.115+.597*sqrt(spread);
-		float edge=1.-smoothstep(core-.17,core+.13,dist);
+		// Clamp growth at the time the supply stopped. Stains left behind
+		// by a moving casualty only age in colour from this point on.
+		float fed=max(.0,mat<.0 ? age : min(age,mat));
+		float spread=1.-exp(-fed/(5.5+1.8*seed));
+		float dry=mat<.0 ? .0 : smoothstep(.0,24.,age-mat);
+		float fold=texture(grain,UV*.024+drift.yx).r-.5;
+		vec2 q=p+vec2(f,n)*.27+vec2(fold*.22,.081*sin(p.x*7.+seed*18.));
+		float dist=length(q)+n*.31+f*.24+fold*.17;
+		float core=.08+.72*sqrt(spread);
+		float edge=1.-smoothstep(core-.117,core+.093,dist);
 		// Capillary tongues advance at slightly different speeds.
-		float run=smoothstep(.24,5.94-1.4*seed,age);
+		float run=1.-exp(-fed/(6.48-1.4*seed));
 		float y=q.y+.139*sin(q.x*6.1+seed*18.)+.091*n;
 		float lip=1.-smoothstep(.051,.156,abs(y)+.093*q.x);
 		float end=.16+.744*run;
 		lip*=smoothstep(.04,.24,q.x)*(1.-smoothstep(end-.057,end,q.x));
 		edge=max(edge,lip);
-		vec3 wet=mix(vec3(.376,.069,.044),vec3(.193,.022,.018),edge);
-		ALBEDO=mix(wet,vec3(.125,.053,.037),dry)+vec3(.052*f+.026*n);
-		ALPHA=edge*mat*smoothstep(.0,.49,age)*(.88+.128*n-.18*dry);
+		float pulse=(1.-smoothstep(.0,.6,dist))*(.5+.5*sin(fed*5.+seed*31.));
+		vec3 wet=mix(vec3(.421,.054,.029),vec3(.173,.012,.014),edge);
+		wet+=vec3(.072,.009,.005)*pulse;
+		ALBEDO=mix(wet,vec3(.111,.037,.027),dry)+vec3(.051*f+.022*n);
+		ALPHA=edge*smoothstep(.0,.22,fed)*(.96+.123*n-.16*dry);
 	}else if(cue.x<.5){
 		p.x+=.32*n+.16*f;
 		p.y+=.38*f-.14*n;
@@ -77,10 +81,6 @@ void fragment(){
 		ALBEDO=mix(dark,light,.55*lip+.14*f);
 		ALBEDO=mix(ALBEDO,vec3(.098,.081,.069),pit);
 		ALPHA=clamp((.45+n*.57+f*.57+pit*.79+lip*.37)*(1.-smoothstep(.52,.99,r)),0.,1.)*(1.-smoothstep(2.6,5.,age));
-	}else if(cue.x>7.5){
-		float r=length(p)+.47*n+.35*f;
-		ALBEDO=vec3(.742,.841,.922)+.24*f;
-		ALPHA=(1.-smoothstep(.107,.911,r))*(1.-age)*.78;
 	}else if(cue.x>4.5){
 		// Fine mist breaks apart in the air. Age is normalized separately
 		// for each of the overlapping lobes, not driven by wall time.

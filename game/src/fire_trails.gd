@@ -3,18 +3,15 @@ extends Node3D
 ## simulation clock drives travel, sound, debris, pause and single-step.
 const Landing=preload("res://src/shot_landing.gd")
 const Materials=Landing.Scenery
-const Water=preload("res://src/runoff.gd")
 const LIMIT=240
 const TTL=.94
 signal passing(view,clock,path,near)
 signal striking(view,clock,path)
-signal water_struck(at:Vector2,stamp:float,strength:float)
 
 class Round:
 	var path:Landing.Flight
 	var born:float
 	var hit:bool
-	var wet=false
 	var shooter:int
 	var origin:Vector2
 	var passed=false
@@ -28,7 +25,7 @@ var chips:MultiMesh
 var scars:MultiMesh
 var marks:MultiMesh
 var drops:MultiMesh
-var last_drag={}
+const Response=preload("res://src/reaction_motion.gd")
 var next_drop=0
 var next_mark=0
 var dust=ShaderMaterial.new()
@@ -65,7 +62,7 @@ func _ready():
 	clouds=batch(quad,dust,LIMIT*2)
 	chips=batch(BoxMesh.new(),grit,LIMIT*3,true)
 	scars=batch(quad,dust,LIMIT*2)
-	marks=batch(quad,dust,128)
+	marks=batch(quad,dust,256)
 	drops=batch(quad,dust,384)
 
 func reset():
@@ -73,23 +70,68 @@ func reset():
 	next_scar=0
 	next_mark=0
 	next_drop=0
-	last_drag.clear()
+	pools.clear()
+	slot_owner.clear()
+	trails.clear()
+	last_step=-1
 	for mm in [traces,clouds,chips,scars,marks,drops]:mm.visible_instance_count=0
 
-# One ground imprint at actual contact, independent of zoom or visibility.
-# The fixed ring also bounds memory when a patient recovers and falls again.
-func ground_mark(event):
-	var info=event[5]
-	var at:Vector2=info.mark
-	var seed0=float(hash(Vector2i(event[2],event[3]))&255)/255.
-	var axis=Vector2.from_angle(info.angle+(seed0-.5)*1.12)
-	var width=(1.34+.31*seed0)*(1. if info.fatal else .89)
-	var base=Basis(Vector3(axis.x,0.,axis.y)*width,Vector3(axis.y,0.,-axis.x)*width*.72,Vector3.UP)
+# Every pool is pinned to its original patch of terrain. The fourth channel
+# is the elapsed supply time, negative while fresh blood is still arriving.
+# Once sealed, the outline stays fixed and only the colour ages.
+class Pool:
+	var slot:int
+	var start:float
+	var seed_value:float
+	var anchor:Vector2
+	var fallen:bool
+	var supplied=-1.
+	func cue()->Color:
+		return Color(-1.,start,seed_value,supplied)
+
+var pools={}
+var slot_owner={}
+var trails={}
+var last_step=-1
+
+func seal(who:int,stamp:float):
+	if not pools.has(who):return
+	var p:Pool=pools[who]
+	p.supplied=maxf(.0,stamp-p.start)
+	marks.set_instance_custom_data(p.slot,p.cue())
+	pools.erase(who)
+	slot_owner.erase(p.slot)
+
+func pool(who:int,at:Vector2,angle:float,stamp:float,anchor:Vector2,fallen:bool,fatal:bool):
+	seal(who,stamp)
 	var k=next_mark%marks.instance_count
-	marks.set_instance_transform(k,Transform3D(base,Vector3(at.x,.021+.002*seed0,at.y)))
-	marks.set_instance_custom_data(k,Color(-1.,event[3]*.1,seed0,1. if info.fatal else .82))
+	# Recycle dried patches before a living casualty's active pool.
+	for i in marks.instance_count:
+		if not slot_owner.has(k):break
+		k=(k+1)%marks.instance_count
+	if slot_owner.has(k):seal(slot_owner[k],stamp)
+	var key=float(hash(Vector2i(who,roundi(stamp*10.)))&255)/255.
+	var axis=Vector2.from_angle(angle+(key-.5)*1.12)
+	var width=(2.54+.44*key) if fallen else (.74+.23*key)
+	var base=Basis(Vector3(axis.x,0.,axis.y)*width,Vector3(axis.y,0.,-axis.x)*width*.76,Vector3.UP)
+	marks.set_instance_transform(k,Transform3D(base,Vector3(at.x,.021+.002*key,at.y)))
+	var p=Pool.new()
+	p.slot=k
+	p.start=stamp
+	p.seed_value=key
+	p.anchor=anchor
+	p.fallen=fallen
+	if fatal:p.supplied=5.3+1.7*key
+	marks.set_instance_custom_data(k,p.cue())
 	next_mark+=1
 	marks.visible_instance_count=mini(next_mark,marks.instance_count)
+	if not fatal:
+		pools[who]=p
+		slot_owner[k]=who
+
+func ground_mark(event):
+	var info=event[5]
+	pool(event[2],info.mark,info.angle,event[3]*.1,event[1],true,info.fatal)
 
 func fleck(at:Vector2,axis:Vector2,span:float,stamp:float,key:float):
 	var k=next_drop%drops.instance_count
@@ -99,23 +141,65 @@ func fleck(at:Vector2,axis:Vector2,span:float,stamp:float,key:float):
 	next_drop+=1
 	drops.visible_instance_count=mini(next_drop,drops.instance_count)
 
-# Sample real drag motion once per step. A stopped patient, a stretcher or
-# completed treatment cannot produce a row of repeated marks in one place.
-func drag_trace(m,tick:int,step:float):
-	if not m.dragged or m.on_bed or m.lost or m.wounded<=.0 or m.treated or m.attended:
-		last_drag.erase(m.identity)
+# Advance once per simulation tick even when several are drawn together.
+# Never use zoom, redraws or a random combat roll to create a trace.
+func bleeding_step(s,first:int=0):
+	if s.tick==last_step:return
+	last_step=s.tick
+	for i in range(first,s.events.size()):
+		var e=s.events[i]
+		if e[0]=="drop":
+			ground_mark(e)
+			trails.erase(e[2])
+			if pools.has(e[2]):pools[e[2]].anchor=Vector2.INF
+	for u in s.units:
+		for m in u.people:
+			if not m.bleeding and not pools.has(m.identity) and not trails.has(m.identity):continue
+			bleed(m,s.tick,s.STEP)
+
+func bleed(m,tick:int,step:float):
+	var who=m.identity
+	var stamp=tick*step
+	if not m.bleeding or m.lost or m.on_bed:
+		seal(who,stamp)
+		trails.erase(who)
 		return
-	var prev=last_drag.get(m.identity)
-	if prev==null or prev[1]!=m.hit_tick:
-		last_drag[m.identity]=[m.at,m.hit_tick]
+	if tick<m.hit_tick+m.hit_delay:return
+	var prone=m.wounded>.0
+	var point=m.at
+	var facing=Vector2.from_angle(m.heading)
+	var axis=facing.orthogonal()*m.wound_side
+	if prone:
+		if m.down<1. and not pools.has(who):return
+		var slide=Response.ground_pose(m,m.down)*(1.-m.job_height)
+		var hip=m.at+Vector2(slide.x,slide.y).rotated(m.heading)*1.14
+		point=Response.ground_contact(m,hip).mark
+	else:
+		point+=axis*(.15 if m.wound_zone==0 else .27)
+	if pools.has(who):
+		var p:Pool=pools[who]
+		if not p.anchor.is_finite():p.anchor=m.at
+		if p.fallen==prone and p.anchor.distance_squared_to(m.at)<.084:return
+		seal(who,stamp)
+	if not trails.has(who):trails[who]=[m.at,tick,tick]
+	var trail=trails[who]
+	var offset=m.at-trail[0]
+	var travel=offset.length()
+	if m.at.distance_squared_to(m.prev)>.0004:
+		trail[1]=tick
+	elif (prone and not m.dragged and m.down>=1.) or tick-trail[1]>=9:
+		pool(who,point,m.heading,stamp,m.at,prone,false)
+		trails.erase(who)
 		return
-	var origin:Vector2=prev[0]
-	var key=float(hash(Vector2i(m.identity,tick))&255)/255.
-	if m.at.distance_squared_to(origin)<.26+.23*key:return
-	var axis=origin.direction_to(m.at)
-	var fade=1.-.68*smoothstep(24.,146.,tick-m.hit_tick)
-	fleck(origin+axis.orthogonal()*(key-.5)*.23,axis,(.31+.25*key)*fade,tick*step,key)
-	prev[0]=m.at
+	var key=float(hash(Vector2i(who,tick))&255)/255.
+	var gap=(.35+.21*key) if prone else (.54+.44*key)
+	if tick<trail[2] or travel<gap:return
+	var dir=offset.normalized() if travel>.01 else facing
+	var size=(.48+.28*key) if prone else (.32+.27*key)*(.61+.39*m.hit_weight)
+	fleck(point+axis*(key-.5)*.22,dir,size,stamp,key)
+	trail[0]=m.at
+	trail[1]=tick
+	trail[2]=tick+(2 if prone else 3+int(4.*key))
 
 func remember(e,audible:bool):
 	var round0=Round.new()
@@ -123,7 +207,6 @@ func remember(e,audible:bool):
 	round0.born=e[6]*.1-round0.path.lead
 	round0.hit=e[5]
 	var path=round0.path
-	round0.wet=path.surface==Landing.FLOOR and Water.wet(Vector2(path.end.x,path.end.z))
 	round0.shooter=e[9]
 	round0.origin=e[1]
 	round0.audible=audible
@@ -248,25 +331,6 @@ func mist(path:Landing.Flight,age:float,key:float,lite:bool):
 		chips.set_instance_color(n,Color("78241e"))
 		chips.visible_instance_count=n+1
 
-func splash(path:Landing.Flight,age:float,key:float):
-	if age>=.41:return
-	var t=age/.41
-	var axis=path.muzzle.direction_to(path.end)
-	var base=path.end+axis*age*.6
-	var h=(.31+.22*key)*sin(PI*sqrt(t))
-	cloud(path,base+Vector3.UP*(.07+.55*h),.246+.35*t,.16+h,8,t,key)
-	for i in 6:
-		var k=chips.visible_instance_count
-		if k>=chips.instance_count:break
-		var angle=i*2.4+key*6.28
-		var speed=1.07+1.15*absf(cos(angle))
-		var p=base+Vector3(cos(angle)*.86,speed-age*5.3,sin(angle)*.86)*age
-		if p.y<.026:continue
-		var size=.023*(1.-t)
-		chips.set_instance_transform(k,Transform3D(Basis.IDENTITY.scaled(Vector3(size,size*1.91,size)),p))
-		chips.set_instance_color(k,Color("d0e3ef"))
-		chips.visible_instance_count=k+1
-
 func impact(view,path:Landing.Flight,age:float,seed0:float):
 	var ground=path.material==Materials.EARTH
 	var wood=path.material==Materials.TIMBER
@@ -366,8 +430,6 @@ func sync(view,clock:float):
 			if r.hit and path.hit_weight>.0:
 				var axis=Vector2(path.end.x-path.muzzle.x,path.end.z-path.muzzle.z).normalized()
 				fleck(Vector2(path.end.x,path.end.z)+axis*.25,axis,.38+.36*path.hit_weight,r.born+path.duration+.23,seed0)
-			elif r.wet:
-				water_struck.emit(Vector2(path.end.x,path.end.z),r.born+path.duration,1.)
 			elif not r.hit:scar(path,r.born+path.duration,seed0)
 			if r.audible:striking.emit(view,clock,path)
 		if path.end.distance_squared_to(focus)>=radius*radius:continue
@@ -375,5 +437,4 @@ func sync(view,clock:float):
 			if view.zoom<31.:
 				fabric(path,elapsed,seed0,view.lite)
 				mist(path,elapsed,seed0,view.lite or view.zoom>17.)
-		elif r.wet:splash(path,elapsed,seed0)
 		else:impact(view,path,elapsed,seed0)

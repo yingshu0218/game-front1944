@@ -113,6 +113,13 @@ class Trooper:
 	var nerve := 1.0
 	var wounded := 0.0
 	var wound_zone=Injury.TORSO
+	# Separate wound care from the casualty countdown and the fleeting
+	# attended/treated flags. A mobile soldier can still be bleeding.
+	var bleeding=false
+	var bandage=0
+	var bandage_job=-1
+	var bandage_tick=-1
+	var bandaged_at=-1
 	var wound_side=1
 	# Visual samples in the frame of the person struck. Never move the
 	# actor or change the shot/medical outcome to animate an impact.
@@ -885,7 +892,7 @@ func follow(u,m,index):
 		m.face=(m.look_at_point-m.at).angle()
 		m.detour.clear()
 		planted=false
-	elif m.hand>0:
+	elif m.hand>0 or (m.job>0 and m.assigned_medic and m.bleeding):
 		q=m.job_spot
 		attending=not carrying and m.at.distance_squared_to(q)<.1
 		if attending or carrying:m.face=m.job_face
@@ -1072,6 +1079,10 @@ func recover(u):
 			if aided or m.attended:
 				m.hp+=STEP*(.22 if aided else (.024 if u.contact else .083))
 				if m.hp>=.78:
+					if m.treated and m.bleeding:
+						m.hp=.77
+						m.wounded=maxf(m.wounded,STEP)
+						continue
 					m.wounded=0.
 					if m.down>.0:m.rise_tick=tick
 					m.hp=.78
@@ -1080,6 +1091,7 @@ func recover(u):
 					events.append(["aid",m.at,u.team])
 					continue
 			if m.wounded<=0:
+				Injury.expire(m)
 				m.lost=true
 				m.fall=tick+8
 				Reactions.event(self,u,m,true)
@@ -1099,6 +1111,7 @@ func apply_pressure(other,person,points,force,strain=.47,heavy_stagger=false,clo
 	person.hit_tick=tick
 	person.hit_delay=maxf(.0,flight.duration-flight.lead)/STEP if flight!=null else .0
 	person.hit_weight=clampf(.28+.79*loss,.28,1.)
+	if loss>.0:Injury.open_wound(person)
 	person.hit_direction=Vector2.ZERO
 	if person.notice_origin.is_finite() and person.notice_until>=tick:
 		person.hit_direction=person.notice_origin.direction_to(person.at).rotated(-person.heading)
@@ -1137,6 +1150,7 @@ func apply_pressure(other,person,points,force,strain=.47,heavy_stagger=false,clo
 		var exit_chance=.07 if heavy_stagger and was_fresh else clampf(.23+loss*.18,.25,.44)
 		exit_chance=lerpf(exit_chance,.52,close_factor)
 		if rng.randf()<exit_chance:
+			Injury.expire(person)
 			person.lost=true
 			person.impact_fatal=true
 			person.fall=tick+person.fall_ticks+2
