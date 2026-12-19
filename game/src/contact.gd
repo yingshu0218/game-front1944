@@ -11,10 +11,10 @@ const PRECISION=[74,92,61,48,68,52,38,66,0]
 const IMPACT=[1.11,1.14,.55,.31,.83,.80,.37,.82,0.]
 # Travel buffers govern movement only. Close encounters still resolve
 # against the same visible actor, obstruction and landing checks.
-const CLOSE=30.
+const CLOSE=36.
 # More sustained fire at range, with a separate, continuous close band.
 # Each value is the best chance for one visible shot, not a damage timer.
-const NEAR_CHANCE=[.73,.79,.55,.37,.60,.45,.39,.47,0.]
+const NEAR_CHANCE=[.80,.84,.68,.48,.66,.49,.51,.52,0.]
 const DISTANT=[.35,.87,.38,.79,.74,.91,.80,.79,0.]
 const FIELD_WEIGHT=[.00122,.00122,.00122,.00039,.00048,.00056,.00039,.00036,0.]
 static func is_rifle(k:int)->bool:
@@ -36,15 +36,17 @@ static func effect(kit:int,quality:float,variance:float)->float:
 	return result*(1.12 if is_rifle(kit) else 1.)
 
 static func proximity(distance:float)->float:
-	return 1.-smoothstep(8.,34.,distance)
+	# The platoon normally checks its advance near 40 map units.
+	# Preserve a useful close-range advantage through that transition.
+	return 1.-smoothstep(6.,52.,distance)
 
 static func hit_score(kit:int,quality:float,distance:float)->float:
 	var field=chance(kit,quality)*DISTANT[kit]
 	var near=NEAR_CHANCE[kit]*(.71+.29*clampf(quality,.0,1.))
-	return lerpf(field,near,pow(proximity(distance),1.45))
+	return lerpf(field,near,pow(proximity(distance),1.16))
 
 static func contact_loss(kit:int,distance:float,energy:float,draw:float)->float:
-	var close_bonus=1.09 if kit in [Roster.COMPACT,Roster.US_COMPACT] else (.15 if is_rifle(kit) else .43)
+	var close_bonus=1.28 if kit in [Roster.COMPACT,Roster.US_COMPACT] else (.15 if is_rifle(kit) else .43)
 	return effect(kit,energy,draw)*(1.+close_bonus*proximity(distance))
 
 const NONE=-1
@@ -79,8 +81,36 @@ func eligible(u,m):
 	if m.pressure.pinned:return false
 	return not m.vault and Corner.can_show(m) and not m.avoiding() and m.relay_role not in [Relay.WAIT,Relay.TRAVEL] and u.kind!=2 and not u.aboard and not u.waiting and u.entrench<=0. and u.retreat<=0. and not m.lost and m.wounded<=0. and m.down<.01 and not m.helping and not m.yielding and m.brace<.1 and (m.seat<0 or m.settled) and m.work_pose<.12 and m.job==0 and (u.path.is_empty() or m.on_route or (u.auto and u.order!="撤回" and u.order!="重整"))
 
+# Keep a failed angle local to this particular shooter and opponent.
+# Do not keep references to soldiers after re-forming or losing a unit.
+class BlockedLine:
+	var retry:int
+	var origin:Vector2
+	var aim:Vector2
+	var rise:float
+	var prone:float
+
+	func _init(tick:int,shooter,target):
+		retry=tick+11
+		origin=shooter.at
+		aim=target.at
+		rise=target.rise
+		prone=shooter.motion.y
+
+	func unchanged(tick:int,shooter,target)->bool:
+		if tick>=retry or target==null:return false
+		if shooter.at.distance_squared_to(origin)>.25 or target.at.distance_squared_to(aim)>.25:return false
+		return absf(target.rise-rise)<=.3 and absf(shooter.motion.y-prone)<=.35
+
+func masked(s,m,tag:int)->bool:
+	if m==null or not m.blocked_aim.has(tag):return false
+	var line:BlockedLine=m.blocked_aim[tag]
+	if line.unchanged(s.tick,m,actors.get(tag)):return true
+	m.blocked_aim.erase(tag)
+	return false
+
 # Opponents refer to stable roster indices, never to owning references.
-func find_infantry(s,team:int,at:Vector2,reach:float,salt:int,observer=null,bearing=Vector2.ZERO)->int:
+func find_infantry(s,team:int,at:Vector2,reach:float,salt:int,observer=null,bearing=Vector2.ZERO,shooter=null)->int:
 	var pool=[]
 	var best=INF
 	var choice=-1
@@ -109,7 +139,7 @@ func find_infantry(s,team:int,at:Vector2,reach:float,salt:int,observer=null,bear
 			var i=(salt+turn)%u.people.size()
 			if i<u.front:continue
 			var target=u.people[i]
-			if target.lost or target.wounded>0. or Corner.screened(s,target,at):continue
+			if target.lost or target.wounded>0. or masked(s,shooter,target.identity) or Corner.screened(s,target,at):continue
 			var p=Corner.origin(s,target)
 			if not legal(s,at,p,reach):continue
 			# Avoid alternating between a usable sightline and one that
@@ -153,6 +183,7 @@ static func infantry_quality(d:float,reach:float)->float:
 	return (1.-.49*f*f)*(1.-.54*edge)
 
 func release(m,t:int):
+	m.sight_ticks=0
 	m.mark=NONE
 	m.watching=NONE
 	m.sequence_left=0
@@ -291,7 +322,7 @@ func advance(s,u):
 			if m.mark!=NONE or m.watching!=NONE:release(m,maxi(s.tick,m.rest))
 			Gear.advance(m,s.tick,s.events)
 		var allow=not busy and m.ammo>0 and m.spread_until<=s.tick and m.hide_until<=s.tick and eligible(u,m) and s.tick>=m.hit_tick+6 and s.tick>=m.stagger_until and (not mobile or m.at.distance_squared_to(u.pos)<82.)
-		var nearby=m.rival!=NONE and m.at.distance_squared_to(m.rival_pos)<CLOSE*CLOSE
+		var nearby=m.rival!=NONE and m.at.distance_squared_to(m.rival_pos)<CLOSE*CLOSE and not masked(s,m,m.rival)
 		if nearby and allow and m.rival not in [m.mark,m.watching] and m.aim_at.is_finite() and urgent(m):
 			# Keep a burst intact but stop watching a distant actor when a
 			# visible close threat crosses the lane. Preserve weapon recovery.
@@ -315,10 +346,10 @@ func advance(s,u):
 				if report.is_finite() and legal(s,origin,report,reach) and (m.seat<0 or s.behavior.faces(m,report)) and Vector2.from_angle(m.heading).dot(origin.direction_to(report))>.74:
 					pick=u.link.reported
 					u.link.assigned=m.identity
-			var p=point(s,u.team,pick,origin) if pick!=NONE else Vector2.INF
+			var p=point(s,u.team,pick,origin) if pick!=NONE and not masked(s,m,pick) else Vector2.INF
 			var observer=m if m.settled and m.seat>=0 and u.auto else null
 			var bearing=Vector2.from_angle(m.heading) if m.lift>.76 and m.action.keep_line(s,u,m) else Vector2.ZERO
-			m.mark=pick if p.is_finite() and legal(s,origin,p,reach) else find_infantry(s,u.team,origin,reach,salt,observer,bearing)
+			m.mark=pick if p.is_finite() and legal(s,origin,p,reach) else find_infantry(s,u.team,origin,reach,salt,observer,bearing,m)
 			if m.mark==NONE:
 				m.next_scan=s.tick+(2+i%3 if nearby else 3+(i+u.id+s.tick)%5)
 			else:
@@ -385,8 +416,15 @@ func advance(s,u):
 			u.range_now=dist
 			u.look=direction
 			u.last_focus=m.aim_at
+		# Staying on the same sightline lets a planted shooter settle.
+		# Changing target, moving or ducking breaks the benefit. The
+		# first shot and subsequent rounds still use their own samples.
+		var turn=absf(angle_difference(m.heading,direction))
+		if m.lift>=.92 and m.stride<=.14 and turn<=.16 and m.at.distance_squared_to(m.prev)<.002:
+			m.sight_ticks=mini(16,m.sight_ticks+1)
+		else:m.sight_ticks=0
 		if m.mark==NONE or s.tick<m.ready or m.sequence_left<=0 or m.bolt>=0:continue
-		if absf(angle_difference(m.heading,direction))>.16 or (m.stride>.14 and not m.tracking_step) or m.lift<.95:continue
+		if turn>.16 or (m.stride>.14 and not m.tracking_step) or m.lift<.95:continue
 		# The final post-collision displacement is authoritative. A member
 		# hurrying to join the group cannot fire while still in transit.
 		var velocity=m.at.distance_squared_to(m.prev)
@@ -400,13 +438,24 @@ func advance(s,u):
 			if u.relay.rolling_until>=s.tick and u.relay.rolling_id!=i:continue
 			u.relay.rolling_id=i
 			u.relay.rolling_until=s.tick+3
-		# A low shooter must see past the first wall before spending a round.
-		# Recheck nearby seats and another line of fire if the muzzle is masked.
+		# Before spending ammunition, check the muzzle and the visible
+		# part of the target from the current pose. A blocked shooter
+		# can pick another opponent without ending weapon recovery.
 		var pose=lerpf(m.motion.x,2.58,m.motion.y)
 		var tip=Landing.muzzle(s,m,origin,dist,pose)
-		if pose>1. and Landing.masked(s,tip,m.aim_at):
+		var target=actors[m.mark]
+		var height=target_height(m.mark)
+		var cap=s.walls.support(target)
+		if cap>.0:height=maxf(height,cap+.16-s.Works.ground(target.at))
+		var level=height
+		if dist<=Landing.DIRECT:
+			level=Landing.visible_level(s,origin,tip,m.aim_at,height,target.motion.y)
+		elif Landing.masked(s,tip,m.aim_at,origin):
+			level=-1.
+		if level<.0:
+			m.blocked_aim[m.mark]=BlockedLine.new(s.tick,m,target)
 			m.recheck=mini(m.recheck,s.tick+1)
-			release(m,s.tick+3+i%3)
+			release(m,s.tick+1)
 			continue
 		# Each pulse has its own animation, cue, visibility check and outcome.
 		# A broken lock cancels every pending pulse. No deferred hit timers.
@@ -416,15 +465,15 @@ func advance(s,u):
 		# Recovery is assigned after the pose update. Include it even if
 		# the target disappears on the very next simulation tick.
 		m.shoulder_until=maxi(m.shoulder_until,m.rest+3)
-		fire_round(s,u,m,origin,pose,tip,dist,reach)
+		fire_round(s,u,m,origin,pose,tip,dist,reach,height,level)
 		# At most two rounds fit a step. Never bill the second round or
 		# apply its impact if the first one already removed the target.
 		if m.ready==s.tick and m.sequence_left>0 and point(s,u.team,m.mark,origin).is_finite():
-			fire_round(s,u,m,origin,pose,tip,dist,reach)
+			fire_round(s,u,m,origin,pose,tip,dist,reach,height,level)
 	if u.aiming>0 and u.entrench<=0 and not u.waiting:
 		u.state="交火中" if u.last_shot+5>=s.tick else "瞄准中"
 
-func fire_round(s,u,m,origin,pose,tip,dist,reach):
+func fire_round(s,u,m,origin,pose,tip,dist,reach,height,level):
 	m.sequence_left-=1
 	m.series_step=TRAIN[m.kit]-m.sequence_left
 	m.last_span=dist
@@ -444,6 +493,9 @@ func fire_round(s,u,m,origin,pose,tip,dist,reach):
 	var quality=infantry_quality(dist,reach)
 	var bias=(.56+.0044*u.morale)*quality
 	var score=hit_score(m.kit,bias,dist)
+	var close=proximity(dist)
+	var settled=smoothstep(3.,16.,m.sight_ticks)*(1.-smoothstep(34.,58.,dist))
+	score+=NEAR_CHANCE[m.kit]*.13*(1.-close)*settled*bias
 	if TRAIN[m.kit]>1:
 		var braced=m.motion.y>.75 or (m.settled and m.barrier!=0)
 		var rise=Gear.climb(m)
@@ -456,13 +508,16 @@ func fire_round(s,u,m,origin,pose,tip,dist,reach):
 	# advantage. The shot itself must still clear the physical barrier.
 	var in_bay=target.settled and target.seat>=0 and s.behavior.source[target.seat] in [s.Works.TRENCH,s.Works.BAGS]
 	if (in_bay or target.cover) and s.behavior.faces(target,origin):
-		if target.cover:score*=1.-.39*proximity(dist)
-		if in_bay:score*=lerpf(.84,.95,proximity(dist))
-	var height=target_height(m.mark)
-	var cap=s.walls.support(target)
-	if cap>.0:height=maxf(height,cap+.16-s.Works.ground(target.at))
-	var landing=Landing.sample(s,origin,m.aim_at,minf(.8,score),s.rng.randf(),m.identity,height,false,m)
-	var path=Landing.flight(s,m,tip,landing)
+		if target.cover:score*=1.-.39*close
+		if in_bay:score*=lerpf(.84,.95,close)
+	# Posture and the visible fraction of the target affect the shot,
+	# not the weapon cycle. The sampled ray still has to reach the body.
+	if close>.0:
+		if level>height:score*=.62
+		var movement=clampf(m.at.distance_to(m.prev)*5.,.0,1.)
+		score*=1.-close*(.24*movement+.15*target.motion.y+.14*m.pressure.value*.01)
+	var landing=Landing.sample(s,origin,m.aim_at,minf(.85,score),s.rng.randf(),m.identity,level,false,m)
+	var path=Landing.flight(s,m,tip,landing,level)
 	var success=path.surface==Landing.ACTOR
 	landing=Vector4(path.end.x,path.end.y,path.end.z,path.surface)
 	s.events.append(["shot",origin,m.aim_at,u.team,pose,success,s.tick,m.kit,m.series_step,m.identity,m.mark,landing,path,m.ammo==0])
@@ -478,6 +533,12 @@ func fire_round(s,u,m,origin,pose,tip,dist,reach):
 	var local_hit=landing
 	local_hit.y-=s.Works.ground(person.at)
 	s.Injury.record(person,local_hit,m.aim_at,height)
-	s.apply_pressure(unit,person,loss,false,STRESS[m.kit],is_rifle(m.kit),proximity(dist),false,path)
+	# The same point drives the wound and its severity. A graze must
+	# still have a different outcome from a centred close hit.
+	match person.wound_zone:
+		s.Injury.TORSO:loss*=1.+.24*close
+		s.Injury.ARM:loss*=1.-.20*close
+		s.Injury.LEG:loss*=1.-.10*close
+	s.apply_pressure(unit,person,loss,false,STRESS[m.kit],is_rifle(m.kit),close,false,path)
 	path.hit_weight=person.hit_weight
 	endured[unit.team]+=before-person.hp

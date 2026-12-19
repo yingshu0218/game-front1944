@@ -15,6 +15,12 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 - `main.gd` 和 `hud.gd` 处理输入、视角及对局读数。重开会创建新模拟，同一开局与同一输入可重现结果。新一局使用下一个随机种子。
 - `make_map.py` 和 `make_winter.py` 生成村庄与冬季场景数据，导入工程时无需运行。保留的独立车辆素材和制作工具没有接入攻防战。
 
+## 近距离交火
+
+- `contact.gd` 将目标选择、近距离命中修正和班组移动分别处理。近距离权重从 6 到 52 个地图单位逐渐降低。持续抵肩、停稳并对准同一目标时积累稳瞄时间，脱离瞄准就清零。被压制、移动开枪和对方卧倒都会影响射击。完整命中仍要求弹道抵达人体。命中位置同时决定伤情和近距离伤害修正。
+- `shot_landing.gd` 在 44 个地图单位内检查从射手到枪口，再从枪口到躯干或可见肩部的线段。没有射界时不会扣弹，当前射手会短暂排除该方向。弹道与实物相交时停在首个碰撞点。落短的子弹在目标前着地，偏向左右的子弹可继续飞到目标后方。
+- `close_fire_test.gd` 检查近处完全遮挡、肩部外露、改换目标、身后撞墙和八种武器的交火表现。以两组初始间距各跑 32 次，无手榴弹，统计首枪到首次负伤倒地或阵亡的时间。步兵仍会自主调整姿势和位置，开火距离可能和初始间距不同。
+
 ## 村庄攻防
 
 - `fieldworks.gd` 集中定义九段工事的中心、长度和深度，射位、碰撞、手榴弹和寻路均使用同一组数据。`fieldworks_mesh.gd` 按壕口和壕底的边界细分地表，生成胸墙、木质护壁和踏板。战壕下沉 0.52，胸墙在地表以上 0.70。普通沙袋墙高 1.22。
@@ -151,6 +157,7 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 ```sh
 godot --headless --path game --import
 godot --headless --path game --script res://src/verify.gd
+godot --headless --path game --script "$PWD/close_fire_test.gd"
 for name in tactics_test encounter_ui_test default_behavior_test injury_test formation_test spacing_test grenade_test infantry_response_test medevac_test rear_evac_test advance_test range_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test collapse_test continuity_test scatter_test landing_test balance_test footing_test passage_test wall_route_test suppression_test cover_priority_test impact_test effects_test bleeding_test
 do
     godot --headless --path game --script "$PWD/$name.gd"

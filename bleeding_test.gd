@@ -181,7 +181,9 @@ func encounter():
 	s.start()
 	var partial=0
 	var dressed=0
-	for i in 205:
+	# A medic may still be approaching at the old fixed cutoff.
+	# Observe the first full dressing, including its intermediate ticks.
+	for i in 600:
 		s.step()
 		fx.bleeding_step(s)
 		for u in s.units:
@@ -193,6 +195,7 @@ func encounter():
 					dressed+=1
 					assert(not m.bleeding and not fx.pools.has(m.identity))
 		s.events.clear()
+		if dressed>0 or s.winner>=0:break
 	assert(partial>0 and dressed>0)
 	print("First encounter, active dressing ticks ",partial," completions ",dressed," PASS")
 

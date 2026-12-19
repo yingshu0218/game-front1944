@@ -226,6 +226,10 @@ class Trooper:
 	var retry := 0.0
 	var cover := false
 	var mark := -1
+	# Recently masked firing lines, per shooter. Only numeric IDs and
+	# snapshots are retained, never references to other soldiers.
+	var blocked_aim := {}
+	var sight_ticks := 0
 	# A visual focus between actions. It never pins the feet or emits events.
 	var watching := -1
 	var aim_at := Vector2.INF

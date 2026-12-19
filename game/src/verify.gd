@@ -83,6 +83,8 @@ func _initialize():
 	assert(initial==run(194407))
 	assert(initial!=run(194408))
 	run(194409)
+	# This opening includes a rearward evacuation by the defending medics.
+	run(194411)
 	assert(transported==[true,true] and recovered==[true,true])
 	assert(breached and outcomes.has(0) and outcomes.has(1))
 	print("Village defence roster, independent decisions, repeatability and finish PASS")

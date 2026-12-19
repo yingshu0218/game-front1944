@@ -8,6 +8,8 @@ const Roster=preload("res://src/roster.gd")
 const FLOOR=0
 const WALL=1
 const ACTOR=2
+# Short lanes share a straight centre line for the aim check and shot.
+const DIRECT=44.
 
 class Flight:
 	var muzzle:Vector3
@@ -97,13 +99,46 @@ static func muzzle(s,m,origin:Vector2,dist:float,pose:float)->Vector3:
 	var cap=s.walls.support(m)
 	return Vector3(tip.x,cap+.11 if cap>.0 else 1.72-.48*pose+Works.ground(m.at),tip.y)
 
-static func masked(s,tip:Vector3,aim:Vector2)->bool:
+# Find a visible point on the exposed figure. A low wall can hide
+# the chest while leaving the shoulders clear. Never raise the aim
+# arbitrarily to clear a wall or shoot past a covered muzzle.
+static func visible_level(s,origin:Vector2,tip:Vector3,aim:Vector2,level:float,prone:float)->float:
+	if s.grenades.obstruction(Vector3(origin.x,tip.y,origin.y),tip)!=null:return -1.
+	var center=Vector3(aim.x,level+Works.ground(aim),aim.y)
+	if s.grenades.obstruction(tip,center)==null:return level
+	var above=lerpf(.21,.075,prone)
+	center.y+=above
+	return level+above if s.grenades.obstruction(tip,center)==null else -1.
+
+static func masked(s,tip:Vector3,aim:Vector2,origin=Vector2.INF)->bool:
+	if origin.is_finite() and s.grenades.obstruction(Vector3(origin.x,tip.y,origin.y),tip)!=null:return true
 	var p=Vector2(tip.x,tip.z).move_toward(aim,3.4)
 	return s.grenades.obstruction(tip,Vector3(p.x,tip.y,p.y))!=null
 
-# Sweep the actual path through the scene's existing 3D cover index.
-# A solid strike terminates even a shot initially on target.
-static func flight(s,m,tip:Vector3,hit:Vector4)->Flight:
+# A passing miss crosses the target plane at its sampled lateral
+# offset and continues to the next surface. Short rounds land in front.
+static func carry_miss(s,f,aim:Vector2,level:float):
+	var start=Vector2(f.muzzle.x,f.muzzle.z)
+	var axis=start.direction_to(aim)
+	var off=Vector2(f.end.x,f.end.z)-aim
+	if off.dot(axis)<-.46:return
+	var lateral=off.dot(axis.orthogonal())
+	if absf(lateral)<.32:return
+	var pass_by=aim+axis.orthogonal()*lateral
+	var travel=start.direction_to(pass_by)
+	var span=7.+float((f.seed_value>>12)&127)*.064
+	for i in 2:
+		if absf(travel[i])>.0001:
+			span=minf(span,(signf(travel[i])*s.HALF[i]-pass_by[i])/travel[i])
+	if span<=.1:return
+	var behind=pass_by+travel*span
+	var height=level+Works.ground(aim)+float((f.seed_value>>5)&255)*.0018-.21
+	f.shoulder=Vector3(pass_by.x,maxf(height,Works.ground(pass_by)+.12),pass_by.y)
+	f.end=Vector3(behind.x,.045+Works.ground(behind),behind.y)
+
+# Sweep the actual path through the scene's 3D cover index. A solid
+# strike terminates even a shot initially on target.
+static func flight(s,m,tip:Vector3,hit:Vector4,level:float=-1.)->Flight:
 	var f=Flight.new()
 	f.seed_value=hash(Vector3i(m.identity,s.tick,m.series_step))
 	var rapid=Gear.TRAIN[m.kit]>1
@@ -116,10 +151,14 @@ static func flight(s,m,tip:Vector3,hit:Vector4)->Flight:
 	var d=f.muzzle.distance_to(f.end)
 	var last=minf(d*.5,3.6+float((f.seed_value>>6)&255)*.031)
 	f.shoulder=f.muzzle.lerp(f.end,1.-last/maxf(.001,d))
-	# Keep long shots above the intervening low field boundaries.
-	f.shoulder.y=lerpf(f.shoulder.y,1.72+float((f.seed_value>>15)&255)*.0018,smoothstep(2.,17.,d))
+	# Fade into the field trajectory outside the direct-fire band.
+	# At close range the line cannot arc over an intervening wall.
+	var arc=smoothstep(DIRECT,DIRECT+5.,d)
+	f.shoulder.y=lerpf(f.shoulder.y,1.72+float((f.seed_value>>15)&255)*.0018,arc)
+	if hit.w==FLOOR and level>.0 and d<DIRECT+5. and m.aim_at.is_finite():
+		carry_miss(s,f,m.aim_at,level)
 	f.rise=f.muzzle.lerp(f.shoulder,minf(1.,6./maxf(.001,f.muzzle.distance_to(f.shoulder))))
-	f.rise.y=f.shoulder.y
+	f.rise.y=lerpf(f.rise.y,f.shoulder.y,arc)
 	var impact=s.grenades.obstruction(f.muzzle,f.rise)
 	if impact!=null:
 		f.rise=impact[0]
