@@ -124,14 +124,17 @@ func protected_patient():
 	assert(not p.treated and p.hp==previous and j.phase==Relief.MEET)
 
 func interrupted():
-	var f=incident(1,false)
+	# Keep a real screened destination for the interruption. An open
+	# endpoint farther from the shooter is no longer a valid evacuation.
+	var f=incident(1)
 	var s=f[0]
 	var p=f[3]
 	var m=f[4]
 	var unit=f[1]
 	assert(s.relief.pick(s,unit,f[2],p))
 	var j=s.relief.jobs[0]
-	assert(j.drag and j.drag.shield==Evac.FREE and j.destination.distance_to(FIRE)>START.distance_to(FIRE))
+	assert(j.drag and j.drag.shield==Evac.SOLID and j.destination.distance_to(FIRE)>START.distance_to(FIRE))
+	assert(j.drag.behind(j.destination) and Evac.sheltered(s,j.destination,FIRE))
 	for i in 50:
 		advance(s,j)
 		if p.at.distance_to(START)>.85:break

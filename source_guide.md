@@ -4,7 +4,8 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 
 - `game/src/simulation.gd` 的 `start` 直接按两方各四个单位创建编制。三班步兵收到村口目标，第四个单位由 `aid_follow.gd` 和 `relief.gd` 接管。
 - `relief.gd` 管理救护任务。医疗组可以接替步兵临时照护。单人拖行依次经过 MEET、GRIP、PULL、SET_DOWN、TEND，双人担架保留 UP、CARRY、DOWN。受伤者与施救者在拖行途中沿同一条折线前进。拖行、放下和担架转运期间暂停伤势倒计时，只有开始照护后才可恢复生命值。施救者失去行动能力时，解除两人绑定，保留实际位置。
-- `evacuation.gd` 按受击方向或可见敌人寻找遮挡，优先使用硬掩体，兼顾医疗兵的停步位置。用地图碰撞体检查路线宽度、墙角和两人之间的通道，排除其他救护任务的目的地和已发现的手榴弹危险区。F4 观察当前任务的进度，不改变决策。
+- `evacuation.gd` 结合阵营推进轴、存活步兵班的接敌方向与来火位置，确定后撤方向。近处没有可用位置时搜索范围从 23 扩至 46 个地图单位。用伤员中心和两侧、医疗兵停步点向来火位置投射短线，确认当地的实体遮挡。树篱和远处的遮挡不计入目标。
+- 路线同时检查两人的足迹、转弯时的连接线、其他救护任务与手榴弹危险区。改道保留原始接人点和后撤方向。只有伤员和医疗兵的真实位置都进入掩体才允许放下。拖行期间不会触发原来的任务超时。按 F4 可以跟拍这一过程。
 - `coordination.gd` 在每次移动之前读取双方在队人员位置。以目标分组，决定各班何时跟进、停下和交接，单独下达的目标可独立执行。每方只有一个突入名额。队长资格、成员状态、友班进度和目标争夺都会影响决定，路线受阻时会撤销突入。
 - `contact.gd` 与移动间距分开判断目标是否可见。近距离也走 `shot_landing.gd` 的落点判定。地图距离和概率都是游戏参数。
 - `roadside.gd` 给石墙和柴垛提供共用的位置数据。`behavior.gd` 索引可达位置，`cover_corner.gd` 预留墙角侧移所需的空间，管理贴墙、侧移、探身和收回，以及树旁、低掩体的姿态和方向遮挡。开火前再次检查实际位置与视线。
@@ -133,7 +134,7 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 ```sh
 godot --headless --path game --import
 godot --headless --path game --script res://src/verify.gd
-for name in tactics_test encounter_ui_test default_behavior_test injury_test formation_test spacing_test grenade_test infantry_response_test medevac_test range_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test collapse_test continuity_test scatter_test landing_test balance_test footing_test passage_test wall_route_test suppression_test cover_priority_test impact_test effects_test bleeding_test
+for name in tactics_test encounter_ui_test default_behavior_test injury_test formation_test spacing_test grenade_test infantry_response_test medevac_test rear_evac_test range_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test collapse_test continuity_test scatter_test landing_test balance_test footing_test passage_test wall_route_test suppression_test cover_priority_test impact_test effects_test bleeding_test
 do
     godot --headless --path game --script "$PWD/$name.gd"
 done
@@ -142,6 +143,8 @@ done
 `cover_test.gd` 验证墙角通道、位置互斥、低掩体方向遮挡、担架遇阻改道，以及一局中双方的探身、收回、射击视线和交接动作。`encounter_ui_test.gd` 还会核对 C 键切换镜头前后的目标、时钟与随机状态。
 
 医疗组可能在原地救护。每个种子均要求双方医疗组接到任务、双方均有成功救护，另在多局中检查双方都完成过拖行或担架转运并救回伤员。独立测试还会检查双方在畅通路面上的担架转运与归队。
+
+`rear_evac_test.gd` 检查侧射时的后撤方向、树篱和前方位置排除、目的地被占后的改道、转角先后次序、通道受阻恢复和长距离转移。
 
 `medevac_test.gd` 检查两个阵营的拖行、放稳后才开始急救、有掩体时就地救护、侧面来火、隔墙中断、临时救护交接，以及医疗兵倒下后从途中继续转运。
 

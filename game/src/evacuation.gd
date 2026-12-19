@@ -1,9 +1,12 @@
 extends RefCounted
-## One short ground route shared by a casualty and a backwards-walking
+## One ground route shared by a casualty and a backwards-walking
 ## rescuer. Distances are along the route, including around the end of a wall.
 const GAP=1.27
-const REACH=8.5
-const MAX_PATH=10.6
+const REACH=23.
+const OUTER_REACH=46.
+const MAX_PATH=54.
+const SCREEN_DISTANCE=4.7
+const MIN_DEPTH=1.58
 const FREE=0
 const SOFT=1
 const SOLID=2
@@ -13,6 +16,9 @@ var walked=.0
 var threat=Vector2.INF
 var shield=FREE
 var score=INF
+var pickup=Vector2.ZERO
+var rear=Vector2.ZERO
+var slot=-1
 
 func at(distance:float)->Vector2:
 	for i in range(1,points.size()):
@@ -69,7 +75,9 @@ static func clear(s,a:Vector2,b:Vector2)->bool:
 static func free_place(s,j,helper,p:Vector2)->bool:
 	if not s.valid(p) or blast_zone(s,p):return false
 	for other in s.relief.jobs:
-		if other!=j and other.destination.is_finite() and other.destination.distance_squared_to(p)<3.24:return false
+		if other==j:continue
+		if other.destination.is_finite() and other.destination.distance_squared_to(p)<3.24:return false
+		if other.drag and other.drag.points[-1].distance_squared_to(p)<1.44:return false
 	for unit in s.units:
 		if unit.aboard:continue
 		for m in unit.people:
@@ -78,69 +86,152 @@ static func free_place(s,j,helper,p:Vector2)->bool:
 			if m.seat>=0 and s.behavior.spots[m.seat].distance_squared_to(p)<1.17:return false
 	return true
 
-func consider(s,j,helper,end:Vector2,bend=Vector2.INF):
-	var start=j.center
-	var corner=bend.is_finite()
-	var last=bend if corner else start
-	var first=bend if corner else end
-	var dist=start.distance_to(first)+(bend.distance_to(end) if corner else .0)
-	if dist<1.46 or dist>MAX_PATH or last.distance_to(end)<1.05:return
-	var grip=start+start.direction_to(first)*GAP
-	var stop=end+last.direction_to(end)*GAP
-	if corner and (start.distance_to(bend)<GAP or start.direction_to(bend).dot(bend.direction_to(end))<-.23):return
-	var screen=protection(s,end,threat)
-	var gain=end.distance_to(threat)-start.distance_to(threat)
-	if screen==FREE and gain<1.85:return
-	var second=protection(s,stop,threat,.85)
-	var cost=dist+.26*helper.at.distance_to(grip)+(.86 if corner else .0)-.36*gain
-	# An actual obstruction outranks even a shorter, otherwise open retreat.
-	cost+=24.*(SOLID-screen)+6.*(SOLID-second)
-	if cost>=score or not free_place(s,j,helper,end) or not free_place(s,j,helper,stop):return
-	if not clear(s,start,bend if corner else stop):return
-	if corner:
-		if not clear(s,bend,stop):return
-		# Keep the hand-to-shoulder connection on the walking side as the
-		# rescuer rounds a post, not across the corner.
-		for fraction in [.25,.5,.75]:
-			if not clear(s,bend.move_toward(start,GAP*fraction),bend.move_toward(end,GAP*(1.-fraction))):return
-	if not s.sight.clear(helper.at,grip):return
-	score=cost
-	points=PackedVector2Array([start,bend,end,stop] if corner else [start,end,stop])
-	length=dist
-	shield=screen
+# Follow the friendly line, even when one shot comes from a flank. Each
+# active squad contributes one observed bearing rather than one per man.
+static func rear_axis(s,host,from:Vector2,source:Vector2)->Vector2:
+	var home=Vector2.LEFT if host.team==0 else Vector2.RIGHT
+	var observed=Vector2.ZERO
+	var groups=0
+	for u in s.groups[host.team]:
+		if u.kind!=s.Roster.INF or u.aboard or u.alive<=0:continue
+		groups+=1
+		if u.link.other.is_finite():observed+=u.link.other.direction_to(u.link.center)
+	var away=source.direction_to(from)
+	if groups==0 and away!=Vector2.ZERO:return away
+	return (home*2.+observed.normalized()+away*.48).normalized()
 
-static func plan(s,j,helper,source:Vector2):
-	if not source.is_finite():return null
-	if protection(s,j.center,source)!=FREE and not blast_zone(s,j.center):return null
-	var route=new()
-	route.threat=source
+# Only count nearby, physically solid material. A distant house that hides
+# the shooter or a hedge in front of the casualty cannot be a drop site.
+static func screened(s,p:Vector2,source:Vector2,height:float)->bool:
+	if not source.is_finite():return false
+	var a=Vector3(p.x,height,p.y)
+	var b=Vector3(source.x,1.32,source.y)
+	var hit=s.grenades.obstruction(a,a.move_toward(b,SCREEN_DISTANCE))
+	return hit!=null and hit[2]!=s.Grenades.LEAVES
+
+static func sheltered(s,p:Vector2,source:Vector2)->bool:
+	if not screened(s,p,source,.52) or blast_zone(s,p):return false
+	var side=p.direction_to(source).orthogonal()*.28
+	return screened(s,p+side,source,.48) and screened(s,p-side,source,.48)
+
+func behind(p:Vector2)->bool:
+	var delta=p-pickup
+	return delta.dot(rear)>=maxf(MIN_DEPTH,.42*delta.length())
+
+func covered_pair(s,p:Vector2,medic:Vector2)->bool:
+	return behind(p) and sheltered(s,p,threat) and screened(s,medic,threat,.82) and not blast_zone(s,medic)
+
+func usable(s,j,helper)->bool:
+	if slot>=0 and (s.behavior.taken.has(slot) or s.behavior.corner.reserved.has(slot)):return false
+	var end=points[-2]
+	var stop=points[-1]
+	return covered_pair(s,end,stop) and free_place(s,j,helper,end) and free_place(s,j,helper,stop) and clear(s,end,stop)
+
+# A final approach is shared by both bodies. Test the swept connection
+# across each bend as well as both straight legs of the route.
+func consider(s,j,helper,end:Vector2,via:PackedVector2Array,seat:int):
+	var path=PackedVector2Array([j.center])
+	path.append_array(via)
+	path.append(end)
+	var dist=.0
+	for i in range(1,path.size()):
+		var leg=path[i-1].distance_to(path[i])
+		if leg<GAP:return
+		dist+=leg
+	if dist>MAX_PATH:return
+	var grip=path[0].move_toward(path[1],GAP)
+	var delta=end-pickup
+	var cost=dist+.22*helper.at.distance_to(grip)+.64*via.size()
+	cost+=.63*absf(delta.cross(rear))-.19*delta.dot(rear)
+	if cost>=score:return
+	var last=path[-2].direction_to(end)
+	var stop=end+last*GAP
+	# When slipping around the end of a wall, turn back into its shadow
+	# rather than continuing past the far edge with the medic exposed.
+	if not screened(s,stop,threat,.82) or not free_place(s,j,helper,stop):
+		stop=end+threat.direction_to(end)*GAP
+		cost+=.48
+		if cost>=score or not screened(s,stop,threat,.82) or not free_place(s,j,helper,stop):return
+	path.append(stop)
+	if not s.sight.clear(helper.at,grip):return
+	if j.patient.dragged and not clear(s,helper.at,grip):return
+	for i in range(1,path.size()):
+		var a=path[i-1]
+		var b=path[i]
+		if not clear(s,a,b):return
+		if i==1:continue
+		var before=path[i-2]
+		if before.direction_to(a).dot(a.direction_to(b))<-.08:return
+		for fraction in [.25,.5,.75]:
+			if not clear(s,a.move_toward(before,GAP*fraction),a.move_toward(b,GAP*(1.-fraction))):return
+	score=cost
+	points=path
+	length=dist
+	shield=SOLID
+	slot=seat
+
+func site(s,j,helper,end:Vector2,seat=-1):
+	if not behind(end) or j.center.distance_squared_to(end)>OUTER_REACH*OUTER_REACH:return
+	var delta=end-pickup
+	if j.center.distance_to(end)+.63*absf(delta.cross(rear))-.19*delta.dot(rear)>=score:return
+	if not sheltered(s,end,threat) or not free_place(s,j,helper,end):return
+	var old=score
+	consider(s,j,helper,end,PackedVector2Array(),seat)
+	if score<old or seat<0:return
+	var b=s.behavior
+	var box:AABB=b.footprint[seat]
+	var middle=Vector2(box.position.x,box.position.z)+Vector2(box.size.x,box.size.z)*.5
+	var normal=b.normals[seat]
+	var tangent=normal.orthogonal()
+	var half=.5*(absf(tangent.x)*box.size.x+absf(tangent.y)*box.size.z)
+	var depth=.5*(absf(normal.x)*box.size.x+absf(normal.y)*box.size.z)
+	for side in [-1.,1.]:
+		var edge=middle+tangent*(half+1.12)*side
+		var back=edge+normal*(depth+1.1)
+		var front=edge-normal*(depth+1.1)
+		consider(s,j,helper,end,PackedVector2Array([back]),seat)
+		consider(s,j,helper,end,PackedVector2Array([front,back]),seat)
+
+func candidates(s,j,helper,inner:float,outer:float):
 	var b=s.behavior
 	var start=j.center
-	var lo=Vector2i(((start-Vector2.ONE*REACH)/b.BIN).floor())
-	var hi=Vector2i(((start+Vector2.ONE*REACH)/b.BIN).floor())
+	var lo=Vector2i(((start-Vector2.ONE*outer)/b.BIN).floor())
+	var hi=Vector2i(((start+Vector2.ONE*outer)/b.BIN).floor())
+	var nearby=[]
 	for x in range(lo.x,hi.x+1):
 		for y in range(lo.y,hi.y+1):
 			for i in b.bins.get(Vector2i(x,y),[]):
 				var p=b.spots[i]
-				if b.taken.has(i) or b.corner.reserved.has(i) or start.distance_squared_to(p)>REACH*REACH:continue
-				if not b.screens(i,p,source):continue
-				route.consider(s,j,helper,p)
-				var box=b.footprint[i]
-				var middle=Vector2(box.position.x,box.position.z)+Vector2(box.size.x,box.size.z)*.5
-				# Approach the back of a wall via its nearer end.
-				var tangent=b.normals[i].orthogonal()
-				var half=.5*(absf(tangent.x)*box.size.x+absf(tangent.y)*box.size.z)
-				if half>REACH+start.distance_to(middle):continue
-				for sign0 in [-1.,1.]:
-					var bend=middle+tangent*(half+1.24)*sign0+b.normals[i]*.32
-					if start.distance_to(bend)+bend.distance_to(p)<=MAX_PATH:route.consider(s,j,helper,p,bend)
-	# Search short open exits too. In a field without a wall, gain distance
-	# and get off the line of fire. Avoid a futile loop back to the casualty.
-	var away=source.direction_to(start)
-	if away==Vector2.ZERO:away=Vector2.LEFT if j.squad.team==0 else Vector2.RIGHT
-	for angle in [.53,-.53,.0,.94,-.94,1.35,-1.35,1.78,-1.78]:
-		for reach in [4.6,3.1,6.6]:
-			var p=start+away.rotated(angle)*reach
-			if protection(s,p,source)==FREE and (reach!=4.6 or absf(angle)<.2):continue
-			route.consider(s,j,helper,p)
+				var d=start.distance_squared_to(p)
+				if d<=inner*inner or d>outer*outer or not behind(p):continue
+				if b.taken.has(i) or b.corner.reserved.has(i) or not b.screens(i,p,threat):continue
+				nearby.append([d,i])
+	nearby.sort_custom(func(a,b0):return a[0]<b0[0])
+	for pair in nearby:
+		var i=pair[1]
+		var p=b.spots[i]
+		site(s,j,helper,p,i)
+		# A trunk is too narrow to take an infantry seat off the centre of
+		# its shadow. Project the exact protected point from the firing ray.
+		if b.source[i]=="树旁":
+			var trunk=b.spots[i]-b.normals[i]*1.12
+			var axis=threat.direction_to(trunk)
+			if b.normals[i].dot(axis)>.9:site(s,j,helper,trunk+axis*1.46,i)
+
+static func plan(s,j,helper,source:Vector2,previous=null):
+	if not source.is_finite():return null
+	if previous==null and sheltered(s,j.center,source):return null
+	var route=new()
+	route.threat=source
+	route.pickup=j.center if previous==null else previous.pickup
+	route.rear=rear_axis(s,j.host,j.center,source) if previous==null else previous.rear
+	var start=j.center
+	route.candidates(s,j,helper,.0,REACH)
+	# Gaps between infantry seats and newly added colliders can still fit
+	# both people. The same solid-screen test applies to every sample.
+	for distance in [3.1,4.6,6.6,9.,12.,15.,18.,21.]:
+		if distance*.81>=route.score:break
+		for angle in [.0,.29,-.29,.56,-.56,.81,-.81,.98,-.98,1.12,-1.12]:
+			route.site(s,j,helper,start+route.rear.rotated(angle)*distance)
+	if route.points.is_empty():route.candidates(s,j,helper,REACH,OUTER_REACH)
 	return route if not route.points.is_empty() else null
