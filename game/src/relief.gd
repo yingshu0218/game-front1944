@@ -329,6 +329,19 @@ func new_fire(s,j,m)->Vector2:
 	# Do not aim the evacuation at an unseen opponent across the map.
 	if m.notice_until>s.tick and m.notice_origin.is_finite() and m.notice_origin.distance_squared_to(j.center)>1.:
 		return m.notice_origin
+	# A fleeting shot from the flank can invalidate every reachable stop.
+	# Once that warning has expired, ask the closest squad in contact for
+	# a current bearing. Do not discard a real threat just because we wait.
+	if j.waiting>=9 and j.waiting%9==0 and s.tick>=m.notice_until+9:
+		var best=INF
+		var contact=Vector2.INF
+		for u in s.groups[j.squad.team]:
+			if u.kind!=s.Roster.INF or u.alive<=0 or u.aboard or not u.link.other.is_finite():continue
+			var d=u.link.center.distance_squared_to(j.center)
+			if d<best and u.link.other.distance_squared_to(j.center)>1.:
+				best=d
+				contact=u.link.other
+		if contact.is_finite():return contact
 	return j.source
 
 func ready_to_lower(s,j,source:Vector2)->bool:

@@ -159,6 +159,39 @@ func blocked(side):
 		if j.delivered:break
 	assert(j.delivered and s.relief.secured[side]==1)
 
+func expired_flank(side):
+	var f=case_for(side)
+	var s=f[0]
+	var host=f[2]
+	var medic=f[4]
+	host.people[1].lost=false
+	host.people[1].at=START-f[5]*5.
+	s.refresh_numbers()
+	wall(f,7.,.0)
+	var j=pickup(f)
+	for i in 60:
+		advance(f,j)
+		if j.phase==R.PULL:break
+	assert(j.phase==R.PULL)
+	var incoming=j.source
+	medic.notice_origin=START+f[5]*7.+Vector2.DOWN*16.
+	medic.notice_until=s.tick+18
+	host.link.other=incoming
+	while s.tick<medic.notice_until-1:
+		advance(f,j)
+		assert(j.source==medic.notice_origin and j.phase==R.PULL and f[3].dragged)
+	# Losing the local warning alone cannot turn exposed ground into cover.
+	host.link.other=Vector2.INF
+	for i in 23:
+		advance(f,j)
+		assert(j.source==medic.notice_origin and f[3].dragged and not j.delivered)
+	host.link.other=incoming
+	for i in 164:
+		advance(f,j)
+		if j.delivered:break
+	assert(j.delivered and j.source==incoming and s.relief.pulls[side]==1)
+	assert(s.relief.secured[side]==1)
+
 func long_route(side):
 	var f=case_for(side)
 	var s=f[0]
@@ -196,6 +229,7 @@ func flank(side):
 func _initialize():
 	for side in 2:
 		flank(side)
+		expired_flank(side)
 		long_route(side)
 		rejected_sites(side)
 		occupied_stop(side)
