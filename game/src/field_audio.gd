@@ -7,6 +7,12 @@ const ROOT="res://assets/foley/"
 const PAN=[-.76,-.43,.0,.43,.76]
 const FORE=12
 const VOICES=40
+const RETURNS=6
+const MIX="Field_Combat"
+const Water=preload("res://src/runoff.gd")
+const WATER_HIT=preload("res://assets/foley/film_water.wav")
+const PRESSURE=preload("res://assets/foley/film_press.wav")
+const TAILS=[preload("res://assets/foley/film_tail0.wav"),preload("res://assets/foley/film_tail1.wav")]
 const THUNDER=[preload("res://assets/foley/steel0.wav"),preload("res://assets/foley/steel1.wav")]
 const BURST=preload("res://assets/foley/bloom.wav")
 const ECHO=preload("res://assets/foley/valley.wav")
@@ -27,7 +33,14 @@ var accents=[]
 var falls=[]
 var channels=[]
 var bus_names=[]
-var cursor=[0,FORE]
+var cursor=[0,FORE,VOICES]
+var pending=[]
+var last_tail=-10
+var last_weight=-10
+var blast_at=-10.
+var pressure=.0
+var combat_bus:int
+var muffler:AudioEffectLowPassFilter
 var mix_paused=false
 var followed_pulses=0
 var heard_cycles=0
@@ -49,6 +62,24 @@ func setup(parent):
 	for j in 2:
 		accents.append(load(ROOT+"accent_%d.wav"%j))
 		falls.append(load(ROOT+"fall_%d.wav"%j))
+	# Only the positional mix ducks after a nearby blast. Menu clicks,
+	# weather and music are outside this bus. Reuse it on scene reload.
+	combat_bus=AudioServer.get_bus_index(MIX)
+	if combat_bus<0:
+		combat_bus=AudioServer.bus_count
+		AudioServer.add_bus()
+		AudioServer.set_bus_name(combat_bus,MIX)
+		var dynamics=AudioEffectCompressor.new()
+		dynamics.threshold=-11.
+		dynamics.ratio=3.
+		dynamics.attack_us=1150.
+		dynamics.release_ms=165.
+		dynamics.gain=0.
+		AudioServer.add_bus_effect(combat_bus,dynamics)
+		AudioServer.add_bus_effect(combat_bus,AudioEffectLowPassFilter.new())
+	muffler=AudioServer.get_bus_effect(combat_bus,1)
+	muffler.resonance=.3
+	recover(.0)
 	for i in PAN.size():
 		var label="Field_%d"%i
 		bus_names.append(label)
@@ -56,11 +87,11 @@ func setup(parent):
 		var b=AudioServer.bus_count
 		AudioServer.add_bus()
 		AudioServer.set_bus_name(b,label)
-		AudioServer.set_bus_send(b,"Master")
+		AudioServer.set_bus_send(b,MIX)
 		var pan=AudioEffectPanner.new()
 		pan.pan=PAN[i]
 		AudioServer.add_bus_effect(b,pan)
-	for i in VOICES:
+	for i in VOICES+RETURNS:
 		var voice=AudioStreamPlayer.new()
 		voice.playback_type=AudioServer.PLAYBACK_TYPE_STREAM
 		parent.add_child(voice)
@@ -68,7 +99,13 @@ func setup(parent):
 
 func stop():
 	for voice in channels:voice.stop()
-	cursor=[0,FORE]
+	cursor=[0,FORE,VOICES]
+	pending.clear()
+	last_tail=-10
+	last_weight=-10
+	blast_at=-10.
+	pressure=.0
+	recover(.0)
 	variations.clear()
 	armor_counts=[0,0,0]
 	last_pass=-10
@@ -86,17 +123,48 @@ func pause(held):
 	mix_paused=held
 	for c in channels:c.stream_paused=held
 
-func emit(fore,clip,volume,pitch,pan):
-	var layer=0 if fore else 1
+func emit(fore,clip,volume,pitch,pan,reflection=false):
+	var layer=2 if reflection else (0 if fore else 1)
 	var channel=cursor[layer]
 	var c=channels[channel]
-	cursor[layer]=(channel+1)%FORE if fore else FORE+(channel+1-FORE)%(VOICES-FORE)
+	if reflection:cursor[layer]=VOICES+(channel+1-VOICES)%RETURNS
+	elif fore:cursor[layer]=(channel+1)%FORE
+	else:cursor[layer]=FORE+(channel+1-FORE)%(VOICES-FORE)
 	c.stream=clip
 	c.pitch_scale=pitch
 	c.volume_db=volume
 	c.bus=bus_names[clampi(2+roundi(2.*pan),0,4)]
 	c.play()
 	return c
+
+func recover(amount:float):
+	if muffler==null:return
+	muffler.cutoff_hz=19000.*pow(.085,amount)
+	AudioServer.set_bus_volume_db(combat_bus,-4.8*amount)
+	AudioServer.set_bus_effect_enabled(combat_bus,1,amount>.001)
+
+# Use the same interpolated battle clock as the visual flight and the
+# passing crack. Don't advance delayed sound in wall time while paused.
+func advance(clock:float,enabled:bool):
+	if not enabled:
+		pending.clear()
+		if pressure>.0:
+			pressure=.0
+			recover(.0)
+		return
+	if mix_paused:return
+	if pressure>.0:
+		var age=clock-blast_at
+		recover(pressure*smoothstep(.045,.128,age)*(1.-smoothstep(.18,1.23,age)))
+		if age>=1.23:pressure=.0
+	var i=0
+	while i<pending.size():
+		var echo=pending[i]
+		if clock<echo[0]:
+			i+=1
+			continue
+		pending.remove_at(i)
+		if clock-echo[0]<.35:play_report(echo[1],echo[2],echo[3],false,echo[4])
 
 func armor_mix(view,e):
 	var offset=e[1]-view.focus
@@ -139,6 +207,10 @@ func strike(view,clock,path):
 			last_fabric=clock
 		return
 	if clock-last_chip<.064:return
+	if path.surface==Landing.FLOOR and Water.wet(Vector2(path.end.x,path.end.z)):
+		emit(false,WATER_HIT,-10.5-.74*gap,.9+.024*(path.seed_value%10),side)
+		last_chip=clock
+		return
 	var hard=path.material in [Materials.STONE,Materials.HOUSE]
 	var pitch=[.84,1.04,.73,.94,.96][path.material]+.021*(path.seed_value%10)
 	var gain=-10.7 if hard else (-16. if path.material==Materials.LEAVES else -12.7)
@@ -151,6 +223,11 @@ func thrown_sound(view,e):
 	var pan=offset.rotated(view.yaw).x/maxf(5.,maxf(view.zoom*.5,d))
 	if e[0]=="blast":
 		emit(true,DETONATION[e[3]] if d<56. else ECHO,-5.7-minf(22.,d*.245),.955+.027*(e[6]%5),pan)
+		var strength=1.-smoothstep(2.,17.,d)
+		if strength>.0:
+			var now=e[6]*.1
+			pressure=maxf(strength,pressure*(1.-smoothstep(.18,1.23,now-blast_at)))
+			blast_at=now
 	elif e[0]=="bounce" and d<32.:
 		emit(false,CLINK if e[3] else CHIPS[0],-12.-.38*d,1.08 if e[3] else .72,pan)
 	elif e[0]=="toss" and d<19.:
@@ -205,7 +282,14 @@ func render(view,sim,enabled):
 	for item in room:
 		var side=int(item[2]>.0)
 		if sides[side]>=limit:continue
-		play_report(item[1],item[0],item[2],false,level-2.5*sides[side])
+		var gain=level-2.5*sides[side]
+		if item[0]>=28.:
+			var shot=item[1]
+			var due=shot[6]*.1+minf(.52,item[0]*.00345)
+			if pending.size()>=48:pending.pop_front()
+			pending.append([due,shot,item[0],item[2],gain])
+		else:
+			play_report(item[1],item[0],item[2],false,gain)
 		sides[side]+=1
 		if sides[0]+sides[1]>=limit*2:break
 
@@ -219,5 +303,18 @@ func play_report(event,gap,pan,front,level):
 	variations[key]=(idx+1)%n
 	var pitch=.967+.007*((event[6]*7+tag*5+event[8]*3+idx)%11)
 	var vol=(-5.8 if front else level-minf(13.,.213*gap)-.09*maxf(.0,gap-86.))+LOUDNESS[k]
-	var sample0=bank[k][idx] if gap<34. else distant[k]
-	return emit(front,sample0,vol,pitch,pan)
+	# Let the first strong report carry the low end without multiplying it
+	# by every member of a volley. Reflections have dedicated voices.
+	if gap<17. and event[6]>last_weight:
+		var small=k in [Roster.COMPACT,Roster.US_COMPACT]
+		emit(false,PRESSURE,vol-(8.1 if small else 4.2)-gap*.24,pitch*(1.24 if small else .95),pan*.68)
+		last_weight=event[6]
+	if gap<35. and event[6]-last_tail>=2:
+		var village=absf(event[1].x)<38. and absf(event[1].y)<27.
+		var return_pan=clampf(-.75*pan+(.42 if tag&1 else -.42),-1.,1.)
+		emit(false,TAILS[int(village)],vol-7.-gap*.11,pitch+.024*(tag%5-2),return_pan,true)
+		last_tail=event[6]
+	var blend=smoothstep(23.,45.,gap)
+	if blend>=1.:return emit(front,distant[k],vol,pitch,pan)
+	if blend>.0:emit(false,distant[k],vol+linear_to_db(sqrt(blend)),pitch,pan)
+	return emit(front,bank[k][idx],vol+linear_to_db(sqrt(1.-blend)),pitch,pan)

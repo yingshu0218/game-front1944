@@ -36,16 +36,35 @@ void fragment(){
 	}
 	if(wood){light=vec3(.877,.699,.477);dark=vec3(.329,.205,.127);}
 	if(hedge){light=vec3(.639,.637,.51);dark=vec3(.18,.191,.117);}
-	if(cue.x<-.5){
+	if(cue.x< -1.5){
+		// Separated drops follow the direction of travel. Their centres
+		// stay in world space while the edge slowly soaks into the snow.
+		float spread=smoothstep(.02,.69,age);
+		vec2 q=p+vec2(n,f)*.152;
+		float d=length((q-vec2(-.38,.04))*vec2(.94,.78));
+		float s=length(q-vec2(.17,.29*sin(seed*35.)));
+		float v=length(q-vec2(.61,.47*cos(seed*16.)));
+		float ink=min(d,min(s*1.8,v*2.95))+.095*f;
+		float edge=1.-smoothstep(.173+.13*spread,.278+.17*spread,ink);
+		ALBEDO=mix(vec3(.33,.051,.038),vec3(.111,.029,.018),smoothstep(.4,18.,age));
+		ALPHA=edge*mat*smoothstep(.0,.073,age)*(.892+.23*n);
+	}else if(cue.x<-.5){
 		// A small patch soaking into the surface after contact. Keep the
 		// irregular edge fixed as the darker centre slowly dries.
-		float spread=smoothstep(.01,2.34+seed,age);
+		float spread=smoothstep(.01,4.44+seed,age);
 		float dry=smoothstep(2.,26.,age);
 		vec2 q=p+vec2(f,n)*.227;
 		float dist=length(q)+n*.28+f*.22;
-		float core=.16+.61*sqrt(spread);
+		float core=.115+.597*sqrt(spread);
 		float edge=1.-smoothstep(core-.17,core+.13,dist);
-		vec3 wet=mix(vec3(.287,.072,.054),vec3(.138,.024,.019),edge);
+		// Capillary tongues advance at slightly different speeds.
+		float run=smoothstep(.24,5.94-1.4*seed,age);
+		float y=q.y+.139*sin(q.x*6.1+seed*18.)+.091*n;
+		float lip=1.-smoothstep(.051,.156,abs(y)+.093*q.x);
+		float end=.16+.744*run;
+		lip*=smoothstep(.04,.24,q.x)*(1.-smoothstep(end-.057,end,q.x));
+		edge=max(edge,lip);
+		vec3 wet=mix(vec3(.376,.069,.044),vec3(.193,.022,.018),edge);
 		ALBEDO=mix(wet,vec3(.125,.053,.037),dry)+vec3(.052*f+.026*n);
 		ALPHA=edge*mat*smoothstep(.0,.49,age)*(.88+.128*n-.18*dry);
 	}else if(cue.x<.5){
@@ -58,6 +77,19 @@ void fragment(){
 		ALBEDO=mix(dark,light,.55*lip+.14*f);
 		ALBEDO=mix(ALBEDO,vec3(.098,.081,.069),pit);
 		ALPHA=clamp((.45+n*.57+f*.57+pit*.79+lip*.37)*(1.-smoothstep(.52,.99,r)),0.,1.)*(1.-smoothstep(2.6,5.,age));
+	}else if(cue.x>7.5){
+		float r=length(p)+.47*n+.35*f;
+		ALBEDO=vec3(.742,.841,.922)+.24*f;
+		ALPHA=(1.-smoothstep(.107,.911,r))*(1.-age)*.78;
+	}else if(cue.x>4.5){
+		// Fine mist breaks apart in the air. Age is normalized separately
+		// for each of the overlapping lobes, not driven by wall time.
+		float turbulence=texture(grain,UV*.091+drift.yx+vec2(.042,-.022)*age).r-.5;
+		float r=length(p+vec2(n,f)*.29)+.54*turbulence+.24*n+.19*f;
+		float density=1.-smoothstep(.02,.947,r+.23*age);
+		float fade=smoothstep(.0,.071,age)*(1.-smoothstep(.086,1.,age));
+		ALBEDO=mix(vec3(.223,.016,.018),vec3(.53,.063,.046),clamp(.46+n+.65*turbulence,0.,1.));
+		ALPHA=density*fade*(.81-.098*(cue.x-5.))*clamp(.79+.49*f+.74*turbulence,.18,1.);
 	}else{
 		float billow=texture(grain,UV*.047+drift.yx+vec2(.016,-.031)*age).r-.5;
 		float plume=cue.x<1.5?1.:0.;

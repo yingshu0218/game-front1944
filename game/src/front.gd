@@ -17,6 +17,8 @@ var med_signs=[]
 var breezes=[]
 var flags=[]
 var tracks=preload("res://src/traces.gd").new()
+var battle_time=.0
+var runoff=preload("res://src/runoff.gd").new()
 var meadow=preload("res://src/undergrowth.gd").new()
 var season=preload("res://src/season.gd").new()
 var skies=preload("res://src/atmosphere.gd").new()
@@ -85,6 +87,8 @@ func _ready():
 	soil.mesh=plane
 	soil.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(soil)
+	add_child(runoff)
+	bursts.fire.water_struck.connect(runoff.touch)
 	add_child(tracks)
 	add_child(meadow)
 	meadow.shader.set_shader_parameter("pressure",tracks.pressure)
@@ -244,6 +248,7 @@ func reset(s):
 	ranks.subject=null
 	ranks.companion=null
 	tracks.reset()
+	runoff.reset()
 	bursts.reset()
 	track_unit=null
 	track_patient=null
@@ -416,13 +421,19 @@ func sync_infantry(alpha):
 	last_radius=render_radius()
 	saved_alpha=alpha
 	detailed=zoom<22.
-	var stamp=maxf(0.,model.age-(1.-alpha)*.1)
+	var stamp=maxf(0.,model.age-(1.-alpha)*model.STEP)
+	battle_time=stamp+model.aftermath*model.STEP
+	runoff.sync(battle_time,zoom)
 	tracks.begin(stamp,focus,zoom,lite)
 	ranks.sync(model,alpha,-1.,focus,last_radius+13.,minf(14. if lite else 18.,maxf(9.5,last_radius+3.8)) if detailed else 0.)
 	tracks.finish()
 	for hit in tracks.dust:
 		var dir=Vector2.from_angle(hit.z)
 		var p=Vector2(hit.x,hit.y)
+		if runoff.wet(p):
+			runoff.touch(p,stamp,.53+.33*hit.w)
+			puff(point(p,.067),Vector3(-.11*dir.x,.36,-.11*dir.y),.18,.244,Color(.74,.839,.896,.45))
+			continue
 		var size=.149+.132*hit.w
 		puff(point(p,.067),Vector3(-.2-dir.x*.19,.237,-dir.y*.18),size,.61,Color(.85,.9,.96,.29+hit.w*.16) if season.winter else Color(.674,.574,.426,.165+hit.w*.107).lerp(Color(.64,.73,.79,.21),skies.weights.y))
 	tracks.dust.clear()
@@ -475,8 +486,10 @@ func puff(p,vel,sz,dur,col,offset=0.):
 	puffs.append([n,p,vel,sz,dur,col,offset])
 
 func ground_contact(p,contact):
+	runoff.touch(p,battle_time,contact.strength)
 	if zoom>27. or p.distance_squared_to(focus)>88.:return
 	var c=Color(.87,.899,.918,.29) if season.winter else Color(.663,.584,.469,.19)
+	if runoff.wet(p):c=Color(.75,.867,.92,.59)
 	var size=(.34 if lite else .45)*contact.strength
 	var forward=Vector2.from_angle(contact.angle)
 	for i in 2:

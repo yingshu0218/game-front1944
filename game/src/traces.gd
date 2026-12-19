@@ -2,6 +2,7 @@ extends Node3D
 ## Short-lived cosmetic tracks around the camera. No scene nodes per boot.
 ## The pressure texture repeats every 32 m; only one 30 m circle is written.
 const COUNT=384
+const Water=preload("res://src/runoff.gd")
 const SIZE=128
 const LIFE=6.7
 var seen={}
@@ -101,6 +102,9 @@ func new_print(key:int,plant:Vector4,cycle:float,pace:float):
 	if seen.get(key,-1)==int(plant.w):return
 	seen[key]=int(plant.w)
 	var spot=Vector2(plant.x,plant.y)
+	if Water.wet(spot):
+		if dust.size()<12:dust.append(Vector4(spot.x,spot.y,plant.z,pace))
+		return
 	prints.append(Vector4(spot.x,spot.y,plant.z,now))
 	steps+=1
 	if quality and spot.distance_squared_to(center)<67. and pace>.15 and dust.size()<7:

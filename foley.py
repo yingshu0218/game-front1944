@@ -172,3 +172,47 @@ for i in range(2):
     kit=shift(.41*dust(460,2560)*env(.017)+.22*glint(.42),.047) if i else .0
     sound=np.tanh(.76*mass+.85*cloth+kit+.13*shift(dust(260,980)*env(.026),.078))
     output('fabric'+str(i),sound+.21*room(sound,.083),.235,.91)
+
+# Parallel layers for the combat mix. Keep reflected sound separate from
+# the first transient so that its bearing and level can change with the view.
+rng=np.random.default_rng(490615)
+t=np.arange(int(1.6*sr))/sr
+weight=note(69,.085,98)+.48*note(116,.043,181)+.82*dust(58,257)*env(.058,.002)
+latch=shift(.29*glint(.72)+.18*dust(350,1560)*env(.014),.058)
+output('film_press',np.tanh(weight*.94)+latch,.36,.9)
+for i,(first,decay) in enumerate([(.136,.262),(.053,.179)]):
+    # Hedges scatter the return. Stone has an earlier, harder slap with
+    # two strong reflections over a softer, band-limited decay.
+    hit=dust(180,1680+i*2200)*env(.022,.0005)+.85*dust(83,392)*env(.054)
+    slap=sum(shift(hit,rng.uniform(.92,1.08)*d)*g for d,g in
+             ([(.011,.15),(.088,-.09),(.196,.08)] if not i else [(.0,.56),(.05,-.31),(.143,.16)]))
+    wash=(dust(131,870)+.67*dust(76,355)+.31*dust(460,2180))*env(decay,.036)
+    tail=slap+.56*room(hit,decay)+.49*wash
+    output('film_tail'+str(i),shift(np.tanh(tail),first),1.38 if not i else 1.04,.84)
+# A wet smack, a loose spray, then individual drops falling back.
+splash=dust(628,8700)*env(.024,.00012)+.77*note(168,.025,426)
+splash+=.45*dust(120,1400)*env(.051,.004)+.37*dust(1900,12600)*env(.051,.023)
+for _ in range(33):
+    f=rng.uniform(630,3100)
+    drop=note(f,rng.uniform(.002,.012),-.38*f)+.35*dust(1000,6200)*env(.006)
+    splash+=shift(drop,rng.uniform(.041,.29))*rng.uniform(.04,.25)
+output('film_water',np.tanh(.79*splash),.36,.88)
+
+# Quiet lap and trickle at the edge of the thaw. Crossfade the last
+# quarter second over the beginning to loop without a click.
+rng=np.random.default_rng(490728)
+n=4*sr
+over=sr//4
+t=np.arange(n+over)/sr
+brook=dust(175,1250)*.46+dust(580,4900)*.23+dust(3700,9400)*.073
+brook*=.78+.11*np.cos(t*6)+.07*np.sin(t*17)+.08*np.sin(t*3)
+for i in range(288):
+    f=rng.uniform(490,2450)
+    decay=rng.uniform(.005,.032)
+    a=int(rng.uniform(.0,n+over))
+    u=t[:min(len(t)-a,int(sr*decay*6))]
+    bubble=np.sin(2*np.pi*f*u*(1.+2.8*u))*(1.-np.exp(-u/.001))*np.exp(-u/decay)
+    brook[a:a+len(u)]+=bubble*rng.uniform(.23,1.28)
+fade=np.linspace(.0,np.pi*.5,over)
+brook[:over]=brook[:over]*np.sin(fade)+brook[n:]*np.cos(fade)
+write(folder/'film_brook.wav',sr,(brook[:n]/max(abs(brook))*25500).round().astype('<i2'))

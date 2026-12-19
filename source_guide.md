@@ -48,6 +48,13 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 - `fire_trails.gd` 把人体命中的织物碎屑和声音与环境弹痕分开。首次触地事件记录固定的地面位置，`shot_impact.gdshader` 据此绘制少量渗开的血迹。重新开局清空旧记录。
 - `impact_test.gd` 验证命中方向和时序、动作权重、触地时刻、声音去重、地面痕迹、阵亡姿势留存及重开清理。
 
+## 地表与声场
+
+- `runoff.gd` 沿村道生成融雪水面。水纹、足迹、落点判断与流水声共用同一条水道轮廓。着色器使用模拟时钟，保留最近 12 个水面扰动。
+- `contact.gd` 在伤害结算后给实际命中的弹道记录反应强度。血雾持续约 0.3 秒，远景会简化。拖行血滴按路程采样，单独使用 384 个循环槽位。所有随机外观由已有事件派生，不消耗战斗随机数。
+- `field_audio.gd` 为近处枪声叠加低频，按射手位置选择村内或旷野回声。远处枪声最多延迟 0.52 秒，独立于弹道经过和命中声音。近处爆炸后，战斗总线逐渐恢复音量与高频。音效由 `foley.py` 合成，工程已带音频文件。
+- `effects_test.gd` 检查入水与干地落点、血雾、拖痕、声音延迟、爆炸后听觉恢复、暂停和重开。
+
 ## 掩体方向
 
 - 每个位置记录对应障碍物的轮廓和朝向。`behavior.gd` 的 `screens` 检查候选位置到已知目标的有限线段。只有朝向合适且穿过该障碍物的线段才有效。移动、初次散开、避让和防守共用此检查。无接触的防守可以先选位，接敌后再复查。
@@ -89,7 +96,7 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 ## 弹道与命中
 
 - `shot_landing.gd` 为单发采样横向和纵向偏移，同一串连射使用稳定的方向变化叠加逐发扰动。`contact.gd` 先检查低姿射手的枪口前方，开火后按实际路径分段检查场景中已有的三维碰撞体。最先碰到的遮挡可以截停原本瞄准人体的子弹。射击事件保留瞄准点、最终落点和飞行信息，分别位于下标 2、11、12。命中和伤害在模拟步内结算。
-- `fire_trails.gd` 从游戏时钟读取子弹进度，用五批 MultiMesh 显示短暂的弹道、尘雾、碎屑、限量弹痕和地面血迹。普通弹和曳光使用 `shot_trace.gdshader`，尘雾与表面痕迹使用 `shot_impact.gdshader`。`field_audio.gd` 根据飞越镜头及抵达落点的时刻播放声音。相机、显示精度和声音开关不参与伤害计算。
+- `fire_trails.gd` 从游戏时钟读取子弹进度，用六批 MultiMesh 显示弹道、尘雾、碎屑、弹痕、地面血迹和零散血滴。普通弹和曳光使用 `shot_trace.gdshader`，尘雾与表面痕迹使用 `shot_impact.gdshader`。`field_audio.gd` 根据飞越镜头及抵达落点的时刻播放声音。相机、显示精度和声音开关不参与伤害计算。
 - `scatter_test.gd` 验证连射落点的连续性、曳光间隔、近处遮挡、重复绘制和重开清理。默认对局会核对飞行终点与实际落点、命中标记及材质，并交替测试两种渲染精度。
 
 ## 交火距离
@@ -122,7 +129,7 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 ```sh
 godot --headless --path game --import
 godot --headless --path game --script res://src/verify.gd
-for name in tactics_test encounter_ui_test default_behavior_test injury_test formation_test spacing_test grenade_test infantry_response_test medevac_test range_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test collapse_test continuity_test scatter_test landing_test balance_test footing_test passage_test wall_route_test suppression_test cover_priority_test impact_test
+for name in tactics_test encounter_ui_test default_behavior_test injury_test formation_test spacing_test grenade_test infantry_response_test medevac_test range_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test collapse_test continuity_test scatter_test landing_test balance_test footing_test passage_test wall_route_test suppression_test cover_priority_test impact_test effects_test
 do
     godot --headless --path game --script "$PWD/$name.gd"
 done
