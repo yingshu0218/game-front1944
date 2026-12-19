@@ -15,9 +15,9 @@ const SUPPORT=5
 const US_COMPACT=6
 const US_SUPPORT=7
 const BAG=8
-const KIT=["M1 加兰德","98k","卡宾枪","MP 40 冲锋枪","自动步枪","MG 42 班用机枪","美军冲锋枪","美军班用机枪","救护包"]
+const KIT=["M1 加兰德","Kar98k","M1 卡宾枪","MP 40","M1918A2 BAR","MG 42","M1A1 汤姆森","M1919A6","救护包"]
 const LINE=[
-	[SEMI,US_COMPACT,SEMI,SEMI,AUTO,SEMI,LIGHT,SEMI,SEMI,SEMI,SEMI,SEMI],
+	[US_COMPACT,SEMI,SEMI,SEMI,AUTO,SEMI,LIGHT,SEMI,SEMI,SEMI,SEMI,SEMI],
 	[COMPACT,LONG,SUPPORT,LONG,LONG,LONG,LONG,LONG,LONG]
 ]
 const ROLE=[

@@ -46,11 +46,13 @@ func _initialize():
 			var id=e[9]
 			var m=s.contact_system.actors[id]
 			assert(m.kit==k and k!=Org.BAG and loaded[id]>0 and not m.refilling)
-			assert(not fired.has(id) and loaded[id]==m.ammo+1)
+			if fired.has(id):
+				assert(k==Org.SUPPORT and e[8]%2==1 and fired[id]==1)
+			assert(loaded[id]>fired.get(id,0))
 			if e[8]>1:
 				assert(last.has(id) and e[6]-last[id]>=Gear.interval(k,e[8]-1))
 			last[id]=e[6]
-			fired[id]=true
+			fired[id]=fired.get(id,0)+1
 			shots[k]=shots.get(k,0)+1
 		for u in s.units:
 			for m in u.people:
@@ -58,7 +60,7 @@ func _initialize():
 				if m.ammo>old:
 					assert(old==0 and m.ammo==Gear.CAPACITY[m.kit] and not fired.has(m.identity))
 					refills[m.kit]=refills.get(m.kit,0)+1
-				if m.ammo<old:assert(fired.has(m.identity))
+				else:assert(old-m.ammo==fired.get(m.identity,0))
 				if m.refill_left>0 and not fired.has(m.identity):
 					assert(m.ammo==0 and m.sequence_left==0)
 					stopped+=1

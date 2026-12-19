@@ -13,7 +13,7 @@ func selection():
 		var u=s.groups[side][0]
 		var row=u.people
 		var gun=row[4 if side==0 else 2]
-		var burst=row[1 if side==0 else 0]
+		var burst=row[0] # Both leaders carry the squad SMG.
 		gun.mark=s.groups[1-side][0].people[0].identity
 		gun.aim_at=u.dest
 		gun.lift=1.

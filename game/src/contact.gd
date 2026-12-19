@@ -7,19 +7,19 @@ const Roster=preload("res://src/roster.gd")
 const BLOCK=Roster.BLOCK
 const Gear=preload("res://src/gear.gd")
 const TRAIN=Gear.TRAIN
-const PRECISION=[74,92,65,41,63,58,48,61,0]
-const IMPACT=[1.11,1.14,.55,.31,.76,.83,.33,.79,0.]
+const PRECISION=[74,92,61,48,68,52,38,66,0]
+const IMPACT=[1.11,1.14,.55,.31,.83,.80,.37,.82,0.]
 # Travel buffers govern movement only. Close encounters still resolve
 # against the same visible actor, obstruction and landing checks.
 const CLOSE=30.
 # More sustained fire at range, with a separate, continuous close band.
 # Each value is the best chance for one visible shot, not a damage timer.
 const NEAR_CHANCE=[.73,.79,.55,.37,.60,.45,.39,.47,0.]
-const DISTANT=[.47,.66,.54,.79,.74,.83,.80,.79,0.]
-const FIELD_WEIGHT=[.00122,.00122,.00122,.00039,.00048,.00036,.00039,.00036,0.]
+const DISTANT=[.35,.87,.38,.79,.74,.91,.80,.79,0.]
+const FIELD_WEIGHT=[.00122,.00122,.00122,.00039,.00048,.00056,.00039,.00036,0.]
 static func is_rifle(k:int)->bool:
 	return k==Roster.SEMI or k==Roster.LONG
-const STRESS=[.42,.42,.39,.45,.54,.60,.44,.588,.0]
+const STRESS=[.42,.42,.39,.36,.53,.60,.41,.59,.0]
 
 var actions=[[0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0]]
 var endured=[.0,.0]
@@ -289,7 +289,7 @@ func advance(s,u):
 		var busy=m.refill_left>0
 		if busy:
 			if m.mark!=NONE or m.watching!=NONE:release(m,maxi(s.tick,m.rest))
-			Gear.advance(m,s.tick)
+			Gear.advance(m,s.tick,s.events)
 		var allow=not busy and m.ammo>0 and m.spread_until<=s.tick and m.hide_until<=s.tick and eligible(u,m) and s.tick>=m.hit_tick+6 and s.tick>=m.stagger_until and (not mobile or m.at.distance_squared_to(u.pos)<82.)
 		var nearby=m.rival!=NONE and m.at.distance_squared_to(m.rival_pos)<CLOSE*CLOSE
 		if nearby and allow and m.rival not in [m.mark,m.watching] and m.aim_at.is_finite() and urgent(m):
@@ -416,48 +416,61 @@ func advance(s,u):
 		# Recovery is assigned after the pose update. Include it even if
 		# the target disappears on the very next simulation tick.
 		m.shoulder_until=maxi(m.shoulder_until,m.rest+3)
-		m.sequence_left-=1
-		m.series_step=TRAIN[m.kit]-m.sequence_left
-		m.last_span=dist
-		m.fired=s.tick
-		m.ready=s.tick+Gear.interval(m.kit,m.series_step)
-		Gear.spend(m)
-		if m.refill_left and (m.barrier or m.edge==Corner.LOOK):
-			m.hide_until=maxi(m.hide_until,s.tick+m.refill_left)
-		m.until=s.tick+4
-		# Keep the weapon's minimum interval even after a late last pulse.
-		if m.sequence_left==0:m.rest=maxi(m.rest,m.ready)
-		m.kick=1.
-		u.last_shot=s.tick
-		m.exchanges+=1
-		rounds[u.team]+=1
-		actions[u.team][m.kit]+=1
-		var quality=infantry_quality(dist,reach)
-		var bias=(.56+.0044*u.morale)*quality
-		var score=hit_score(m.kit,bias,dist)
-		var target=actors[m.mark]
-		var sheltered=target.cover and s.behavior.faces(target,origin)
-		if sheltered:score*=1.-.39*proximity(dist)
-		var height=target_height(m.mark)
-		var cap=s.walls.support(target)
-		if cap>.0:height=maxf(height,cap+.16)
-		var landing=Landing.sample(s,origin,m.aim_at,minf(.8,score),s.rng.randf(),m.identity,height,false,m)
-		var path=Landing.flight(s,m,tip,landing)
-		var success=path.surface==Landing.ACTOR
-		landing=Vector4(path.end.x,path.end.y,path.end.z,path.surface)
-		s.events.append(["shot",origin,m.aim_at,u.team,pose,success,s.tick,m.kit,m.series_step,m.identity,m.mark,landing,path])
-		if not success:continue
-		m.successes+=1
-		hits[u.team]+=1
-		var unit=owners[m.mark]
-		var person=actors[m.mark]
-		var loss=contact_loss(m.kit,dist,quality,s.rng.randf())
-		var before=person.hp
-		person.notice_origin=origin
-		person.notice_until=s.tick+14
-		s.Injury.record(person,landing,m.aim_at,height)
-		s.apply_pressure(unit,person,loss,false,STRESS[m.kit],is_rifle(m.kit),proximity(dist),false,path)
-		path.hit_weight=person.hit_weight
-		endured[unit.team]+=before-person.hp
+		fire_round(s,u,m,origin,pose,tip,dist,reach)
+		# At most two rounds fit a step. Never bill the second round or
+		# apply its impact if the first one already removed the target.
+		if m.ready==s.tick and m.sequence_left>0 and point(s,u.team,m.mark,origin).is_finite():
+			fire_round(s,u,m,origin,pose,tip,dist,reach)
 	if u.aiming>0 and u.entrench<=0 and not u.waiting:
 		u.state="交火中" if u.last_shot+5>=s.tick else "瞄准中"
+
+func fire_round(s,u,m,origin,pose,tip,dist,reach):
+	m.sequence_left-=1
+	m.series_step=TRAIN[m.kit]-m.sequence_left
+	m.last_span=dist
+	m.fired=s.tick
+	m.ready=s.tick+Gear.interval(m.kit,m.series_step)
+	Gear.spend(m)
+	if m.refill_left and (m.barrier or m.edge==Corner.LOOK):
+		m.hide_until=maxi(m.hide_until,s.tick+m.refill_left)
+	m.until=s.tick+4
+	# Keep the weapon's minimum interval even after a late last pulse.
+	if m.sequence_left==0:m.rest=maxi(m.rest,m.ready)
+	m.kick=1.
+	u.last_shot=s.tick
+	m.exchanges+=1
+	rounds[u.team]+=1
+	actions[u.team][m.kit]+=1
+	var quality=infantry_quality(dist,reach)
+	var bias=(.56+.0044*u.morale)*quality
+	var score=hit_score(m.kit,bias,dist)
+	if TRAIN[m.kit]>1:
+		var braced=m.motion.y>.75 or (m.settled and m.barrier!=0)
+		var rise=Gear.climb(m)
+		score*=1.-rise*(.42 if braced else 1.)
+		if m.kit in [Roster.SUPPORT,Roster.US_SUPPORT]:
+			score*=1.18 if braced else .81
+	var target=actors[m.mark]
+	var sheltered=target.cover and s.behavior.faces(target,origin)
+	if sheltered:score*=1.-.39*proximity(dist)
+	var height=target_height(m.mark)
+	var cap=s.walls.support(target)
+	if cap>.0:height=maxf(height,cap+.16)
+	var landing=Landing.sample(s,origin,m.aim_at,minf(.8,score),s.rng.randf(),m.identity,height,false,m)
+	var path=Landing.flight(s,m,tip,landing)
+	var success=path.surface==Landing.ACTOR
+	landing=Vector4(path.end.x,path.end.y,path.end.z,path.surface)
+	s.events.append(["shot",origin,m.aim_at,u.team,pose,success,s.tick,m.kit,m.series_step,m.identity,m.mark,landing,path,m.ammo==0])
+	if not success:return
+	m.successes+=1
+	hits[u.team]+=1
+	var unit=owners[m.mark]
+	var person=actors[m.mark]
+	var loss=contact_loss(m.kit,dist,quality,s.rng.randf())
+	var before=person.hp
+	person.notice_origin=origin
+	person.notice_until=s.tick+14
+	s.Injury.record(person,landing,m.aim_at,height)
+	s.apply_pressure(unit,person,loss,false,STRESS[m.kit],is_rifle(m.kit),proximity(dist),false,path)
+	path.hit_weight=person.hit_weight
+	endured[unit.team]+=before-person.hp

@@ -334,7 +334,7 @@ func equipment(m,y):
 	line(Vector2(40,y),Vector2(392,y))
 	draw_texture_rect(cards[k],Rect2(32,y+14,111,33),false,IV)
 	tx(Org.KIT[k],149,y+18,16,IV,BOLD)
-	tx("射速 %.2f 次/秒"%Model.Gear.rate(k,Model.STEP),149,y+42,14,WEAK)
+	tx(Model.Gear.description(k,Model.STEP),149,y+42,13,WEAK)
 	right("余弹  %d / %d"%[m.ammo,capacity],392,y+18,15,c,BOLD)
 	if pending:
 		right("换弹中" if m.refilling else "待换弹",392,y+38,14,PALE)

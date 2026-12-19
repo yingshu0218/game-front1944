@@ -6,16 +6,38 @@ const Roster=preload("res://src/roster.gd")
 # reach when its owner changes squads or operates independently.
 const FIELD=96.
 const REACH=[168.,176.,124.,104.,160.,204.,100.,196.,0.]
-const TRAIN=[1,1,1,10,5,16,8,13,0]
-const CYCLE=[6,17,8,15,13,19,14,18,0]
+const TRAIN=[1,1,1,8,5,16,7,10,0]
+const CYCLE=[6,17,5,16,14,19,13,21,0]
 const JITTER=[1,2,1,1,1,1,1,1,0]
-const BEATS=[[1],[1],[1],[1,1,1,1,2],[2],[1],[1,2],[1,1,2],[]]
-const CAPACITY=[9,6,14,27,18,46,23,36,0]
-const REFILL=[21,26,18,28,31,43,24,38,0]
+const CAPACITY=[8,5,15,32,20,50,30,100,0]
+const REFILL=[21,31,18,28,33,47,26,57,0]
+# Burst timing in 1/300 s units. Resolve each round on its own 100 ms
+# simulation step, then interpolate within that step for audio and poses.
+# Starting the MG half a step in leaves the opening shot interruptible.
+const PERIOD=[0,0,0,36,45,15,30,40,0]
+const TICK=30
+
+static func phase(kit:int,step:int)->int:
+	return (15 if kit==Roster.SUPPORT else 0)+maxi(0,step-1)*PERIOD[kit]
 
 static func interval(kit:int,step:int)->int:
-	var rhythm=BEATS[kit]
-	return rhythm[(step-1)%rhythm.size()] if not rhythm.is_empty() else 0
+	if not PERIOD[kit]:return 1
+	@warning_ignore("integer_division")
+	return phase(kit,step+1)/TICK-phase(kit,step)/TICK
+
+static func delay(kit:int,step:int)->float:
+	return float(phase(kit,step)%TICK)/300.
+
+static func description(kit:int,tick_length:float)->String:
+	if PERIOD[kit]:
+		return "%d 发点射 · %d 发/分"%[TRAIN[kit],roundi(18000./PERIOD[kit])]
+	return ("拉栓" if kit==Roster.LONG else "半自动")+" · %.1f 秒/发"%(CYCLE[kit]*tick_length)
+
+# Fractional loss of control as a burst continues, strongest on the
+# fast open-bolt weapons. Also drives the visible cone of misses.
+const RISE=[.0,.0,.0,.19,.25,.39,.35,.23,.0]
+static func climb(m)->float:
+	return RISE[m.kit]*clampf(float(m.series_step-1)/maxi(1,TRAIN[m.kit]-1),.0,1.)
 
 static func rate(kit:int,tick_length:float)->float:
 	# Nominal, averaged over a complete uninterrupted animation cycle.
@@ -52,12 +74,15 @@ static func cycle_bolt(s,m,active:bool):
 static func can_refill(m,t:int)->bool:
 	return not m.lost and m.wounded<=.0 and m.down<=.01 and not m.on_bed and not m.vault and m.spread_until<=t and not m.avoiding() and not m.helping and not m.yielding and m.hand==0 and m.job==0 and m.work_pose<.1 and m.brace<.1 and m.stagger_until<=t and m.hit_tick+6<=t
 
-static func advance(m,t:int):
+static func advance(m,t:int,events=null):
 	# Only tick after the final event. Keep partial progress through higher
 	# priority actions. Releasing a target or changing camera never refills.
 	m.refilling=false
 	if m.refill_left<=0 or not can_refill(m,t):return
 	m.refill_left-=1
+	# The two audible stages freeze with the hands through interruptions.
+	if events!=null and (m.refill_left==REFILL[m.kit]-4 or m.refill_left==4):
+		events.append(["reload",m.at,m.identity,t,m.kit,m.refill_left==4])
 	if m.refill_left==0:
 		m.ammo=CAPACITY[m.kit]
 	else:

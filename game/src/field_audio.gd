@@ -1,6 +1,8 @@
 extends RefCounted
 ## There are separate voices for the foreground and for the surrounding field.
 ## Events, never a looping audio timeline, determine the start of every sound.
+const Gear=preload("res://src/gear.gd")
+const CLIP=preload("res://assets/foley/enbloc.wav")
 const Materials=preload("res://src/grenades.gd")
 const Roster=preload("res://src/roster.gd")
 const ROOT="res://assets/foley/"
@@ -28,6 +30,7 @@ var armor_counts=[0,0,0]
 var bank=[]
 var distant=[]
 var accents=[]
+var loading=[]
 var falls=[]
 var channels=[]
 var bus_names=[]
@@ -46,17 +49,17 @@ var heard_falls=0
 var last_front=null
 var last_pulse=-1
 var variations={}
-# The brighter voice has a shorter envelope. Give it a little more room
-# against the other actors, and keep the sustained lower voice in balance.
-const LOUDNESS=[.0,-.8,-1.,.35,-1.6,-2.1,-1.7,-2.1]
-const TAKES=[3,3,3,5,3,5,3,3]
+# Per-shot trims compensate for the different transient densities.
+const LOUDNESS=[.0,.1,-1.6,-.6,-1.1,-3.6,-1.1,-1.7]
+const TAKES=[5,5,4,6,5,7,6,5]
 
 func setup(parent):
 	for k in 8:
 		var set0=[]
 		for j in TAKES[k]:set0.append(load(ROOT+"report_%d_%d.wav"%[k,j]))
 		bank.append(set0)
-		distant.append(load(ROOT+"far_%d.wav"%k))
+		distant.append([load(ROOT+"far_%d.wav"%k),load(ROOT+"far_%d_b.wav"%k)])
+		loading.append([load(ROOT+"load_%d_0.wav"%k),load(ROOT+"load_%d_1.wav"%k)])
 	for j in 2:
 		accents.append(load(ROOT+"accent_%d.wav"%j))
 		falls.append(load(ROOT+"fall_%d.wav"%j))
@@ -162,7 +165,7 @@ func advance(clock:float,enabled:bool):
 			i+=1
 			continue
 		pending.remove_at(i)
-		if clock-echo[0]<.35:play_report(echo[1],echo[2],echo[3],false,echo[4])
+		if clock-echo[0]<.35:voice_report(echo[1],echo[2],echo[3],echo[4],echo[5])
 
 func armor_mix(view,e):
 	var offset=e[1]-view.focus
@@ -180,7 +183,7 @@ func armor_mix(view,e):
 	else:
 		var kit=7 if e[3]==0 else 5
 		var takes=bank[kit]
-		var clip=takes[armor_counts[1]%takes.size()] if range0<33. else distant[kit]
+		var clip=takes[armor_counts[1]%takes.size()] if range0<33. else distant[kit][armor_counts[1]%2]
 		armor_counts[1]+=1
 		emit(front,clip,-10.34-loss,.836+.013*((e[6]*7)%9),pan)
 
@@ -240,7 +243,7 @@ func render(view,sim,enabled):
 		if kind in ["toss","bounce","blast"]:
 			thrown_sound(view,e)
 			continue
-		if kind not in ["shot","cycle","drop"]:continue
+		if kind not in ["shot","cycle","drop","reload"]:continue
 		var tag=e[9] if kind=="shot" else e[2]
 		var front=follow!=null and sim.contact_system.actors.get(tag)==follow
 		var offset=e[1]-focus
@@ -250,9 +253,12 @@ func render(view,sim,enabled):
 		if not front and gap>minf(126.,view.zoom+82.):
 			if kind!="shot" or e[2].distance_squared_to(focus)>22.*22.:continue
 		var pan=0. if front else offset.rotated(view.yaw).x/maxf(5.,maxf(view.zoom*.55,gap))
-		if kind=="cycle":
+		if kind=="reload":
+			if front or gap<9.:
+				emit(front,loading[e[4]][int(e[5])],-10. if front else -20.-gap,.982+.009*(tag%5),pan)
+		elif kind=="cycle":
 			if not front and gap>6.:continue
-			emit(front,accents[int(e[4])],-9.2 if front else -24.-gap,.98+.009*(tag%5),pan)
+			emit(front,accents[int(e[4])],-7. if front else -18.-gap,.98+.009*(tag%5),pan)
 			heard_cycles+=1
 		elif kind=="drop":
 			if front or gap<25.:
@@ -261,31 +267,56 @@ func render(view,sim,enabled):
 				emit(front,falls[e[4]],(-7.5 if front else -13.-gap*.36)-11.*(1.-weight),pitch,pan)
 				heard_falls+=1
 		elif front:
-			last_front=play_report(e,0.,0.,true,0.)
-			last_pulse=e[6]
-			followed_pulses+=1
+			schedule(e,.0,.0,true,.0)
 		else:
 			room.append([gap,e,pan])
-	# In big battles keep a bounded number of spatially distinct voices.
-	# Sorting by distance never changes the foreground sound or simulation.
 	if room.is_empty():return
+	# Give distinct voices a turn before adding another rifle on the same
+	# side. A paired MG event uses the same slot as its first round.
 	room.sort_custom(func(a,b):return a[0]<b[0])
 	var sides=[0,0]
 	var limit=2 if follow!=null else 3
-	var level=-15.4 if follow!=null else -11.8
+	var level=-16.6 if follow!=null else -11.8
+	var chosen={}
+	var kinds=[{},{}]
+	for pass_id in 2:
+		for item in room:
+			var side=int(item[2]>.0)
+			var e=item[1]
+			var id=e[9]
+			if chosen.has(id) or sides[side]>=limit:continue
+			if pass_id==0 and kinds[side].has(e[7]):continue
+			chosen[id]=level-2.35*sides[side]
+			kinds[side][e[7]]=true
+			sides[side]+=1
 	for item in room:
-		var side=int(item[2]>.0)
-		if sides[side]>=limit:continue
-		var gain=level-2.5*sides[side]
-		if item[0]>=28.:
-			var shot=item[1]
-			var due=shot[6]*.1+minf(.52,item[0]*.00345)
-			if pending.size()>=48:pending.pop_front()
-			pending.append([due,shot,item[0],item[2],gain])
-		else:
-			play_report(item[1],item[0],item[2],false,gain)
-		sides[side]+=1
-		if sides[0]+sides[1]>=limit*2:break
+		var shot=item[1]
+		if chosen.has(shot[9]):schedule(shot,item[0],item[2],false,chosen[shot[9]])
+
+func schedule(e,gap,pan,front,level):
+	var delay=Gear.delay(e[7],e[8])
+	if gap>=28.:delay+=.1+minf(.52,gap*.00345)
+	if delay<=.0:
+		voice_report(e,gap,pan,front,level)
+		return
+	# A tick spans [(tick-1)*STEP, tick*STEP] on the interpolated clock.
+	if pending.size()>=72:
+		for i in pending.size():
+			if not pending[i][4]:
+				pending.remove_at(i)
+				break
+	pending.append([(e[6]-1)*.1+delay,e,gap,pan,front,level])
+
+func voice_report(e,gap,pan,front,level):
+	var voice=play_report(e,gap,pan,front,level)
+	if front:
+		last_front=voice
+		last_pulse=e[6]
+		followed_pulses+=1
+	# Empty-clip flag is a snapshot. A delayed sound must not poll
+	# today's magazine for an event from an earlier simulation step.
+	if e[7]==Roster.SEMI and e.size()>13 and e[13] and gap<13.:
+		emit(front,CLIP,-6.5 if front else -12.-gap,.995+.003*(e[9]%4),pan)
 
 func play_report(event,gap,pan,front,level):
 	var k=event[7]
@@ -293,22 +324,24 @@ func play_report(event,gap,pan,front,level):
 	# Per-actor and per-costume, so even a costume change is safe.
 	var key=tag*8+k
 	var n=bank[k].size()
-	var idx=variations.get(key,tag%n)
-	variations[key]=(idx+1)%n
-	var pitch=.967+.007*((event[6]*7+tag*5+event[8]*3+idx)%11)
-	var vol=(-5.8 if front else level-minf(13.,.213*gap)-.09*maxf(.0,gap-86.))+LOUDNESS[k]
+	var number=variations.get(key,tag%n)
+	var idx=number%n
+	var remote=distant[k][number%2]
+	variations[key]=number+1
+	var pitch=.976+.005*((event[6]*7+tag*5+event[8]*3+idx)%11)
+	var vol=(-4.3 if front else level-minf(13.,.213*gap)-.09*maxf(.0,gap-86.))+LOUDNESS[k]
 	# Let the first strong report carry the low end without multiplying it
 	# by every member of a volley. Reflections have dedicated voices.
 	if gap<17. and event[6]>last_weight:
 		var small=k in [Roster.COMPACT,Roster.US_COMPACT]
-		emit(false,PRESSURE,vol-(8.1 if small else 4.2)-gap*.24,pitch*(1.24 if small else .95),pan*.68)
+		emit(false,PRESSURE,vol-(19. if small else 13.5)-gap*.24,pitch*(1.24 if small else .95),pan*.68)
 		last_weight=event[6]
 	if gap<35. and event[6]-last_tail>=2:
 		var village=absf(event[1].x)<38. and absf(event[1].y)<27.
 		var return_pan=clampf(-.75*pan+(.42 if tag&1 else -.42),-1.,1.)
-		emit(false,TAILS[int(village)],vol-7.-gap*.11,pitch+.024*(tag%5-2),return_pan,true)
+		emit(false,TAILS[int(village)],vol-15.-gap*.11,pitch+.024*(tag%5-2),return_pan,true)
 		last_tail=event[6]
 	var blend=smoothstep(23.,45.,gap)
-	if blend>=1.:return emit(front,distant[k],vol,pitch,pan)
-	if blend>.0:emit(false,distant[k],vol+linear_to_db(sqrt(blend)),pitch,pan)
+	if blend>=1.:return emit(front,remote,vol,pitch,pan)
+	if blend>.0:emit(false,remote,vol+linear_to_db(sqrt(blend)),pitch,pan)
 	return emit(front,bank[k][idx],vol+linear_to_db(sqrt(1.-blend)),pitch,pan)

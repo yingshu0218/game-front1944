@@ -35,6 +35,8 @@ class Flight:
 static func deviation(d:float,scatter:float,lateral:float,depth:float,m)->Vector2:
 	var width=.85+2.15*smoothstep(5.,91.,d)+maxf(.0,d-Gear.FIELD)*.022
 	var offset=Vector2(lateral*(.28+.72*scatter),depth*(.56+.67*scatter))
+	if m!=null:
+		width*=[.96,.73,1.12,1.17,.96,1.14,1.36,.95,1.][m.kit]
 	if m!=null and Gear.TRAIN[m.kit]>1:
 		var sub=m.kit in [Roster.COMPACT,Roster.US_COMPACT]
 		var seed0=hash(Vector3i(m.identity,m.rest,m.kit))
@@ -43,7 +45,7 @@ static func deviation(d:float,scatter:float,lateral:float,depth:float,m)->Vector
 		var angle=sweep+step*(1. if seed0&256 else -1.)
 		var drift=Vector2(sin(angle)*.65,cos(angle*.87+float((seed0>>9)&31))*.94)
 		offset=drift+offset*(.52 if sub else .31)
-		if sub:width*=1.22
+		width*=1.+Gear.climb(m)*(.55 if m.motion.y>.75 or (m.settled and m.barrier!=0) else 1.)
 	var p=offset*Vector2(width,.54+width*1.58)
 	# A short round can line up with the target. A passing one clears
 	# the silhouette. Neither is an extra hit in the middle of a streak.
@@ -105,7 +107,7 @@ static func flight(s,m,tip:Vector3,hit:Vector4)->Flight:
 	f.seed_value=hash(Vector3i(m.identity,s.tick,m.series_step))
 	var rapid=Gear.TRAIN[m.kit]>1
 	f.tracer=(m.exchanges+m.identity)%4==0 if rapid else f.seed_value%7==0
-	f.lead=(.066 if rapid else .048)+float(f.seed_value&15)*.0016
+	f.lead=.1-Gear.delay(m.kit,m.series_step) if rapid else .048+float(f.seed_value&15)*.0016
 	f.surface=int(hit.w)
 	f.muzzle=tip
 	f.end=Vector3(hit.x,hit.y,hit.z)

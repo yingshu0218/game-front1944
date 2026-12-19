@@ -51,14 +51,17 @@ func burst(kit):
 	var pose=m.action.mode
 	var start=m.heading
 	var next=s.tick
-	for pulse in range(1,Gear.TRAIN[kit]):
+	var pulse=1
+	while pulse<Gear.TRAIN[kit]:
+		var count=2 if pulse+1<Gear.TRAIN[kit] and Gear.interval(kit,pulse+1)==0 else 1
 		next+=Gear.interval(kit,pulse)
 		while s.tick<next:
 			advance()
 			assert(m.mark==target.identity and m.lift>.94 and m.action.mode==pose)
 			assert(absf(angle_difference(start,m.heading))<.035 and m.bolt<0)
-			assert(m.exchanges==pulse+int(s.tick==next))
-		assert(m.fired==next and m.series_step==pulse+1)
+			assert(m.exchanges==pulse+count*int(s.tick==next))
+		pulse+=count
+		assert(m.fired==next and m.series_step==pulse)
 	assert(markers.is_empty() and m.ammo==Gear.CAPACITY[kit]-Gear.TRAIN[kit])
 	var due=m.rest
 	while s.tick<due:

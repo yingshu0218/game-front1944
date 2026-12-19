@@ -39,6 +39,8 @@ func _initialize():
 		s=Sim.new()
 		s.rng.seed=seed0
 		var a=s.spawn(0,0,start,0)
+		# Keep the original rifle test independent of the squad leader loadout.
+		Sim.Gear.equip(a.people[0],Sim.Roster.SEMI)
 		var b=s.spawn(1,0,aim,0)
 		b.entrench=999.
 		for u in s.units:

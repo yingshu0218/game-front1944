@@ -1,5 +1,6 @@
 extends Node3D
 ## Two mesh densities per uniform share a single procedural pose layout.
+const Gear=preload("res://src/gear.gd")
 const ROW_BYTES=104
 const ThrowMesh=preload("res://src/grenade_mesh.gd")
 const Response=preload("res://src/reaction_motion.gd")
@@ -197,9 +198,12 @@ func write_ankle(w:int,v:Vector4):
 # The joints evaluate their individual curves per rendered frame, including
 # slow motion. No second clock, frame counting or simulation side effects.
 static func response_phase(m,tick,alpha):
-	var age=tick-m.fired+alpha
+	var age=tick-m.fired+alpha-Gear.delay(m.kit,m.series_step)*10.
+	# On a paired MG tick the last shot is the second one. Show recoil
+	# for both, with a short return between them.
+	if age<0. and m.kit==Gear.Roster.SUPPORT and m.series_step>1 and m.series_step%2==1:age+=.5
 	if age<0. or age>=4.:return .0
-	var duration=1. if m.kit in [3,5,6,7] else (2. if m.kit==4 else 3.85)
+	var duration=[3.25,3.85,2.32,1.15,1.48,.5,1.,1.32,1.][m.kit]
 	return maxf(.0,1.-age/duration)
 
 # Animate the isolated wrist accent using the same clock as the sound markers.

@@ -1,0 +1,11 @@
+West 1944 • Infantry sound design
+
+Field recording layers from “Gunshots” by kurt, February 10, 2017
+https://opengameart.org/content/gunshots
+CC0 1.0 Universal • https://creativecommons.org/publicdomain/zero/1.0/
+Files: 22 Pistol.wav, 22 Magnum.wav, Black Powder.wav, Unkown.wav
+
+The recordings were cut, retimed, filtered and layered with original
+synthesis, modeled mechanisms and reflected sound for this game.
+They are not recordings of the individual historic weapon models.
+See weapon_audio.py for the source hashes and reproducible mix.
