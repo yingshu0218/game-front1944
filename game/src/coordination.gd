@@ -210,21 +210,41 @@ func consider(s,u,peers):
 	var strength=float(u.alive-u.evading)/u.people.size()
 	return strength*16.+u.morale*.13+ready*3.+supporting*2.5+minf(wait*.12,16.)-remaining*.45-23.
 
-# Leave a common approach free for a squad already using it. Do not
-# block independent orders, an authorised entry or a stalled capture.
+# Check the next few steps of the real path, including its bend at a
+# doorway. Two squads aiming at different ends of the zone can still
+# funnel into one street. The leading squad has right of way.
+static func next_section(u)->Vector2:
+	var from=u.pos
+	var left=6.
+	for p in u.path:
+		var gap=p.distance_to(from)
+		if gap>=left:return from.move_toward(p,left)
+		left-=gap
+		from=p
+	return from
+
 static func occupied_approach(s,u,peers)->bool:
-	if u.mission.direct or u.mission.defending or u.link.breach or u.mission.entered or u.path.is_empty():return false
-	var toward=u.pos.direction_to(u.dest)
+	if u.mission.direct or u.mission.defending or u.link.breach or u.mission.entered or u.mission.catch_up or u.path.is_empty():return false
+	var ahead=next_section(u)
+	var gap=u.link.center.distance_to(u.mission.center)
 	for other in peers:
-		if other==u or other.alive<2 or other.retreat>0. or other.aboard:continue
-		var rel=other.link.center-u.pos
-		if rel.length_squared()>169. or rel.dot(toward)<3. or absf(rel.cross(toward))>8.:continue
-		if other.link.center.distance_to(u.mission.center)>=u.pos.distance_to(u.mission.center)-1.:continue
-		if not s.sight.clear(u.pos,other.link.center):continue
+		if other==u or other.alive<2 or other.retreat>0. or other.aboard or other.mission.direct:continue
+		var at=other.link.center
+		var lead=gap-at.distance_to(u.mission.center)
+		if not other.link.breach and (lead<-.5 or (absf(lead)<=.5 and other.id>u.id)):continue
+		var dist=at.distance_to(u.pos)
+		if dist>19. or not s.sight.clear(u.pos,at):continue
+		var limit=9.5 if other.mission.entered else 13.
+		var separation=at.distance_to(ahead)
+		# Always allow a diverging route, including squads regrouping
+		# on the same patch after an interruption.
+		if separation>=limit or separation>=dist-.25:continue
 		if other.mission.entered and (other.mission.secured or other.mission.progress>.2):return true
 		if u.link.yielding_since<0:u.link.yielding_since=s.tick
-		if s.tick-u.link.yielding_since<49:return true
-		return false
+		if other.link.permitted or other.link.breach or s.tick-u.link.yielding_since<49:return true
+		# A stationary neighbour can be passed on the outside. An
+		# occupied passage stays reserved while both units would overlap.
+		if separation<8. and other.link.blocked and not other.mission.entered:return true
 	u.link.yielding_since=-1
 	return false
 

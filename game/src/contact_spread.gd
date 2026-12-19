@@ -12,7 +12,9 @@ var arrivals=0
 class Space:
 	var feet=[{},{}]
 	var goals=[{},{}]
+	var squad={}
 	func prepare(s):
+		squad.clear()
 		for side in 2:
 			feet[side].clear()
 			goals[side].clear()
@@ -20,6 +22,7 @@ class Space:
 			if u.kind!=s.Roster.INF or u.aboard:continue
 			for m in u.people:
 				if not s.Coordination.standing(m):continue
+				squad[m.identity]=u.id
 				feet[u.team][m.identity]=m.at
 				if m.seat>=0:claim(u.team,m.identity,s.behavior.spots[m.seat])
 				elif m.escape:claim(u.team,m.identity,m.escape.goal)
@@ -27,14 +30,21 @@ class Space:
 				elif m.relay_role==s.Relay.TRAVEL:claim(u.team,m.identity,m.relay_point)
 	func claim(team:int,id:int,p:Vector2):
 		goals[team][id]=p
-	func room(team:int,id:int,p:Vector2)->float:
+	# Give the edge of a neighbouring squad extra room, including the
+	# place it is heading to. Emergency reactions can still use the gap.
+	func room(team:int,id:int,p:Vector2,separate=false)->float:
 		var best=25.
 		var here=feet[team]
 		var next=goals[team]
+		var own=squad.get(id) if separate else null
 		for other in here:
-			if other!=id:best=minf(best,p.distance_squared_to(here[other]))
+			if other==id:continue
+			var d=p.distance_squared_to(here[other])
+			if next.has(other):d=minf(d,p.distance_squared_to(next[other]))
+			if separate and own!=squad[other]:d*=.28
+			best=minf(best,d)
 		for other in next:
-			if other!=id:best=minf(best,p.distance_squared_to(next[other]))
+			if other!=id and not here.has(other):best=minf(best,p.distance_squared_to(next[other]))
 		return best
 
 static func deployed(s,u)->bool:
@@ -71,7 +81,7 @@ static func open_place(s,u,m,center:Vector2,goal:Vector2,advance:bool,commit=tru
 		if m.rival_pos.is_finite() and not u.link.breach and p.distance_squared_to(m.rival_pos)<minf(s.Coordination.BUFFER**2,m.at.distance_squared_to(m.rival_pos)):continue
 		if advance and (p-m.at).dot(center-u.pos)<.0:continue
 		if not s.valid(p) or not s.walls.room_for_feet(p):continue
-		var room=s.spacing.room(u.team,m.identity,p)
+		var room=s.spacing.room(u.team,m.identity,p,not limited)
 		if advance and room<5.29:continue
 		var move=p-goal
 		var score=minf(19.,room)-.31*move.length_squared()-.77*absf(move.dot(front))+.71*move.dot(lateral)
@@ -122,7 +132,7 @@ func begin(s,u):
 		if not fresh:
 			if s.tick<m.space_after or count>=2:continue
 			m.space_after=s.tick+6+m.identity%5
-			if s.spacing.room(u.team,m.identity,m.at)>=9.:continue
+			if s.spacing.room(u.team,m.identity,m.at,not (u.mission and (u.mission.direct or u.mission.defending)))>=9.:continue
 			if m.fired>=s.tick-5 or m.refill_left>0:continue
 		if dispatch(s,u,m,fresh):count+=1
 	if fresh and count>0:

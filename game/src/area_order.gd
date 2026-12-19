@@ -95,7 +95,7 @@ func choose_slot(s,u) -> Vector2:
 			result=p
 	return result
 
-func corridor(s,u,q,path):
+func approach(s,u,q,path):
 	if post<0 or path.size()<12 or u.lane==1:return path
 	# Maintain separate approaches where the grid allows it. Refuse long
 	# detours or a blocked bend and retain the ordinary A* route instead.
@@ -107,6 +107,39 @@ func corridor(s,u,q,path):
 	if a.is_empty() or b.is_empty() or a.size()+b.size()>path.size()+4:return path
 	a.append_array(b.slice(1))
 	return a
+
+# Put a temporary cost around the routes already chosen by friendly
+# squads. A single gap remains passable. Personal paths, casualties and
+# the opposing side see the original grid immediately after this query.
+func corridor(s,u,q,path):
+	if direct or defending or path.size()<5:return path
+	var ordinary=approach(s,u,q,path)
+	var cost={}
+	for ally in s.groups[u.team]:
+		if ally==u or ally.kind!=s.Roster.INF or ally.alive<2 or ally.aboard or ally.retreat>0.:continue
+		if not ally.mission or ally.mission.direct or ally.mission.defending:continue
+		if center.distance_squared_to(ally.mission.center)>(radius+ally.mission.radius)**2:continue
+		var line=ally.path.duplicate()
+		line.append(ally.pos)
+		for at in line:
+			var cell=s.cell(at)
+			for x in range(-6,7):
+				for y in range(-6,7):
+					var r=x*x+y*y
+					if r>=42:continue
+					var key=cell+Vector2i(x,y)
+					if not s.grid.region.has_point(key):continue
+					cost[key]=maxf(cost.get(key,.0),1.-r/42.)
+	if cost.is_empty():return ordinary
+	var saved={}
+	for key in cost:
+		saved[key]=s.grid.get_point_weight_scale(key)
+		var amount=lerpf(.17,1.65,smoothstep(radius*.7,radius+8.,s.world(key).distance_to(center)))
+		s.grid.set_point_weight_scale(key,saved[key]+cost[key]*amount)
+	var detour=s.grid.get_point_path(s.cell(u.pos),s.cell(q))
+	for key in saved:s.grid.set_point_weight_scale(key,saved[key])
+	if detour.is_empty() or detour.size()>path.size()*1.3+2:return ordinary
+	return detour
 
 func plan(s,u):
 	if u.aboard or u.waiting or u.medwork>0 or u.retreat>0.:return

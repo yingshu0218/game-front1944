@@ -127,7 +127,8 @@ func select_movers(s,u,group:Array,swap:bool)->Array:
 		for m in candidates:
 			var lag=clampf((u.pos-m.at).dot(front),-6.,8.)
 			var score=.42*lag+1.2*m.energy-.79*fire_value(s,m)-.91*m.strain
-			if options.has(m.identity) and not used.has(options[m.identity]):score+=3.8
+			if options.has(m.identity) and not used.has(options[m.identity]):score+=8.
+			elif m.settled:score-=2.4
 			if movers.size()>0:
 				var gap=m.at.distance_to(movers[0].at)
 				score-=.34*absf(gap-3.8)
@@ -176,6 +177,33 @@ func next_place(u):
 		if remaining>=span-.001:break
 	destination=p
 
+# Assign the next pieces of cover before anyone vacates a firing position.
+# The nearest runner gets first refusal. If a teammate takes that place,
+# search again against the new reservations. Only men with a landing place
+# depart, unless the whole element needs to cross a gap in the cover.
+func reserve_bound(s,u):
+	if not u.spread.deployed(s,u) or not u.mission or u.mission.direct or u.mission.defending:return
+	var front=u.pos.direction_to(u.dest)
+	var candidates=[]
+	var reserved={}
+	for m in u.people:
+		if m.relay_side!=moving_side:continue
+		if m.seat>=0 and not m.settled and (s.behavior.spots[m.seat]-m.at).dot(front)>=.5:
+			reserved[m.identity]=true
+			continue
+		var goal=m.at+front*maxf(3.,remaining)
+		var i=s.behavior.find_cover(s,u,m,goal,true)
+		if i>=0:candidates.append([m.at.distance_squared_to(s.behavior.spots[i]),m,goal])
+	candidates.sort_custom(func(a,b):return a[0]<b[0])
+	for pair in candidates:
+		var runner=pair[1]
+		if s.behavior.choose(s,u,runner,pair[2],true) and (s.behavior.spots[runner.seat]-runner.at).dot(front)>=.5:
+			reserved[runner.identity]=true
+	if reserved.is_empty():return
+	for m in u.people:
+		if m.relay_side==moving_side and not reserved.has(m.identity):
+			m.relay_side=1-moving_side
+
 func start_step(s,u,swap:bool):
 	if swap:
 		var group=[]
@@ -192,6 +220,7 @@ func start_step(s,u,swap:bool):
 	since=s.tick
 	started=true
 	next_place(u)
+	reserve_bound(s,u)
 	var rank=0
 	for i in u.people.size():
 		var m=u.people[i]

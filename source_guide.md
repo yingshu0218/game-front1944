@@ -69,7 +69,10 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 ## 穿过空地
 
 - 行军选位由 `behavior.gd` 的 `MARCH` 处理，沿目标方向检查前方和两侧的空位。此时用行进方向检查遮挡，不写入接敌记录。班组跟上后释放临时位置，继续原任务。
-- 交火时先按来火方向、射距、防区和间距筛选，再按移动距离、前进幅度和队形打分。已在前往掩体途中的队员暂不接受新的交替任务。靠近掩体的时间计入预约，新一轮搜索避开正在进行的连射。
+- 交火时先按来火方向、射距、防区和间距筛选，优先选择离本人近的空位。距离相近时比较射界和前进方向。已在前往掩体途中的队员暂不接受新的交替任务。靠近掩体的时间计入预约，新一轮搜索避开正在进行的连射。
+- `area_order.gd` 为已规划的友班路线临时增加寻路代价，计算完立即恢复网格。绕路过长时保留原通路。`coordination.gd` 根据真实队形中心和下一段路线安排路口通行。精确地点与防守命令保持独立。
+- `contact_spread.gd` 记录每个人当前的位置、所属班和预留终点。普通接近时给其他班留出更宽的空隙，紧急避弹保留原有间距。`squad_relay.gd` 在出发前重查落脚点，有新掩体时按可用位置分批移动，整个前方都没有可用掩体时仍可穿越空地。
+- `advance_test.gd` 镜像检查双方就近选位、无射界时保留掩体、单个空位的轮换、跨班预留、并行路线、通道让行和独立命令。
 - `cover_priority_test.gd` 覆盖接敌前的行进、分开抢占有效掩体、侧墙排除、防区边界、释放后补位和改派。
 
 ## 单兵压制
@@ -134,7 +137,7 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 ```sh
 godot --headless --path game --import
 godot --headless --path game --script res://src/verify.gd
-for name in tactics_test encounter_ui_test default_behavior_test injury_test formation_test spacing_test grenade_test infantry_response_test medevac_test rear_evac_test range_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test collapse_test continuity_test scatter_test landing_test balance_test footing_test passage_test wall_route_test suppression_test cover_priority_test impact_test effects_test bleeding_test
+for name in tactics_test encounter_ui_test default_behavior_test injury_test formation_test spacing_test grenade_test infantry_response_test medevac_test rear_evac_test advance_test range_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test collapse_test continuity_test scatter_test landing_test balance_test footing_test passage_test wall_route_test suppression_test cover_priority_test impact_test effects_test bleeding_test
 do
     godot --headless --path game --script "$PWD/$name.gd"
 done
