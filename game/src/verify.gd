@@ -2,6 +2,9 @@ extends SceneTree
 const Match=preload("res://src/simulation.gd")
 
 var transported=[false,false]
+var recovered=[false,false]
+var outcomes={}
+var breached=false
 
 # A full match, including the default opener, with no manual interventions.
 func run(seed_value:int):
@@ -17,7 +20,10 @@ func run(seed_value:int):
 			assert(u.people.size()==(2 if i==3 else (12 if t==0 else 9)))
 			assert(u.kind==(Match.Roster.AID if i==3 else Match.Roster.INF))
 			if i==3:assert(u.mission==null)
-			else:assert(u.mission.center==Vector2.ZERO and u.auto)
+			elif t==0:assert(u.mission.center==Vector2.ZERO and u.auto and not u.mission.defending)
+			else:
+				assert(u.auto and u.mission.center==Match.Works.SECTORS[i])
+				assert(u.mission.defending and u.mission.entered and u.path.is_empty())
 			for m in u.people:
 				assert(not members.has(m))
 				members[m]=true
@@ -43,7 +49,11 @@ func run(seed_value:int):
 				assert(job.crew.size()==1 and job.crew[0].hand==3 and job.patient.at==job.center)
 		for u in s.units:
 			if not u.mission:continue
-			if u.mission.entered:entries[u.id]=true
+			if u.team==1:
+				assert(u.mission.defending and u.mission.center==Match.Works.SECTORS[u.lane])
+				if u.mission.entered:entries[u.id]=true
+				continue
+			if u.mission.entered:breached=true
 			if u.link.hold:held[u.id]=true
 			if u.pos.distance_to(u.last)>.035:participated[u.id]=true
 			closest=minf(closest,u.link.gap)
@@ -51,17 +61,18 @@ func run(seed_value:int):
 		if s.winner>=0:break
 	for u in s.units:relays+=u.relay.handoffs
 	assert(s.winner>=0 and s.tick<=2400)
-	# A nearby patient may be treated on the spot. Require actual
-	# recoveries on both sides every time, plus successful transport
-	# by each side across the different initial conditions.
-	assert(care==[true,true] and s.rescued.min()>0)
+	# Rescues depend on recoverable casualties and the medics surviving
+	# the approach. Require both teams to complete them over the series.
 	for side in 2:
+		if s.rescued[side]>0 and care[side]:recovered[side]=true
 		if s.relief.saves[side]>0:transported[side]=true
-	# Supporting groups may finish the entire match outside the area.
-	# Check every squad's participation and the actual control result.
-	assert(participated.size()==6 and held.size()==6 and closest>8.)
-	assert(entries.size()>=2 and s.score.max()>0. and relays>0 and s.reflex.counts[Match.Reflex.DROP]>0)
-	print("Seed ",seed_value," ticks ",s.tick," squads entered ",entries.size()," drags ",s.relief.secured," stretcher deliveries ",s.relief.deliveries," rescued ",s.rescued," handoffs ",relays," winner ",s.winner)
+	outcomes[s.winner]=true
+	if s.winner==0:assert(s.owner[0]==0 and s.heads[0][0]>0 and s.score[0]>=Match.HOLD_TIME-.0001)
+	else:assert(s.age>=Match.FIGHT_TIME or s.groups[0].slice(0,3).all(func(u):return u.total()==0))
+	print("Assault ",participated.size()," held ",held.size()," at ",closest," guards ",entries.size()," handoffs ",relays," medical ",care," transports ",s.relief.saves)
+	assert(participated.size()==3 and held.size()==3 and closest>8.)
+	assert(entries.size()==3 and s.score.max()>0. and relays>0 and s.reflex.counts[Match.Reflex.DROP]>0)
+	print("Seed ",seed_value," ticks ",s.tick," guard sectors ",entries.size()," drags ",s.relief.secured," stretcher deliveries ",s.relief.deliveries," rescued ",s.rescued," handoffs ",relays," winner ",s.winner)
 	var cutoff=s.tick
 	s.step()
 	assert(s.tick==cutoff)
@@ -72,6 +83,7 @@ func _initialize():
 	assert(initial==run(194407))
 	assert(initial!=run(194408))
 	run(194409)
-	assert(transported==[true,true])
-	print("Encounter roster, independent decisions, repeatability and finish PASS")
+	assert(transported==[true,true] and recovered==[true,true])
+	assert(breached and outcomes.has(0) and outcomes.has(1))
+	print("Village defence roster, independent decisions, repeatability and finish PASS")
 	quit()

@@ -191,6 +191,11 @@ func consider(s,u,peers):
 	if m.avoiding() or m.hesitate>s.tick or m.stagger_until>s.tick:return -INF
 	var wait=s.tick-c.blocked_at
 	var remaining=c.center.distance_to(u.mission.center)-u.mission.radius
+	# A forward trench may stop the approach well outside the flag.
+	# Judge the bound to that occupied line while the objective is held.
+	# The same leader, covering squad and single-entry limits still apply.
+	if post>=0 and s.owner[post]==1-u.team and c.gap<BUFFER+3.:
+		remaining=minf(remaining,maxf(.0,c.gap-BUFFER*.5))
 	# When both lines still have room, give the covering squad more
 	# time to engage before the leader considers committing to entry.
 	var observe=roundi(lerpf(38.,64.,smoothstep(BUFFER,HOLD,c.gap)))
@@ -413,6 +418,8 @@ func decide(s,side):
 # carrying and leaving the area keep their own animation and path.
 static func limit_step(s,u,m,p:Vector2)->Vector2:
 	if m.job!=0 or m.yielding or u.retreat>0. or not u.auto:return p
+	# An approaching enemy cannot push a posted sentry out of cover.
+	if m.settled and s.Default.guarding(u) and not m.avoiding():return p
 	var aid=u.kind==Roster.AID
 	if aid and u.care and not u.medwork:return p
 	var other=m.friend_pos if aid else m.rival_pos

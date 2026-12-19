@@ -6,6 +6,7 @@ const Coordination=preload("res://src/coordination.gd")
 const AidFollow=preload("res://src/aid_follow.gd")
 var coordination=[Coordination.new(),Coordination.new()]
 const AreaOrder=preload("res://src/area_order.gd")
+const Works=preload("res://src/fieldworks.gd")
 const Walls=preload("res://src/low_wall.gd")
 const ShotPose=preload("res://src/shot_pose.gd")
 const Injury=preload("res://src/injury.gd")
@@ -35,10 +36,9 @@ const HALF=Vector2(144,108)
 const POSTS=[Vector2.ZERO]
 const LOCATIONS=["圣弥村"]
 const KEYS=["村口"]
-const STARTS=[Vector2(72,-18),Vector2(68,0),Vector2(72,18),Vector2(80,0)]
-const HOMES=[-STARTS[3],STARTS[3]]
+const HOMES=[Works.ATTACK[3],Vector2(80,0)]
 const FIGHT_TIME=240.
-const HOLD_TIME=60.
+const HOLD_TIME=20.
 var heads=[[0],[0]]
 var groups=[[],[]]
 var initial=[0,0]
@@ -472,6 +472,7 @@ func _init():
 	preload("res://src/roadside.gd").index_scene(self)
 	# Check building corners against the actual walls before indexing seats.
 	var wall_centers=walls.index_scene(self)
+	Works.index_scene(self,wall_centers)
 	behavior.index_scene(self)
 	walls.bind_slots(self,wall_centers)
 	grenades.index_scene(self)
@@ -513,17 +514,19 @@ func start(seed_value:int=194407):
 	assert(units.is_empty())
 	rng.seed=seed_value
 	for team in 2:
-		for slot in STARTS.size():
-			var pos=STARTS[slot]
-			if team==0:pos.x=-pos.x
+		for slot in 4:
+			var pos=Works.ATTACK[slot] if team==Roster.US else (Works.REAR if slot==3 else Works.SECTORS[slot])
 			var u=spawn(team,Roster.AID if slot==3 else Roster.INF,pos,slot)
 			groups[team].append(u)
 			initial[team]+=u.people.size()
 	refresh_numbers()
-	for team in 2:
-		set_objective(groups[team],POSTS[0],team)
-		groups[team][3].decision=0
+	owner[0]=1
+	control[0]=-1.
+	set_objective(groups[0],POSTS[0],0)
+	for lane in 3:Works.deploy(self,groups[1][lane])
+	for team in 2:groups[team][3].decision=0
 	contact_system.prepare(self)
+	count_heads(0)
 	events.clear()
 
 func spawn(team,kind,p,lane,amount=0):
@@ -1181,28 +1184,36 @@ func finish_falls(seconds:float)->bool:
 	if changed:aftermath+=seconds/STEP
 	return changed
 
+func count_heads(n:int):
+	for team in 2:heads[team][n]=0
+	for u in units:
+		if u.kind==Roster.AID or u.alive<=0 or u.pos.distance_squared_to(POSTS[n])>pow(AreaOrder.POST_RADIUS+u.extent,2):continue
+		for i in range(u.front,u.people.size()):
+			var m=u.people[i]
+			if not m.lost and m.wounded<=0. and m.at.distance_squared_to(POSTS[n])<=AreaOrder.POST_RADIUS*AreaOrder.POST_RADIUS:
+				heads[u.team][n]+=1
+
 func capture():
 	for n in POSTS.size():
-		var head=[0,0]
-		for u in units:
-			if u.kind==Roster.AID or u.alive<=0 or u.pos.distance_squared_to(POSTS[n])>pow(15.+u.extent,2):continue
-			for i in range(u.front,u.people.size()):
-				var m=u.people[i]
-				if not m.lost and m.wounded<=0. and m.at.distance_squared_to(POSTS[n])<=225.:
-					head[u.team]+=1
-		for t in 2:heads[t][n]=head[t]
+		count_heads(n)
+		var head=[heads[0][n],heads[1][n]]
 		var gap = head[0]-head[1]
 		var before = owner[n]
 		if gap!=0:
 			var rate = clampf(absf(gap)*.013,.028,.18)*STEP
+			if head.min()==0:rate=minf(.32,.15+.014*absf(gap))*STEP
 			control[n]=clampf(control[n]+signi(gap)*rate,-1.,1.)
 			if control[n]>=1:owner[n]=0
 			elif control[n]<=-1:owner[n]=1
 			elif before==0 and control[n]<=0 or before==1 and control[n]>=0:owner[n]=-1
 		if before!=owner[n]:
-			var who = "无人控制" if owner[n]<0 else ("蓝方占领" if owner[n]==0 else "红方占领")
+			var who = "无人控制" if owner[n]<0 else ("美军占领" if owner[n]==0 else "德军占领")
 			dispatch.append([KEYS[n]+" · "+LOCATIONS[n]+"   "+who,age])
-		if owner[n]>=0:score[owner[n]]+=STEP
+		# Attackers must actually occupy the village. Contested time
+		# pauses the hold, losing the flag resets it.
+		if owner[n]!=0 or head[0]==0:score[0]=.0
+		elif gap>0:score[0]+=STEP
+		if owner[n]==1:score[1]+=STEP
 
 func step():
 	if winner>=0:return
@@ -1276,11 +1287,14 @@ func finish_if_ready():
 	var remaining=[0,0]
 	for u in units:
 		if u.kind==Roster.INF:remaining[u.team]+=u.total()
-	# Downed members are still part of their squad while they can be
-	# rescued. Two medics left alone cannot occupy the square or stall a win.
-	if remaining.min()==0:
-		winner=2 if remaining.max()==0 else int(remaining[0]==0)
+	# Wounded infantry can recover. Even an undefended village must
+	# be entered and held by the attackers to complete their mission.
+	if remaining[0]==0:
+		winner=2 if remaining[1]==0 else 1
 		ended_by="步兵退出战斗"
-	elif score.max()>=HOLD_TIME or age>=FIGHT_TIME:
-		winner=2 if is_equal_approx(score[0],score[1]) else int(score[1]>score[0])
-		ended_by="累计控制达标" if age<FIGHT_TIME else "遭遇战结束"
+	elif score[0]+.0001>=HOLD_TIME:
+		winner=0
+		ended_by="美军占领村口"
+	elif age>=FIGHT_TIME:
+		winner=1
+		ended_by="美军未能按时占领村口"

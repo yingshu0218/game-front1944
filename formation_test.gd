@@ -1,4 +1,5 @@
 extends SceneTree
+var Patrol=load(get_script().resource_path.get_base_dir().path_join("encounter_fixture.gd"))
 const Sim=preload("res://src/simulation.gd")
 const Form=Sim.Formation
 
@@ -56,7 +57,7 @@ func split(s,side):
 
 func _initialize():
 	var s=Sim.new()
-	s.start()
+	Patrol.crossing(s)
 	var a=split(s,0)
 	var b=split(s,1)
 	var start=[a.at,b.at]

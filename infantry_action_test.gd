@@ -1,4 +1,5 @@
 extends SceneTree
+var Patrol=load(get_script().resource_path.get_base_dir().path_join("encounter_fixture.gd"))
 const Sim=preload("res://src/simulation.gd")
 const Pose=Sim.ShotPose
 
@@ -15,7 +16,7 @@ func check_crossing(s,m):
 # No injected cues, camera, orders or actor placements in this match.
 func _initialize():
 	var s=Sim.new()
-	s.start()
+	Patrol.crossing(s)
 	var modes={}
 	var carriers={}
 	var scattered={}
@@ -58,7 +59,7 @@ func _initialize():
 					stride+=1
 				if mode==Pose.MANTLE:
 					assert(m.barrier==1 and s.walls.by_slot.has(m.seat))
-					assert(is_equal_approx(a.level,s.walls.support(m)) and m.rise>=.74)
+					assert(is_equal_approx(a.level+Sim.Works.ground(m.at),s.walls.support(m)) and m.rise>=.74)
 					if a.low.x>.9:braced+=1
 				if mode==Pose.CORNER:assert(absf(m.peek)>.74 and m.edge==s.behavior.Corner.LOOK)
 				if mode==Pose.SQUAT and a.high.z>.9:wide+=1

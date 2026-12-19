@@ -116,6 +116,10 @@ void fragment(){
 		base=mix(base,vec3(.805,.697,.529),.063*road);
 	}
 	float lamp=glow.w*(1.-smoothstep(.0,glow.z,distance(glow.xy,p)));
+	// Freshly cut banks and approaches to the timber floor.
+	float bank=smoothstep(.0,.115,-world.y);
+	base=mix(base,vec3(.116,.074,.049)*(.76+.61*chips+.33*detail),bank);
+	snow_light*=1.-bank;
 	ALBEDO=base;
 	EMISSION=snow_light+vec3(.174,.215,.265)*(pools*.53+waves*edge*rain*min(1.,pools+.153))+vec3(1.,.32,.081)*lamp*.64;
 

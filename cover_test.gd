@@ -1,4 +1,5 @@
 extends SceneTree
+var Patrol=load(get_script().resource_path.get_base_dir().path_join("encounter_fixture.gd"))
 const Sim=preload("res://src/simulation.gd")
 const Cover=preload("res://src/cover_corner.gd")
 
@@ -126,7 +127,7 @@ func diversion():
 
 func encounter():
 	var s=Sim.new()
-	s.start()
+	Patrol.crossing(s)
 	var b=s.behavior
 	var phases=[0,0,0,0,0]
 	var actions=[0,0,0]

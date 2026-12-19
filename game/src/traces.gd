@@ -1,4 +1,5 @@
 extends Node3D
+const Field=preload("res://src/fieldworks.gd")
 ## Short-lived cosmetic tracks around the camera. No scene nodes per boot.
 ## The pressure texture repeats every 32 m; only one 30 m circle is written.
 const COUNT=384
@@ -79,7 +80,7 @@ func begin(t:float,focus:Vector2,zoom:float,low:bool):
 
 func quad(at:Vector2,angle:float,x:float,z:float,opacity:float,mode:int):
 	if opacity<.007 or used>=COUNT+640:return
-	var tr=Transform3D(Basis(Vector3.UP,-angle).scaled_local(Vector3(x,1.,z)),Vector3(at.x,.012+.002*mode,at.y))
+	var tr=Transform3D(Basis(Vector3.UP,-angle).scaled_local(Vector3(x,1.,z)),Vector3(at.x,Field.ground(at)+.012+.002*mode,at.y))
 	batch.set_instance_transform(used,tr)
 	batch.set_instance_custom_data(used,Color(float(mode),opacity,0.,0.))
 	used+=1

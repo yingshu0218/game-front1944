@@ -1,6 +1,7 @@
 extends RefCounted
 ## Event[2] is the aim, [11] the one resolved impact and [12] its flight.
 ## No retained actors, extra combat draws or camera-dependent outcomes.
+const Works=preload("res://src/fieldworks.gd")
 const Gear=preload("res://src/gear.gd")
 const Scenery=preload("res://src/grenades.gd")
 const Roster=preload("res://src/roster.gd")
@@ -94,7 +95,7 @@ static func muzzle(s,m,origin:Vector2,dist:float,pose:float)->Vector3:
 	var lead=1.48+[-.05,.069,-.26,-.434,.027,.156,-.35,.116,.0][m.kit]
 	var tip=origin+dir*minf(lead,dist*.54)-dir.orthogonal()*.13
 	var cap=s.walls.support(m)
-	return Vector3(tip.x,cap+.11 if cap>.0 else 1.72-.48*pose,tip.y)
+	return Vector3(tip.x,cap+.11 if cap>.0 else 1.72-.48*pose+Works.ground(m.at),tip.y)
 
 static func masked(s,tip:Vector3,aim:Vector2)->bool:
 	var p=Vector2(tip.x,tip.z).move_toward(aim,3.4)
@@ -111,6 +112,7 @@ static func flight(s,m,tip:Vector3,hit:Vector4)->Flight:
 	f.surface=int(hit.w)
 	f.muzzle=tip
 	f.end=Vector3(hit.x,hit.y,hit.z)
+	if hit.w!=WALL:f.end.y+=Works.ground(Vector2(hit.x,hit.z))
 	var d=f.muzzle.distance_to(f.end)
 	var last=minf(d*.5,3.6+float((f.seed_value>>6)&255)*.031)
 	f.shoulder=f.muzzle.lerp(f.end,1.-last/maxf(.001,d))
@@ -137,7 +139,7 @@ static func flight(s,m,tip:Vector3,hit:Vector4)->Flight:
 		f.normal=(f.muzzle-f.end).normalized()
 		f.material=Scenery.HOUSE
 	elif hit.w==FLOOR:
-		f.end.y=.026
+		f.end.y=.026+Works.ground(Vector2(f.end.x,f.end.z))
 	var up=f.muzzle.distance_to(f.rise)
 	var first=up+f.rise.distance_to(f.shoulder)
 	var total=first+f.shoulder.distance_to(f.end)

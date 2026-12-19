@@ -1,4 +1,5 @@
 extends Node3D
+const FieldMesh=preload("res://src/fieldworks_mesh.gd")
 const Ranks = preload("res://src/ranks.gd")
 const Model = preload("res://src/simulation.gd")
 const TEAM = [Color("64bceb"),Color("e36851")]
@@ -60,13 +61,14 @@ func _ready():
 	var ornament=preload("res://assets/trim.glb").instantiate()
 	add_child(ornament)
 	ornament.add_child(preload("res://src/roadside.gd").build())
+	ornament.add_child(FieldMesh.new().build())
 	for component in scene.get_children()+ornament.get_children():
 		if component.name=="Orchard":season.orchard=component
 		var detail=ShaderMaterial.new()
 		detail.shader=preload("res://src/stipple.gdshader")
 		detail.set_shader_parameter("flecks",preload("res://assets/mottle.png"))
 		detail.set_shader_parameter("meadow",component.name=="Meadow")
-		detail.set_shader_parameter("low_wall",component.name=="Rail" or component.name=="GardenWalls")
+		detail.set_shader_parameter("low_wall",component.name in ["Rail","GardenWalls","Fieldworks"])
 		detail.set_shader_parameter("herb",component.name=="Verge")
 		detail.set_shader_parameter("village",component.name in ["Masonry","GardenWalls","Rail","Debris","Trim"])
 		detail.set_shader_parameter("leaves",1. if component.name in ["Bocage","Orchard","Meadow","Verge"] else 0.)
@@ -75,13 +77,12 @@ func _ready():
 		if component.name in ["Bocage","Orchard","Meadow","Verge"]:breezes.append(detail)
 		component.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var soil=MeshInstance3D.new()
-	var plane=PlaneMesh.new()
-	plane.size=Vector2(432,432)
+	var plane=FieldMesh.terrain()
 	soil_mat.shader=preload("res://src/loam.gdshader")
 	soil_mat.set_shader_parameter("winter_data",preload("res://assets/winter_data.png"))
 	soil_mat.set_shader_parameter("ground_data",preload("res://assets/ground_data.png"))
 	soil_mat.set_shader_parameter("earth",preload("res://assets/earth.jpg"))
-	plane.material=soil_mat
+	plane.surface_set_material(0,soil_mat)
 	soil_mat.set_shader_parameter("grit",preload("res://assets/mottle.png"))
 	soil.mesh=plane
 	soil.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -96,7 +97,8 @@ func _ready():
 	field.material=paint("80804d")
 	season.margin=field.material
 	border.mesh=field
-	border.position.y=-.12
+	# Keep the distant snow plane below the lowest part of the trenches.
+	border.position.y=-.85
 	add_child(border)
 	env.background_mode=Environment.BG_COLOR
 	env.background_color=Color("c7c6af")
@@ -314,12 +316,12 @@ func set_view(dt):
 	if menu:
 		# Use a close view of the initial roster, without running a second
 		# simulation or advancing anyone before the start button.
-		var subject=model.groups[0][1].people[2]
-		yaw=.91+sin(movie_time*.134)*.052
-		tilt=.17+sin(movie_time*.11)*.012
-		zoom=2.65
+		var subject=model.groups[1][1].people[2]
+		yaw=-.74+sin(movie_time*.134)*.052
+		tilt=.37+sin(movie_time*.11)*.012
+		zoom=3.75
 		focus=subject.at-Vector2.from_angle(-yaw)*(zoom*get_viewport().get_visible_rect().size.aspect()*.19)
-		focus_height=.99
+		focus_height=.85
 		env.fog_depth_begin=172
 		env.fog_depth_end=254.
 	else:
@@ -347,6 +349,7 @@ func set_view(dt):
 				focus=focus.lerp(at,1.-exp(-dt*52.))
 			else:
 				focus=focus.lerp(at,1.-exp(-dt*17.))
+			follow_height+=Model.Works.ground(actor.visible_at(saved_alpha))
 			follow_height+=lerpf(actor.was_arc.y,actor.arc.y,saved_alpha)*.77
 		elif track_patient!=null:
 			focus=focus.lerp(track_patient.at,1.-exp(-dt*11.))

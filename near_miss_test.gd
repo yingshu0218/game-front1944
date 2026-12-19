@@ -1,4 +1,5 @@
 extends SceneTree
+var Patrol=load(get_script().resource_path.get_base_dir().path_join("encounter_fixture.gd"))
 const Sim=preload("res://src/simulation.gd")
 const R=Sim.Reflex
 const L=R.Landing
@@ -167,7 +168,7 @@ func choices():
 # pose overrides throughout the encounter.
 func field():
 	var s=Sim.new()
-	s.start(194407)
+	Patrol.crossing(s)
 	var group=s.groups[0].slice(0,3)
 	assert(s.set_objective(group,Sim.POSTS[0])==3)
 	var resumed={}

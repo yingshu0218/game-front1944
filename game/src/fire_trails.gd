@@ -1,4 +1,5 @@
 extends Node3D
+const Field=preload("res://src/fieldworks.gd")
 ## A finite number of real shot events, fixed draw batches. The same
 ## simulation clock drives travel, sound, debris, pause and single-step.
 const Landing=preload("res://src/shot_landing.gd")
@@ -114,7 +115,7 @@ func pool(who:int,at:Vector2,angle:float,stamp:float,anchor:Vector2,fallen:bool,
 	var axis=Vector2.from_angle(angle+(key-.5)*1.12)
 	var width=(2.54+.44*key) if fallen else (.74+.23*key)
 	var base=Basis(Vector3(axis.x,0.,axis.y)*width,Vector3(axis.y,0.,-axis.x)*width*.76,Vector3.UP)
-	marks.set_instance_transform(k,Transform3D(base,Vector3(at.x,.021+.002*key,at.y)))
+	marks.set_instance_transform(k,Transform3D(base,Vector3(at.x,Field.ground(at)+.021+.002*key,at.y)))
 	var p=Pool.new()
 	p.slot=k
 	p.start=stamp
@@ -136,7 +137,7 @@ func ground_mark(event):
 func fleck(at:Vector2,axis:Vector2,span:float,stamp:float,key:float):
 	var k=next_drop%drops.instance_count
 	var base=Basis(Vector3(axis.x,0.,axis.y)*span,Vector3(axis.y,0.,-axis.x)*span*.6,Vector3.UP)
-	drops.set_instance_transform(k,Transform3D(base,Vector3(at.x,.025,at.y)))
+	drops.set_instance_transform(k,Transform3D(base,Vector3(at.x,Field.ground(at)+.025,at.y)))
 	drops.set_instance_custom_data(k,Color(-2.,stamp,key,.93))
 	next_drop+=1
 	drops.visible_instance_count=mini(next_drop,drops.instance_count)

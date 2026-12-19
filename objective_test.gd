@@ -18,11 +18,13 @@ func _initialize():
 		assert(line[3].mission==null)
 	# Only healthy infantry in the square count. A team left with
 	# its care group and no recoverable infantry cannot hold the flag.
+	assert(s.heads==[[0],[9]] and s.owner==[1])
+	for m in s.groups[1][1].people:m.at=Vector2(32,-90)
 	for t in 2:
 		for m in s.groups[t][3].people:m.at=Vector2.ZERO
 	s.contact_system.prepare(s)
 	s.capture()
-	assert(s.heads==[[0],[0]] and s.owner[0]==-1)
+	assert(s.heads==[[0],[0]] and s.owner[0]==1)
 	var one=s.groups[0][0].people[0]
 	one.at=Vector2.ZERO
 	s.contact_system.prepare(s)
@@ -44,6 +46,28 @@ func _initialize():
 	timed.start(194407)
 	timed.age=timed.FIGHT_TIME
 	timed.finish_if_ready()
-	assert(timed.winner==2)
+	assert(timed.winner==1 and timed.score[0]==0.)
+	var attack=Sim.new()
+	attack.start()
+	for u in attack.groups[1]:
+		if u.kind==Sim.Roster.INF:
+			for m in u.people:m.lost=true
+	attack.refresh_numbers()
+	attack.finish_if_ready()
+	assert(attack.winner==-1)
+	var team=attack.groups[0][1]
+	team.pos=Vector2.ZERO
+	for m in team.people:m.at=m.slot
+	attack.contact_system.prepare(attack)
+	for i in 175:attack.capture()
+	attack.finish_if_ready()
+	assert(attack.owner==[0] and attack.score[0]>0. and attack.winner==-1)
+	for m in team.people:m.at=Vector2(50,-64)
+	attack.capture()
+	assert(attack.score[0]==0.)
+	for m in team.people:m.at=m.slot
+	for i in 200:attack.capture()
+	attack.finish_if_ready()
+	assert(attack.winner==0 and attack.score[0]>=19.99)
 	print("One objective, independent reassignment, aid and win conditions PASS")
 	quit()

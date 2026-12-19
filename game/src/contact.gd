@@ -451,11 +451,16 @@ func fire_round(s,u,m,origin,pose,tip,dist,reach):
 		if m.kit in [Roster.SUPPORT,Roster.US_SUPPORT]:
 			score*=1.18 if braced else .81
 	var target=actors[m.mark]
-	var sheltered=target.cover and s.behavior.faces(target,origin)
-	if sheltered:score*=1.-.39*proximity(dist)
+	# A shooter peeking over a parapet still presents a smaller target.
+	# A flank, the far end of the wall and leaving the bay remove that
+	# advantage. The shot itself must still clear the physical barrier.
+	var in_bay=target.settled and target.seat>=0 and s.behavior.source[target.seat] in [s.Works.TRENCH,s.Works.BAGS]
+	if (in_bay or target.cover) and s.behavior.faces(target,origin):
+		if target.cover:score*=1.-.39*proximity(dist)
+		if in_bay:score*=lerpf(.84,.95,proximity(dist))
 	var height=target_height(m.mark)
 	var cap=s.walls.support(target)
-	if cap>.0:height=maxf(height,cap+.16)
+	if cap>.0:height=maxf(height,cap+.16-s.Works.ground(target.at))
 	var landing=Landing.sample(s,origin,m.aim_at,minf(.8,score),s.rng.randf(),m.identity,height,false,m)
 	var path=Landing.flight(s,m,tip,landing)
 	var success=path.surface==Landing.ACTOR
@@ -470,7 +475,9 @@ func fire_round(s,u,m,origin,pose,tip,dist,reach):
 	var before=person.hp
 	person.notice_origin=origin
 	person.notice_until=s.tick+14
-	s.Injury.record(person,landing,m.aim_at,height)
+	var local_hit=landing
+	local_hit.y-=s.Works.ground(person.at)
+	s.Injury.record(person,local_hit,m.aim_at,height)
 	s.apply_pressure(unit,person,loss,false,STRESS[m.kit],is_rifle(m.kit),proximity(dist),false,path)
 	path.hit_weight=person.hit_weight
 	endured[unit.team]+=before-person.hp

@@ -127,6 +127,7 @@ void fragment(){
 			tint=mix(tint,tint*vec3(.782,.828,.86)+.01, .79);
 			tint*=1.-.109*(1.-high)*smoothstep(.44,1.3,y);
 		}
+		s*=smoothstep(-.08,.24,y);
 		vec3 powder=mix(vec3(.542,.608,.684),vec3(.785,.813,.867),.62+scatter*.716);
 		tint=mix(tint,powder,clamp(s,0.,.976));
 		bounce=vec3(.033,.048,.067)*s;

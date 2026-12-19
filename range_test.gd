@@ -1,4 +1,5 @@
 extends SceneTree
+var Patrol=load(get_script().resource_path.get_base_dir().path_join("encounter_fixture.gd"))
 const Sim=preload("res://src/simulation.gd")
 const Gear=Sim.Gear
 const Org=Sim.Roster
@@ -72,7 +73,7 @@ func approach():
 
 func firefight():
 	var s=Sim.new()
-	s.start()
+	Patrol.crossing(s)
 	var first=[0.,0.]
 	var long_fire=[0,0]
 	var cover=[0,0]

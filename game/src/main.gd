@@ -241,13 +241,17 @@ func disengage():
 func overview():
 	disengage()
 	var viewport=get_viewport().get_visible_rect().size
-	f.focus=SQUARE+Vector2(0.,3.)
-	# Fit the actual formation, including the aid teams on the outskirts.
-	# Home can return to the tighter village view once both sides move in.
-	var half_width=65.
+	# Frame the occupied village and western approach, including both
+	# medical groups. The empty eastern field no longer takes half the view.
+	var west=-38.
+	var east=18.
 	for u in s.units:
-		if u.total()>0:half_width=maxf(half_width,absf(u.visible_center(1.).x)+10.)
-	f.zoom=maxf(60.,2.*half_width/viewport.aspect())
+		if u.total()<=0:continue
+		var x=u.visible_center(1.).x
+		west=minf(west,x-9.)
+		east=maxf(east,x+9.)
+	f.focus=Vector2((west+east)*.5,1.)
+	f.zoom=maxf(78.,(east-west)/viewport.aspect())
 	f.target_zoom=f.zoom
 	f.target_yaw=.0
 	f.yaw=.0

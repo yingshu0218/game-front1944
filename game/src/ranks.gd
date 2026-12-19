@@ -143,7 +143,7 @@ func sync_litters(sim,alpha):
 		if not j.bed or not j.patient.on_bed or count>=128:continue
 		var m=j.patient
 		var center=m.prev.lerp(m.at,alpha)
-		var height=.194+.752*lerpf(m.old_height,m.height,alpha)
+		var height=sim.Works.ground(center)+.194+.752*lerpf(m.old_height,m.height,alpha)
 		var tr=Transform3D(Basis(Vector3.UP,-j.axis.angle()),Vector3(center.x,height,center.y))
 		litters.set_instance_transform(count,tr)
 		count+=1
@@ -262,7 +262,7 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 			data[j+2]=-width*sn
 			data[j+3]=p.x
 			data[j+5]=1.14+float(id%9-4)*.009
-			data[j+7]=lerpf(m.was_arc.y,m.arc.y,alpha)+(.205 if m.on_bed else 0.)+.752*lerpf(m.old_height,m.height,alpha)
+			data[j+7]=sim.Works.ground(p)+lerpf(m.was_arc.y,m.arc.y,alpha)+(.205 if m.on_bed else 0.)+.752*lerpf(m.old_height,m.height,alpha)
 			data[j+8]=width*sn
 			data[j+10]=width*c
 			data[j+11]=p.y

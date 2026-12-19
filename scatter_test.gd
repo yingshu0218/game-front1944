@@ -1,4 +1,5 @@
 extends SceneTree
+var Patrol=load(get_script().resource_path.get_base_dir().path_join("encounter_fixture.gd"))
 const Sim=preload("res://src/simulation.gd")
 const L=Sim.Contact.Landing
 const FX=preload("res://src/fire_trails.gd")
@@ -65,7 +66,7 @@ func run():
 	convergence()
 	blocked()
 	var s=Sim.new()
-	s.start()
+	Patrol.crossing(s)
 	var fx=FX.new()
 	root.add_child(fx)
 	var anchor=Vector2(56.,6.)

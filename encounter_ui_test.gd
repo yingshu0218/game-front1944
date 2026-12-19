@@ -238,7 +238,10 @@ func run():
 			assert(missions==game.s.groups[0].map(func(u):return u.mission))
 			press(KEY_HOME)
 			checked=true
-		if not found and game.s.groups[0].any(func(u):return u.people.any(func(m):return m.edge==game.s.behavior.Corner.OUT)):
+		# The action camera favours an escape or a live throw over a
+		# corner. Test the corner when it is the highest-priority action.
+		var urgent=game.s.groups[0].any(func(u):return u.people.any(func(m):return m.escape!=null or m.cast!=null or m.cover_for>=0))
+		if not found and not urgent and game.s.groups[0].any(func(u):return u.people.any(func(m):return m.edge==game.s.behavior.Corner.OUT and not m.avoiding())):
 			var current=game.s.tick
 			var state=game.s.rng.state
 			var orders=game.s.groups[0].map(func(u):return u.mission)

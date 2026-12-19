@@ -10,6 +10,7 @@ var spots=PackedVector2Array()
 var normals=PackedVector2Array()
 var source=PackedStringArray()
 var taken={}
+var garrison=PackedInt32Array()
 # All kinds of shelter have a finite footprint. Keep low props in
 # bounds separately so a building never triggers a low-wall animation.
 var footprint={}
@@ -37,6 +38,7 @@ func add(s,p:Vector2,label:String,unique,normal=Vector2.ZERO,boundary=Rect2(),bu
 
 func index_scene(s):
 	var unique={}
+	s.Works.seats(s,self,unique)
 	for r:Rect2 in s.blockers:corner.add_edges(s,self,r,unique)
 	preload("res://src/roadside.gd").seats(s,self,unique)
 	for r:Rect2 in s.blockers:

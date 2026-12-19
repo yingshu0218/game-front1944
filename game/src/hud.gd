@@ -140,17 +140,17 @@ func start_screen():
 	var d=y-29
 	tx("圣弥村",x,d,32,IV,BOLD)
 	line(Vector2(x+118,d-12),Vector2(x+118,d+13),Color("d5dac784"),2.)
-	tx("小队遭遇战",x+140,d,25,IV)
-	tx("双方各 3 个步兵班、1 个医疗组",x,d+65,22,WEAK)
+	tx("村庄攻防战",x+140,d,25,IV)
+	tx("美军夺取村口并守住 20 秒，德军坚守 4 分钟",x,d+65,18,WEAK)
 	for i in 2:
-		var a=x+149*i
+		var a=x+193*i
 		draw_circle(Vector2(a+5,d+108),5,SIDES[i],true,-1.,true)
-		tx("%s  %d 人"%[NAMES[i],app.s.initial[i]],a+20,d+108,18,SIDES[i],BOLD)
+		tx("%s  %d 人"%[("美军进攻" if i==0 else "德军防守"),app.s.initial[i]],a+20,d+108,18,SIDES[i],BOLD)
 	var r=Rect2(x,y+151,357,69)
 	var hot=hit("play",r)
 	box(r,PALE if hot else GOLD)
 	poly([0,-9,14,0,0,9],INK,Vector2(x+29,y+185))
-	tx("开始遭遇战",x+64,y+185,24,INK,BOLD)
+	tx("开始攻防战",x+64,y+185,24,INK,BOLD)
 	box(Rect2(x+267,y+172,68,27),Color.TRANSPARENT,Color("22281877"),1.)
 	mid("ENTER",x+301,y+185,18,INK,TALL)
 	tx("单机    /    "+str(ProjectSettings.get_setting("application/config/version")),x,h-43,15,Color("d6d8caac"),BOLD)
@@ -168,6 +168,7 @@ func objective():
 	draw_polyline(path,Color(INK,.55),3.7,true)
 	draw_polyline(path,col,1.65,true)
 	var b=f.project(mark,5.5)
+	b.y-=40.
 	if b.y>108 and b.y<h-145:
 		box(Rect2(b.x-37,b.y-16,74,29),DEEP,col)
 		mid("村口",b.x,b.y-1,15,col)
@@ -231,15 +232,16 @@ func header():
 	var owner=s.owner[0]
 	for t in 2:
 		var col=SIDES[t]
-		var points=s.score[t]
+		var points=s.score[0] if t==0 else s.age
 		var a=x+18 if t==0 else x+382
-		tx(NAMES[t],a,37,17,col,BOLD)
-		tx("%d 人"%s.troops[t],a+45,37,17,IV,BOLD)
-		right("%d / 60 秒"%int(points),a+170,37,14,WEAK)
+		tx(NAMES[t]+("进攻" if t==0 else "防守"),a,37,16,col,BOLD)
+		tx("%d 人"%s.troops[t],a+72,37,16,IV,BOLD)
+		right(("%d/%d秒"%[int(points),int(Model.HOLD_TIME)]) if t==0 else "村口%d人"%s.heads[t][0],a+174,37,13,WEAK)
 		box(Rect2(a,58,170,4),Color("3c4b4a"))
-		box(Rect2(a,58,170*clampf(points/Model.HOLD_TIME,0.,1.),4),col)
-	mid(clock_text(s.age),center,35,24,IV,TALL)
-	mid(["美军控制","德军控制","争夺村口"][owner if owner>=0 else 2],center,60,14,GOLD if owner<0 else SIDES[owner])
+		box(Rect2(a,58,170*clampf(points/(Model.HOLD_TIME if t==0 else Model.FIGHT_TIME),0.,1.),4),col)
+	mid(clock_text(ceilf(maxf(.0,Model.FIGHT_TIME-s.age))),center,35,24,IV,TALL)
+	var contested=s.heads[0][0]>0 and s.heads[1][0]>0
+	mid("争夺村口" if contested or owner<0 else ["美军占领","德军驻守"][owner],center,60,14,GOLD if contested or owner<0 else SIDES[owner])
 	tab("speed",app.SPEED_TEXT[app.speed],Rect2(w-282,22,76,42))
 	tab("step","单步",Rect2(w-200,22,68,42))
 	tab("pause","继续" if app.paused else "暂停",Rect2(w-126,22,103,42),app.paused)

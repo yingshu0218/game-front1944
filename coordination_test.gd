@@ -1,4 +1,5 @@
 extends SceneTree
+var Patrol=load(get_script().resource_path.get_base_dir().path_join("encounter_fixture.gd"))
 const Sim=preload("res://src/simulation.gd")
 const Link=Sim.Coordination
 
@@ -46,7 +47,7 @@ func permissions():
 # No orders, injected events or camera dependencies during this match.
 func encounter():
 	var s=Sim.new()
-	s.start()
+	Patrol.crossing(s)
 	var held={}
 	var advanced={}
 	var entered={}
@@ -160,7 +161,7 @@ func unexpected_contact(seed_value):
 
 func aid_returns(side,transport):
 	var s=Sim.new()
-	s.start()
+	Patrol.crossing(s)
 	var squad=s.groups[side][1]
 	var med=s.groups[side][3]
 	var m=squad.people[0]

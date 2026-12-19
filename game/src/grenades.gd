@@ -113,13 +113,13 @@ func launch(s,u,m,aim:Vector2)->Flight:
 	g.due=s.tick+FUSE
 	var dir=m.at.direction_to(aim)
 	var from=m.at+dir*.46-dir.orthogonal()*.25
-	var high=lerpf(1.94-.43*m.motion.x,.85,m.motion.y)
+	var high=lerpf(1.94-.43*m.motion.x,.85,m.motion.y)+s.Works.ground(m.at)
 	g.position=Vector3(from.x,high,from.y)
 	g.previous=g.position
 	var length=from.distance_to(aim)
 	var hang=1.09+.021*length
 	var speed=(aim-from)*.906/hang
-	g.velocity=Vector3(speed.x,(FLOOR-high)/hang+.5*PULL*hang,speed.y)
+	g.velocity=Vector3(speed.x,(FLOOR+s.Works.ground(aim)-high)/hang+.5*PULL*hang,speed.y)
 	return g
 
 func fly(s,g:Flight,preview=false):
@@ -131,7 +131,8 @@ func fly(s,g:Flight,preview=false):
 		g.velocity.y-=PULL*dt
 		var hit=obstruction(g.position,next)
 		if hit==null and next.y<FLOOR:
-			hit=[Vector3(next.x,FLOOR,next.z),Vector3.UP,EARTH]
+			var surface=FLOOR+s.Works.ground(Vector2(next.x,next.z))
+			if next.y<surface:hit=[Vector3(next.x,surface,next.z),Vector3.UP,EARTH]
 		if hit==null:
 			g.position=next
 			continue
@@ -159,7 +160,7 @@ func fly(s,g:Flight,preview=false):
 # intersects this path, even if a soldier is relying on another wall.
 func transmission(s,g:Flight,m)->float:
 	if not s.sight.clear(g.flat(),m.at):return .0
-	var center=Vector3(m.at.x,lerpf(1.02-.27*m.motion.x,.33,m.motion.y),m.at.y)
+	var center=Vector3(m.at.x,lerpf(1.02-.27*m.motion.x,.33,m.motion.y)+s.Works.ground(m.at),m.at.y)
 	var hit=obstruction(g.position,center)
 	if hit==null:return 1.
 	return [.0,.11,.31,.67,.0][hit[2]]

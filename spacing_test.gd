@@ -1,4 +1,5 @@
 extends SceneTree
+var Patrol=load(get_script().resource_path.get_base_dir().path_join("encounter_fixture.gd"))
 const Sim=preload("res://src/simulation.gd")
 
 # A path may still contain earlier cells after a sidestep. This member
@@ -30,7 +31,7 @@ func route_progress():
 # The opening and the ongoing fight must both work with no new orders.
 func match_spacing():
 	var s=Sim.new()
-	s.start()
+	Patrol.crossing(s)
 	var met={}
 	var arrived={}
 	var renewed={}
