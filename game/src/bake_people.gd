@@ -66,6 +66,7 @@ func _initialize():
 			# Only the in-world silhouettes carry a brief animated light.
 			st.deindex()
 			light_accent(asset.get_aabb().end.x)
+			moving_parts(i)
 			st.index()
 			asset=st.commit()
 			var name="res://assets/company/prop_%d.res"%(lod*8+i)
@@ -674,6 +675,27 @@ func silhouette(rows,col,material_id=21,squareness=.46):
 func accent_shape(p,span,col,mat=22,angle=.0):
 	slab(p,span,col,7,0,mat,Basis(Vector3.BACK,angle))
 
+# Per-vertex tags keep the moving parts in the same instanced draw.
+# Both levels keep the main silhouettes. Only the near rig needs links.
+const MAG=26
+const CLIP=27
+const LID=28
+const LINK=29
+const HANDLE=30
+
+func moving_parts(i):
+	if i in [0,1] and near_view:
+		accent_shape(Vector3(.145,.107,0),Vector3(.042,.083,.045),INK,CLIP)
+		for k in 5:
+			accent_shape(Vector3(.16,.073+.018*k,0),Vector3(.079,.014,.047),Color("c49c50"),CLIP)
+	elif i in [5,7]:
+		accent_shape(Vector3(.185,.116,0),Vector3(.292,.022,.111),EDGE,LID)
+		if near_view:
+			accent_shape(Vector3(.061,.134,0),Vector3(.042,.02,.075),INK,LID)
+			for k in 7:
+				accent_shape(Vector3(.19,.109,-.035*k),Vector3(.109,.022,.029),Color("b49a5d"),LINK)
+				accent_shape(Vector3(.183,.11,-.035*k),Vector3(.036,.024,.033),EDGE,LINK)
+
 func costume(i):
 	var cedar=[Color("94522e"),Color("5d3927"),Color("b98348"),Color("58402d"),Color("805533"),Color("67442e"),Color("a66637"),Color("644730")][i]
 	var dark=tint(cedar,.67)
@@ -689,8 +711,8 @@ func costume(i):
 		silhouette([[-.069,.072,-.015,.043],[.228,.078,-.048,.046],[.284,.065,-.031,.04],[.391,.056,.006,.034]],INK,22,.22)
 		silhouette([[.196,.021,-.031,.032],[.23,.019,-.059,.043],[.398,.015,-.029,.037],[.433,.021,-.013,.028]],lacquer)
 		accent_shape(Vector3(.001,-.07,0),Vector3(.068,.149,.061),dark,21,-.37)
-		accent_shape(Vector3(.12,-.131,0),Vector3(.088,.226,.07),EDGE,22,-.15)
-		accent_shape(Vector3(.104,-.241,0),Vector3(.1,.022,.076),INK,22,-.15)
+		accent_shape(Vector3(.12,-.131,0),Vector3(.088,.226,.07),EDGE,MAG,-.15)
+		accent_shape(Vector3(.104,-.241,0),Vector3(.1,.022,.076),INK,MAG,-.15)
 		if near_view:
 			accent_shape(Vector3(.101,.059,0),Vector3(.286,.014,.096),SHINE)
 			for k in 6:accent_shape(Vector3(.445+.019*k,.036,0),Vector3(.013,.065,.064),INK)
@@ -717,13 +739,13 @@ func costume(i):
 		silhouette([[-.063,.041,-.021,.034],[-.031,.066,-.038,.047],[.24,.066,-.038,.046],[length-.026,.066,-.014,.042],[length,.059,-.012,.035]],Color("42505a"),22,.91)
 		silhouette([[-.036,-.006,-.04,.032],[.019,-.008,-.064,.037],[.156,-.008,-.06,.038],[.279,.002,-.033,.036]],Color("7e4833"),21,.44)
 		accent_shape(Vector3(.004,-.096,0),Vector3(.059,.121,.064),Color("683725"),21,-.255)
-		accent_shape(Vector3(.204,-.157,0),Vector3(.061,.265,.059),Color("2a343a"),22,.014)
-		accent_shape(Vector3(.206,-.281,0),Vector3(.068,.021,.065),INK)
+		accent_shape(Vector3(.204,-.157,0),Vector3(.061,.265,.059),Color("2a343a"),MAG,.014)
+		accent_shape(Vector3(.206,-.281,0),Vector3(.068,.021,.065),INK,MAG)
 		if near_view:
 			accent_shape(Vector3(.206,-.047,0),Vector3(.081,.102,.077),EDGE)
 			accent_shape(Vector3(.252,.059,.0),Vector3(.218,.017,.066),Color("778689"))
 			for side in [-1,1]:
-				accent_shape(Vector3(.203,-.184,.030*side),Vector3(.032,.16,.004),Color("465258"),22,.014)
+				accent_shape(Vector3(.203,-.184,.030*side),Vector3(.032,.16,.004),Color("465258"),MAG,.014)
 				accent_shape(Vector3(.008,.025,.048*side),Vector3(.035,.056,.009),INK)
 			accent_shape(Vector3(end-.052,.035,0),Vector3(.073,.064,.061),INK)
 			accent_shape(Vector3(.454,.008,.0),Vector3(.139,.021,.033),EDGE)
@@ -745,22 +767,22 @@ func costume(i):
 			if i==1:
 				silhouette([[.269,.053,.011,.029],[.304,.063,.01,.031],[.55,.058,.014,.032],[.612,.035,.02,.031]],tint(cedar,.85))
 				if near_view:
-					accent_shape(Vector3(.062,.035,.063),Vector3(.021,.035,.068),EDGE)
-					oval(Vector3(.061,.007,.096),Vector3(.024,.024,.023),EDGE,7,0,22,8)
+					accent_shape(Vector3(.062,.035,.063),Vector3(.021,.035,.068),EDGE,HANDLE)
+					oval(Vector3(.061,.007,.096),Vector3(.024,.024,.023),EDGE,7,0,HANDLE,8)
 					accent_shape(Vector3(.71,.022,0),Vector3(.027,.079,.081),EDGE)
 				accent_shape(Vector3(.172,.033,.046),Vector3(.192,.024,.016),SHINE)
 				accent_shape(Vector3(.18,.033,-.046),Vector3(.192,.024,.016),SHINE)
 			if i==2:
-				accent_shape(Vector3(.132,-.09,0),Vector3(.095,.111,.063),EDGE,22,.1)
-				accent_shape(Vector3(.134,-.143,0),Vector3(.097,.024,.064),INK,22,.1)
+				accent_shape(Vector3(.132,-.09,0),Vector3(.095,.111,.063),EDGE,MAG,.1)
+				accent_shape(Vector3(.134,-.143,0),Vector3(.097,.024,.064),INK,MAG,.1)
 		else:
 			var far=.412 if i==4 else .48
 			silhouette([[-.025,.036,-.02,.04],[.011,.092,-.066,.046],[.335,.09,-.066,.056],[far,.063,-.052,.049]],EDGE,22)
 			if i==4:
 				silhouette([[.343,.05,-.042,.042],[.371,.053,-.084,.055],[.65,.042,-.056,.048],[length,.045,-.032,.04]],cedar)
-				accent_shape(Vector3(.156,-.139,0),Vector3(.134,.187,.085),INK,22,.13)
+				accent_shape(Vector3(.156,-.139,0),Vector3(.134,.187,.085),INK,MAG,.13)
 				if near_view:
-					for k in 3:accent_shape(Vector3(.123+.035*k,-.142,0),Vector3(.012,.144,.089),EDGE,22,.13)
+					for k in 3:accent_shape(Vector3(.123+.035*k,-.142,0),Vector3(.012,.144,.089),EDGE,MAG,.13)
 			else:
 				# A long, warm-grey graphic band. Readable from either side in pixel view.
 				silhouette([[.302,.069,-.041,.051],[.395,.102,-.034,.058],[.493,.088,-.024,.059],[.97,.082,-.016,.052],[end-.098,.071,-.011,.043]],Color("555e5d"),22,.37)

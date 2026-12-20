@@ -210,6 +210,7 @@ static func sample(s,u,m,i):
 	Response.sample(s,u,m,i,pace,dead)
 	Inertia.sample(s,u,m,pace,turn,dead)
 	Footing.update(m,pace,turn,movement,span,not dead and prone<.25 and crouch<.67,u.contact or u.alert>s.tick)
+	Footing.brake(m,m.barrier==1 and not on_task and not ground and dist<.34)
 
 static func label(u,m):
 	if m.lost:return "阵亡" if m.down>.994 else Response.LABEL[m.collapse]

@@ -1,7 +1,7 @@
 extends Node3D
 ## Two mesh densities per uniform share a single procedural pose layout.
 const Gear=preload("res://src/gear.gd")
-const ROW_BYTES=104
+const ROW_BYTES=112
 const ThrowMesh=preload("res://src/grenade_mesh.gd")
 const Response=preload("res://src/reaction_motion.gd")
 const Reactions=preload("res://src/companions.gd")
@@ -206,6 +206,33 @@ static func response_phase(m,tick,alpha):
 	var duration=[3.25,3.85,2.32,1.15,1.48,.5,1.,1.32,1.][m.kit]
 	return maxf(.0,1.-age/duration)
 
+# A rifle can reach the wall a stride before the boots do. Project
+# against the near face of this finite segment, without granting support.
+static func write_lip(data:PackedByteArray,w:int,sim,m,p:Vector2,yaw:float):
+	data[w]=0
+	var lip=sim.walls.by_slot.get(m.seat)
+	if lip==null:return
+	var delta=p-lip.at
+	var gap=delta.dot(lip.normal)
+	if absf(gap)>lip.width+2. or absf(delta.dot(lip.along))>lip.half+.3:return
+	var inward=lip.normal*(-1. if gap>.0 else 1.)
+	var offset=angle_difference(yaw,inward.angle())
+	var weight=(1.-smoothstep(.75,1.90,absf(gap)-lip.width))*(1.-smoothstep(.89,1.42,absf(offset)))
+	weight*=1.-smoothstep(lip.half,lip.half+.3,absf(delta.dot(lip.along)))
+	data[w]=roundi(255.*weight)
+	data[w+1]=127+roundi(127.*clampf(offset,-1.,1.))
+	data[w+2]=clampi(roundi(127.*(lip.height(p)-sim.Works.ground(p))),0,255)
+
+# The outgoing and incoming clicks are four ticks from either end. Only
+# stretch the middle of the reach. Never rewind a paused reload between frames.
+static func reload_phase(m,alpha:float)->float:
+	if m.refill_left<=0:return .0
+	var duration=Gear.REFILL[m.kit]
+	var time=duration-m.refill_left-(1.-alpha if m.refilling else .0)
+	if time<4.:return maxf(.0,time*.045)
+	if time>duration-4.:return 1.-(duration-time)*.045
+	return .18+.64*(time-4.)/(duration-8.)
+
 # Animate the isolated wrist accent using the same clock as the sound markers.
 # The sub-integer part of the role code is reserved for this transition.
 static func wrist_phase(m,tick,alpha):
@@ -295,6 +322,7 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 				equipped[slot]+=1
 			var w=shade*ROW_BYTES
 			m.action.write(pixels,w,m,alpha)
+			write_lip(pixels,w+108,sim,m,p,angle)
 			var time=now-(m.cast.start if m.cast else m.threw-sim.Grenades.WINDUP)
 			var windup=sim.Grenades.WINDUP
 			var recover=sim.Grenades.RECOVER
@@ -320,13 +348,12 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 				pixels[w+89]=roundi(255.*smoothstep(2.2,5.6,time))
 				pixels[w+90]=roundi(255.*smoothstep(5.6,windup+.4,time))
 				pixels[w+91]=roundi(255.*smoothstep(windup,windup+3.1,time))
-			var progress=sim.Gear.progress(m)
-			if m.refilling:progress=maxf(.0,progress-(1.-alpha)/sim.Gear.REFILL[m.kit])
-			pixels[w+80]=roundi(255.*progress)
+			pixels[w+80]=roundi(255.*reload_phase(m,alpha))
 			pixels[w+81]=roundi(255.*lerpf(m.old_change,m.change,alpha))
 			pixels[w+60]=127+roundi(127.*lerpf(m.was_peek,m.peek,alpha))
 			pixels[w+61]=roundi(255.*lerpf(m.was_rise,m.rise,alpha))
 			var shelter=m.was_shelter.lerp(m.shelter_pose,alpha)
+			Footing.write_brake(pixels,w+104,m,angle,alpha)
 			pixels[w+62]=roundi(255.*shelter.x)
 			pixels[w+63]=127+roundi(127.*shelter.y)
 			var cue=m.previous_cue.lerp(m.cue,alpha)

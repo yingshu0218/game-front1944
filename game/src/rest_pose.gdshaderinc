@@ -1,7 +1,27 @@
 // Shared by both detail levels. Local +x points towards the sights.
 // Spread the feet before placing the fore-end. The plant survives a duck.
-vec3 cover_foot(float side, float style) {
-	return vec3(.014+(.21+.103*style)*side, .108, (.263-.064*style)*side);
+// x = contact clock, y = leading side, z/w = world-locked sole offsets.
+// Work in the actor frame. The sign of the stride never changes during
+// the stop, even if the soldier ducks or tracks a different target.
+vec3 wall_base(vec4 feet,float side) {
+	float rear=step(side*(feet.y*2.-1.),0.);
+	float contact=mix(smoothstep(.0,.47,feet.x),smoothstep(.38,1.,feet.x),rear);
+	float angle=(mix(feet.z,feet.w,rear)*255.-127.)/127.;
+	return vec3(contact,rear,angle);
+}
+vec3 wall_yaw(vec3 p,float a) {
+	float c=cos(a), s=sin(a);
+	return vec3(c*p.x-s*p.z,p.y,s*p.x+c*p.z);
+}
+vec3 cover_foot(float side,float style,vec3 sole,float kneel) {
+	vec3 pose=vec3(.014+(.21+.103*style)*(1.-2.*sole.y), .108, (.263-.064*style)*side);
+	pose=mix(pose,vec3(mix(.338,-.351,sole.y),mix(.108,.231,sole.y),.207*side),kneel);
+	return wall_yaw(pose,sole.z);
+}
+// The pelvis crosses onto the braking leg as the other heel clears.
+vec3 brake_weight(vec4 feet) {
+	float weight=smoothstep(.05,.46,feet.x)*(1.-smoothstep(.53,1.,feet.x));
+	return vec3(.039,-.055,.069*(2.*feet.y-1.))*weight;
 }
 float cover_bend(float top, float style) {
 	return -.548+.22*smoothstep(1.04,1.53,top)+.102*(style-.5);

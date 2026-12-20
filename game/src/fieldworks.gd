@@ -83,6 +83,8 @@ static func deploy(s,u):
 		m.previous_pose=m.motion
 		m.shelter_pose.x=1.
 		m.was_shelter=m.shelter_pose
+		m.wall_step=Vector4(1.,1.,m.heading,m.heading)
+		m.was_wall_step=m.wall_step
 		s.behavior.taken[id]=true
 		s.behavior.corner.reserve(id,1)
 	u.mission.observe(s,u)

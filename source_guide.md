@@ -21,6 +21,9 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 - `sight.gd` 为每幢房屋保留局部矩形和世界变换。寻路网格、视线裁剪、遮挡、探身位置和转运拐点都使用该朝向。子弹与手榴弹在房屋坐标中检测交点，再将接触点和法线转回世界坐标。
 - `low_wall.gd` 在开火时检查双脚、举枪、朝向、支撑位置及架枪过渡进度。架稳会改善单发精度、减小连发上跳和偏弹散布。近景与远景使用 `rest_pose.gdshaderinc` 共用脚位、躯干倾角和重心移动。
 - `shot_landing.gd` 对原本可能命中的弹道沿来弹方向检查目标附近的实体。部分落点被遮挡时，子弹改落在遮挡物上。没有额外的随机判定，也不直接减少命中后的伤害。
+- `footing.gd` 记录最后一步的步幅相位和双脚朝向。`rest_pose.gdshaderinc` 分别插值先落地的脚和跟进的脚，骨盆先压向支撑腿。`ranks.gd` 给接近工事的士兵传入墙面距离权重、方向和墙顶高度，抬枪过程只读这些数据。
+- `handling.gdshaderinc` 让远近两套骨架的手腕和武器部件使用同一换弹进度。起止各四步对齐原有声音事件，中间按武器时长伸缩。改动部件后运行 `godot --headless --path game --script res://src/bake_people.gd -- --props` 重建武器网格。
+- `handling_test.gd` 检查两侧脚落地、转过角度边界、墙面朝向、八种武器的换弹暂停和续接，以及十六个武器网格的活动部件标记。
 - `cover_fire_test.gd` 逐栋检查转向建筑的可见边缘、碰撞点和法线，对比 1,000 个均匀采样下的无遮挡、架枪、正面沙袋和侧面沙袋，并检查八种武器的依托效果。
 
 ## 近距离交火
@@ -166,7 +169,7 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 godot --headless --path game --import
 godot --headless --path game --script res://src/verify.gd
 godot --headless --path game --script "$PWD/close_fire_test.gd"
-for name in cover_fire_test tactics_test encounter_ui_test default_behavior_test injury_test formation_test spacing_test grenade_test infantry_response_test medevac_test rear_evac_test advance_test range_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test collapse_test continuity_test scatter_test landing_test balance_test footing_test passage_test wall_route_test suppression_test cover_priority_test impact_test effects_test bleeding_test
+for name in handling_test cover_fire_test tactics_test encounter_ui_test default_behavior_test injury_test formation_test spacing_test grenade_test infantry_response_test medevac_test rear_evac_test advance_test range_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test collapse_test continuity_test scatter_test landing_test balance_test footing_test passage_test wall_route_test suppression_test cover_priority_test impact_test effects_test bleeding_test
 do
     godot --headless --path game --script "$PWD/$name.gd"
 done

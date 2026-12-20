@@ -67,3 +67,38 @@ static func anchor(plant:Vector4,phase:float,side:int,run:float,at:Vector2,yaw:f
 	w*=1.-smoothstep(.48,.65,toe.length())
 	w*=1.-smoothstep(.39,.94,absf(twist))
 	return Vector4(clampf(toe.x,-.74,.74),clampf(toe.y,-.74,.74),clampf(twist,-1.,1.),w)
+
+# Catch the last stride with the boot already coming forward. Keep its
+# heading through sight adjustments. On a large turn, the unloaded foot
+# catches up first. Leave both anchors alone on a dip or a shot.
+static func brake(m,at_wall:bool):
+	m.was_wall_step=m.wall_step
+	var base:Vector4=m.wall_step
+	if not at_wall:
+		m.wall_step.x=move_toward(base.x,.0,.32)
+		return
+	if base.x<=.0:
+		base.y=1. if cos(m.step_cycle-.52)>=.0 else -1.
+		base.z=m.heading
+		base.w=m.heading
+	base.x=move_toward(base.x,1.,.185)
+	if base.x<.56:
+		base.w=m.heading
+	else:
+		var leading=angle_difference(base.z,m.heading)
+		var trailing=angle_difference(base.w,m.heading)
+		if absf(trailing)>.51 or absf(leading)>.76:
+			base.w=rotate_toward(base.w,m.heading,.26)
+		if absf(leading)>.66 and absf(trailing)<.50:
+			base.z=rotate_toward(base.z,m.heading,.215)
+	m.wall_step=base
+
+static func write_brake(data:PackedByteArray,w:int,m,yaw:float,alpha:float):
+	var old:Vector4=m.was_wall_step
+	var base:Vector4=m.wall_step
+	data[w]=roundi(255.*lerpf(old.x,base.x,alpha))
+	data[w+1]=255 if base.y>=.0 else 0
+	if old.x<=.0:old=base
+	for i in [2,3]:
+		var angle=lerp_angle(old[i],base[i],alpha)
+		data[w+i]=127+roundi(127.*clampf(angle_difference(yaw,angle),-1.,1.))

@@ -1,0 +1,113 @@
+extends SceneTree
+# Match time, contacts and the two mesh densities must agree off camera too.
+const Match=preload("res://src/simulation.gd")
+const Gear=preload("res://src/gear.gd")
+const Ranks=preload("res://src/ranks.gd")
+const Feet=preload("res://src/footing.gd")
+
+func reloads():
+	for kit in 8:
+		var m=Match.Trooper.new()
+		Gear.equip(m,kit)
+		m.ammo=1
+		Gear.spend(m)
+		var total=Gear.REFILL[kit]
+		var tick=100
+		var clicks=[]
+		var previous=.0
+		assert(m.refill_left==total and m.ammo==0)
+		for count in range(1,total+1):
+			if count==int(total*.5):
+				m.brace=1.
+				for pause in 7:
+					tick+=1
+					Gear.advance(m,tick,clicks)
+					for a in [.0,.25,.5,1.]:
+						assert(is_equal_approx(Ranks.reload_phase(m,a),previous))
+				m.brace=.0
+			tick+=1
+			Gear.advance(m,tick,clicks)
+			if count==total:break
+			assert(is_equal_approx(Ranks.reload_phase(m,0.),previous))
+			for a in [.1,.3,.6,1.]:
+				var progress=Ranks.reload_phase(m,a)
+				assert(progress>previous and progress<1.)
+				previous=progress
+			if count==4:assert(is_equal_approx(previous,.18))
+			if count==total-4:assert(is_equal_approx(previous,.82))
+		assert(m.ammo==Gear.CAPACITY[kit] and Ranks.reload_phase(m,1.)==.0)
+		assert(clicks.size()==2 and not clicks[0][5] and clicks[1][5])
+		assert(clicks[0][3]==104 and clicks[1][3]==100+total-4+7)
+	print("8 reload clocks, sound cues, interruption and resumption PASS")
+
+func planted():
+	var data=PackedByteArray()
+	data.resize(4)
+	for side in [-1,1]:
+		var m=Match.Trooper.new()
+		m.step_cycle=PI if side==-1 else .0
+		m.heading=PI-.08
+		for i in 6:
+			Feet.brake(m,true)
+			m.step_cycle+=PI
+			assert(m.wall_step.y==side)
+			Feet.write_brake(data,0,m,m.heading,.5)
+			assert(data[1]==(255 if side>0 else 0))
+			assert(absf(data[0]/255.-(m.wall_step.x+m.was_wall_step.x)*.5)<.002)
+		var base=m.wall_step
+		assert(base.x==1.)
+		for i in 18:
+			m.heading=wrapf(base.z+.258*sin(i),-PI,PI)
+			m.rise=float(i%2)
+			Feet.brake(m,true)
+			Feet.write_brake(data,0,m,m.heading,1.)
+			assert(m.wall_step==base)
+			assert(absf(angle_difference(m.heading+(data[2]-127.)/127.,base.z))<.004)
+		m.heading=base.z-1.
+		Feet.brake(m,true)
+		assert(m.wall_step.z==base.z and m.wall_step.w<base.w)
+		for i in 5:Feet.brake(m,false)
+		assert(m.wall_step.x==.0)
+	print("Two leading feet, sight corrections across +/- pi, pivot and departure PASS")
+
+func approach():
+	var sim=Match.new()
+	sim.start()
+	var m=sim.groups[1][1].people[2]
+	var lip=sim.walls.by_slot[m.seat]
+	var p=lip.at+lip.normal*(lip.width+.63)
+	var facing=(-lip.normal).angle()
+	var data=PackedByteArray()
+	data.resize(4)
+	Ranks.write_lip(data,0,sim,m,p,facing+.69)
+	assert(data[0]==255 and data[1]<48 and data[2]>80)
+	Ranks.write_lip(data,0,sim,m,p,facing+PI)
+	assert(data[0]==0)
+	Ranks.write_lip(data,0,sim,m,p+lip.along*(lip.half+.5),facing)
+	assert(data[0]==0)
+	Ranks.write_lip(data,0,sim,m,p+lip.normal*2.,facing)
+	assert(data[0]==0)
+	print("Incoming angle, reversed facing, wall end and distance PASS")
+
+func parts():
+	for index in 16:
+		var mesh=load("res://assets/company/prop_%d.res"%index)
+		assert(mesh.get_surface_count()==1)
+		var ids={}
+		for uv in mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2]:
+			ids[roundi(uv.x)]=true
+		var kit=index%8
+		assert(ids.has(24))
+		assert(ids.has(26)==(kit in [2,3,4,6]))
+		assert(ids.has(27)==(index in [8,9]))
+		assert(ids.has(28)==(kit in [5,7]))
+		assert(ids.has(29)==(index in [13,15]))
+		assert(ids.has(30)==(index==9))
+	print("16 instanced props and moving part tags PASS")
+
+func _initialize():
+	reloads()
+	planted()
+	approach()
+	parts()
+	quit()

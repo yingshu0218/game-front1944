@@ -84,6 +84,9 @@ class Trooper:
 	var was_rise := .0
 	var shelter_pose := Vector2.ZERO
 	var was_shelter := Vector2.ZERO
+	# Progress, leading boot and fixed facing of each sole at a low wall.
+	var wall_step := Vector4.ZERO
+	var was_wall_step := Vector4.ZERO
 	var cue_start := -100
 	var cue_peer := -1
 	var cue_role := 0
