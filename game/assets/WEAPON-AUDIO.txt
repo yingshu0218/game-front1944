@@ -1,11 +1,20 @@
 West 1944 • Infantry sound design
 
-Field recording layers from “Gunshots” by kurt, February 10, 2017
-https://opengameart.org/content/gunshots
+The Free Firearm Sound Library
+Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney
+https://opengameart.org/content/the-free-firearm-sound-library
+https://opengameart.org/sites/default/files/Prepared%20SFX%20Library.7z
 CC0 1.0 Universal • https://creativecommons.org/publicdomain/zero/1.0/
-Files: 22 Pistol.wav, 22 Magnum.wav, Black Powder.wav, Unkown.wav
 
-The recordings were cut, retimed, filtered and layered with original
-synthesis, modeled mechanisms and reflected sound for this game.
-They are not recordings of the individual historic weapon models.
-See weapon_audio.py for the source hashes and reproducible mix.
+Gun Reload Sound Effects
+Brian MacIntosh
+https://opengameart.org/content/gun-reload-sound-effects
+clipload1.wav, clipload2.wav and singlebullet1.wav
+CC0 1.0 Universal • https://creativecommons.org/publicdomain/zero/1.0/
+
+The sound design combines trimmed, retimed, filtered field recordings from
+multiple microphone positions with separate recorded mechanical actions,
+original modeled en-bloc ringing and environmental reflections. These are
+interpretations of the in-game weapons, not archival recordings of their
+specific models. The recordings used for each profile, extraction offsets
+and source hashes are in weapon_audio.py.

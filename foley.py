@@ -67,20 +67,40 @@ output('bloom',np.tanh(.76*kick+.64*dust(93,458)*env(.101,.004)+.81*late+debris*
 # These have no fixed tempo. The mixer triggers them from actual contacts.
 rng=np.random.default_rng(1937812)
 for i in range(2):
-    impulse=dust(750,11200)*env(.006,.00008)+.67*note(440+i*190,.009,880)
-    air=signal.chirp(t,2450-i*250,.17,530)*.23+dust(930,5600)*.24
-    air*=np.exp(-((t-.052-i*.013)/.036)**2)
-    output('pass'+str(i),np.tanh(.94*impulse+air+room(impulse,.105)*.6),.33,.79)
-    grit=dust(2200,10300)*env(.009,.0001)+dust(360,2200)*env(.028,.001)*.5
-    taps=sum(shift(dust(1000,4600)*env(.004),rng.uniform(.016,.14))*.25 for k in range(6))
-    chip=grit+taps+(.41*glint(.54) if i else .71*note(153,.035,149))
-    output('chip'+str(i),np.tanh(chip+.57*room(chip,.09)),.31,.86)
+    # A moving turbulent wake and a short broadband shock, without a
+    # pitched whistle on every pass. The path controls lateral position.
+    front=dust(740,7300)*env(.0036,.00045)+.45*dust(225,810)*env(.011,.0016)
+    near_air=dust(530,2870)*np.exp(-((t-.034)/.022)**2)
+    wake=dust(170,1240)*np.exp(-((t-.064-.013*i)/.037)**2)
+    whoosh=.21*near_air+.19*wake+shift(front,.014+.009*i)
+    output('pass'+str(i),whoosh+.35*room(front,.094),.285,.65)
+    rng_impact=np.random.default_rng(42003+i)
+    taps=sum(shift(dust(1100,5440)*env(.006),rng_impact.uniform(.013,.203))*
+             rng_impact.uniform(.076,.23) for k in range(9))
+    grit=(.68*dust(1630,7990)*env(.008)+dust(420,2700)*env(.016,.001))
+    if i:
+        # Stone chips scatter outwards after the first hard contact.
+        chip=grit+1.33*taps+.35*dust(780,1680)*env(.025)+.12*glint(.48)
+    else:
+        chip=.53*grit+.52*taps+1.16*dust(107,507)*env(.022,.0013)
+        chip+=.32*dust(930,3760)*env(.039,.009)
+    output('chip'+str(i),chip+.42*room(chip,.086),.316,.70)
     bass=note(75+9*i,.095,118)+.58*dust(57,225)*env(.139,.004)
     head=dust(294,3400)*env(.03,.00017)+dust(1740,10200)*env(.009)
     snap=np.tanh(bass+1.23*head+.65*dust(115,831)*env(.084))
     echo=room(snap,.316)+.22*shift(filterbank(snap,1900,'lowpass'),.17+i*.043)
     gravel=sum(shift(grit,rng.uniform(.09,.56))*.095 for k in range(11))
     output('grenade'+str(i),np.tanh(snap+echo+gravel),1.52,.9)
+# The wood splinter is followed by a dull, resonant knock and several
+# fibres snapping. Brush just rustles. Neither uses a stone ricochet.
+wood=dust(500,3660)*env(.009)+.85*dust(205,630)*env(.023,.001)
+wood+=.22*note(378,.025)+.34*note(184,.019)+.12*note(704,.011)
+wood+=sum(shift(dust(1270,7370)*env(.006),d)*a for d,a in
+          [(.017,.54),(.035,.37),(.042,.31),(.091,.10),(.134,.09)])
+output('wood',wood+.25*room(wood,.098),.282,.73)
+leaves=sum(shift(dust(1150,7880)*env(.024,.005),d)*a for d,a in
+           [(.002,.51),(.016,.53),(.051,.33),(.097,.32),(.146,.19)])
+output('brush',leaves+.29*dust(420,1940)*env(.05,.012),.316,.53)
 tap=.75*note(345,.025,301)+.36*glint(.62)+dust(377,2400)*env(.021)*.69
 output('clink',np.tanh(tap+room(tap,.129)*.56),.36,.91)
 
@@ -98,9 +118,9 @@ for i in range(2):
 # the first transient so that its bearing and level can change with the view.
 rng=np.random.default_rng(490615)
 t=np.arange(int(1.6*sr))/sr
-weight=note(69,.085,98)+.48*note(116,.043,181)+.82*dust(58,257)*env(.058,.002)
+weight=dust(65,221)*env(.068,.003)+.54*dust(160,460)*env(.031,.002)
 latch=shift(.29*glint(.72)+.18*dust(350,1560)*env(.014),.058)
-output('film_press',np.tanh(weight*.94)+latch,.36,.9)
+output('film_press',weight+.29*latch,.292,.68)
 for i,(first,decay) in enumerate([(.136,.262),(.053,.179)]):
     # Hedges scatter the return. Stone has an earlier, harder slap with
     # two strong reflections over a softer, band-limited decay.
@@ -108,5 +128,5 @@ for i,(first,decay) in enumerate([(.136,.262),(.053,.179)]):
     slap=sum(shift(hit,rng.uniform(.92,1.08)*d)*g for d,g in
              ([(.011,.15),(.088,-.09),(.196,.08)] if not i else [(.0,.56),(.05,-.31),(.143,.16)]))
     wash=(dust(131,870)+.67*dust(76,355)+.31*dust(460,2180))*env(decay,.036)
-    tail=slap+.56*room(hit,decay)+.49*wash
-    output('film_tail'+str(i),shift(np.tanh(tail),first),1.38 if not i else 1.04,.84)
+    tail=slap+.46*room(hit,decay)+.69*wash
+    output('film_tail'+str(i),shift(tail,first),1.38 if not i else 1.04,.84)

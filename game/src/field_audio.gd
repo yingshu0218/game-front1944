@@ -6,16 +6,20 @@ const CLIP=preload("res://assets/foley/enbloc.wav")
 const Materials=preload("res://src/grenades.gd")
 const Roster=preload("res://src/roster.gd")
 const ROOT="res://assets/foley/"
-const PAN=[-.76,-.43,.0,.43,.76]
+const PAN=[-.84,-.63,-.42,-.21,.0,.21,.42,.63,.84]
 const FORE=12
-const VOICES=40
+const VOICES=44
 const RETURNS=6
 const MIX="Field_Combat"
 const OUTPUT_CEILING=-2.
 const COMBAT_TRIM=-1.8
-# Isolate the followed actor and reflections from the busy field pool.
-const FIRST=[0,FORE,VOICES]
-const LIMIT=[FORE,VOICES,VOICES+RETURNS]
+# Never spend the last impact or flyby slots on background rifles.
+# The same limits apply to Godot and Web Audio.
+const DETAILS=VOICES+RETURNS
+const NEAR_MISS=DETAILS+11
+const TOTAL=NEAR_MISS+4
+const FIRST=[0,FORE,VOICES,DETAILS,NEAR_MISS]
+const LIMIT=[FORE,VOICES,DETAILS,NEAR_MISS,TOTAL]
 const PRESSURE=preload("res://assets/foley/film_press.wav")
 const TAILS=[preload("res://assets/foley/film_tail0.wav"),preload("res://assets/foley/film_tail1.wav")]
 const THUNDER=[preload("res://assets/foley/steel0.wav"),preload("res://assets/foley/steel1.wav")]
@@ -23,6 +27,8 @@ const BURST=preload("res://assets/foley/bloom.wav")
 const ECHO=preload("res://assets/foley/valley.wav")
 const PASSES=[preload("res://assets/foley/pass0.wav"),preload("res://assets/foley/pass1.wav")]
 const CHIPS=[preload("res://assets/foley/chip0.wav"),preload("res://assets/foley/chip1.wav")]
+const WOOD=preload("res://assets/foley/wood.wav")
+const BRUSH=preload("res://assets/foley/brush.wav")
 const DETONATION=[preload("res://assets/foley/grenade0.wav"),preload("res://assets/foley/grenade1.wav")]
 const CLINK=preload("res://assets/foley/clink.wav")
 const THROW=preload("res://assets/rustle.wav")
@@ -39,7 +45,12 @@ var loading=[]
 var falls=[]
 var channels=[]
 var bus_names=[]
-var cursor=[0,FORE,VOICES]
+var cursor=FIRST.duplicate()
+var web=null
+var presentation_clock=.0
+var clock_rate=1.
+var onset=.0
+var muted=false
 var pending=[]
 var last_tail=-10
 var last_weight=-10
@@ -55,7 +66,7 @@ var last_front=null
 var last_pulse=-1
 var variations={}
 # Per-shot trims compensate for the different transient densities.
-const LOUDNESS=[.0,.1,-1.6,-.6,-1.1,-3.6,-1.1,-1.7]
+const LOUDNESS=[.3,.8,-1.6,-1.2,-1.4,-6.0,-1.5,-2.2]
 const TAKES=[5,5,4,6,5,7,6,5]
 
 # A compressor does not catch the first few samples of a volley. Limit
@@ -68,6 +79,41 @@ static func protect_output():
 	ceiling.ceiling_db=OUTPUT_CEILING
 	ceiling.release=.12
 	AudioServer.add_bus_effect(0,ceiling)
+
+func combat_clips():
+	var clips=[WOOD,BRUSH,PRESSURE,BURST,ECHO,CLIP,CLINK,THROW]+PASSES+TAILS+THUNDER+CHIPS+DETONATION+FABRIC+accents+falls
+	for k in 8:clips.append_array(bank[k]+distant[k]+loading[k])
+	return clips
+
+# Only static code packaged with the game is evaluated. If browser audio
+# is unavailable, keep the ordinary Godot mixer and its peak protection.
+func prepare_web():
+	if not OS.has_feature("web"):return
+	var clips=combat_clips()
+	for clip in clips:
+		if clip.stereo or clip.format!=AudioStreamWAV.FORMAT_16_BITS:return
+	web=JavaScriptBridge.get_interface("West1944Combat")
+	if web==null:
+		var source=FileAccess.get_file_as_string("res://src/combat_audio.js")
+		if source.is_empty() or not JavaScriptBridge.eval(source,true):return
+		web=JavaScriptBridge.get_interface("West1944Combat")
+	if web==null:return
+	for clip in clips:
+		web.put(clip.resource_path,Marshalls.raw_to_base64(clip.data),clip.mix_rate)
+
+func mute(value:bool):
+	muted=value
+	if muted:pending.clear()
+	if web!=null:web.mute(value)
+
+func close():
+	if web!=null:
+		web.close()
+		web=null
+
+func sync_clock(clock:float,rate:float):
+	presentation_clock=clock
+	clock_rate=rate
 
 func setup(parent):
 	protect_output()
@@ -96,8 +142,10 @@ func setup(parent):
 		AudioServer.add_bus_effect(combat_bus,dynamics)
 		AudioServer.add_bus_effect(combat_bus,AudioEffectLowPassFilter.new())
 	muffler=AudioServer.get_bus_effect(combat_bus,1)
+	prepare_web()
 	muffler.resonance=.3
 	recover(.0)
+	if web!=null:return
 	for i in PAN.size():
 		var label="Field_%d"%i
 		bus_names.append(label)
@@ -109,15 +157,18 @@ func setup(parent):
 		var pan=AudioEffectPanner.new()
 		pan.pan=PAN[i]
 		AudioServer.add_bus_effect(b,pan)
-	for i in VOICES+RETURNS:
+	for i in TOTAL:
 		var voice=AudioStreamPlayer.new()
 		voice.playback_type=AudioServer.PLAYBACK_TYPE_STREAM
 		parent.add_child(voice)
 		channels.append(voice)
 
 func stop():
+	if web!=null:web.reset()
+	presentation_clock=.0
+	onset=.0
 	for voice in channels:voice.stop()
-	cursor=[0,FORE,VOICES]
+	cursor=FIRST.duplicate()
 	pending.clear()
 	last_tail=-10
 	last_weight=-10
@@ -139,6 +190,7 @@ func stop():
 func pause(held):
 	if held==mix_paused:return
 	mix_paused=held
+	if web!=null:web.pause(held)
 	for c in channels:c.stream_paused=held
 
 # Do not replace a live waveform with a new attack. Find a finished
@@ -156,17 +208,25 @@ func free_voice(layer:int):
 	return null
 
 func emit(fore,clip,volume,pitch,pan,reflection=false):
+	if mix_paused or muted:return null
 	var layer=2 if reflection else (0 if fore else 1)
+	if layer==1:
+		if clip in PASSES:layer=4
+		elif clip==WOOD or clip==BRUSH or clip in CHIPS or clip in FABRIC or clip in falls or clip in accents or clip==CLINK or clip==THROW:layer=3
+	if web!=null:
+		var ok=web.play(layer,LIMIT[layer]-FIRST[layer],clip.resource_path,db_to_linear(volume),pitch,pan,onset)
+		return clip if ok else null
 	var c=free_voice(layer)
 	if c==null:return null
 	c.stream=clip
 	c.pitch_scale=pitch
 	c.volume_db=volume
-	c.bus=bus_names[clampi(2+roundi(2.*pan),0,4)]
+	c.bus=bus_names[clampi(4+roundi(4.*pan),0,8)]
 	c.play()
 	return c
 
 func recover(amount:float):
+	if web!=null:web.filter(db_to_linear(COMBAT_TRIM-4.8*amount),18500.*pow(.085,amount))
 	if muffler==null:return
 	muffler.cutoff_hz=19000.*pow(.085,amount)
 	AudioServer.set_bus_volume_db(combat_bus,COMBAT_TRIM-4.8*amount)
@@ -237,9 +297,12 @@ func strike(view,clock,path):
 		return
 	if clock-last_chip<.064:return
 	var hard=path.material in [Materials.STONE,Materials.HOUSE]
-	var pitch=[.84,1.04,.73,.94,.96][path.material]+.021*(path.seed_value%10)
+	var pitch=[.84,1.02,.88,.94,.94][path.material]+.019*(path.seed_value%10)
 	var gain=-10.7 if hard else (-16. if path.material==Materials.LEAVES else -12.7)
-	emit(false,CHIPS[int(hard or path.material==Materials.TIMBER)],gain-.71*gap,pitch,side)
+	var surface=CHIPS[int(hard)]
+	if path.material==Materials.TIMBER:surface=WOOD
+	elif path.material==Materials.LEAVES:surface=BRUSH
+	emit(false,surface,gain-.73*gap,pitch,side)
 	last_chip=clock
 
 func thrown_sound(view,e):
@@ -260,6 +323,12 @@ func thrown_sound(view,e):
 
 func render(view,sim,enabled):
 	if not enabled or sim.events.is_empty():return
+	# A delayed frame can contain more than one simulation step. Use the
+	# first tick of the batch as the origin so even overdue MG rounds
+	# retain their 50 ms spacing instead of collapsing into one attack.
+	if web!=null:
+		for shot in sim.events:
+			if shot[0]=="shot":presentation_clock=minf(presentation_clock,(shot[6]-1)*.1)
 	var room=[]
 	var follow=view.actor if view.zoom<16. else null
 	var focus=view.focus
@@ -303,8 +372,8 @@ func render(view,sim,enabled):
 	# side. A paired MG event uses the same slot as its first round.
 	room.sort_custom(func(a,b):return a[0]<b[0])
 	var sides=[0,0]
-	var limit=2 if follow!=null else 3
-	var level=-16.6 if follow!=null else -11.8
+	var limit=2
+	var level=-15. if follow!=null else -12.1
 	var chosen={}
 	var kinds=[{},{}]
 	for pass_id in 2:
@@ -323,7 +392,18 @@ func render(view,sim,enabled):
 
 func schedule(e,gap,pan,front,level):
 	var delay=Gear.delay(e[7],e[8])
-	if gap>=28.:delay+=.1+minf(.52,gap*.00345)
+	# Use the same sub-tick as the visible round. Stagger semi-automatic
+	# reports instead of triggering an entire line on a single sample.
+	if Gear.PERIOD[e[7]]==0 and e.size()>12 and e[12]!=null and e[12].lead>.0:
+		delay=clampf(.1-e[12].lead,.0,.09)
+	delay+=minf(.56,maxf(.0,gap-3.)*.00335+.086*smoothstep(8.,62.,gap))
+	if web!=null:
+		# Submit the full event now. The audio clock separates even two
+		# rounds arriving in one frame, independently of the frame rate.
+		onset=maxf(.0,((e[6]-1)*.1+delay-presentation_clock)/clock_rate)
+		voice_report(e,gap,pan,front,level)
+		onset=.0
+		return
 	if delay<=.0:
 		voice_report(e,gap,pan,front,level)
 		return
@@ -357,19 +437,20 @@ func play_report(event,gap,pan,front,level):
 	var remote=distant[k][number%2]
 	variations[key]=number+1
 	var pitch=.976+.005*((event[6]*7+tag*5+event[8]*3+idx)%11)
-	var vol=(-4.3 if front else level-minf(13.,.213*gap)-.09*maxf(.0,gap-86.))+LOUDNESS[k]
+	var vol=(-5.1 if front else level-12.5*log(1.+gap/14.)/log(10.)-.075*maxf(.0,gap-68.))+LOUDNESS[k]
 	# Let the first strong report carry the low end without multiplying it
 	# by every member of a volley. Reflections have dedicated voices.
-	if gap<17. and event[6]>last_weight:
+	if gap<12. and event[6]-last_weight>=2:
 		var small=k in [Roster.COMPACT,Roster.US_COMPACT]
-		emit(false,PRESSURE,vol-(19. if small else 13.5)-gap*.24,pitch*(1.24 if small else .95),pan*.68)
+		emit(false,PRESSURE,vol-(25. if small else 19.)-gap*.24,pitch*(1.24 if small else .95),pan*.68)
 		last_weight=event[6]
-	if gap<35. and event[6]-last_tail>=2:
+	if gap<42. and event[6]-last_tail>=3:
 		var village=absf(event[1].x)<38. and absf(event[1].y)<27.
 		var return_pan=clampf(-.75*pan+(.42 if tag&1 else -.42),-1.,1.)
-		emit(false,TAILS[int(village)],vol-15.-gap*.11,pitch+.024*(tag%5-2),return_pan,true)
+		emit(false,TAILS[int(village)],vol-9.7-gap*.085,pitch+.024*(tag%5-2),return_pan,true)
 		last_tail=event[6]
-	var blend=smoothstep(23.,45.,gap)
-	if blend>=1.:return emit(front,remote,vol,pitch,pan)
-	if blend>.0:emit(false,remote,vol+linear_to_db(sqrt(blend)),pitch,pan)
-	return emit(front,bank[k][idx],vol+linear_to_db(sqrt(1.-blend)),pitch,pan)
+	# Select one perspective per shot. Blending two phase-related cracks
+	# used to double the voice cost and comb-filter the middle distance.
+	var cut=27.+float((tag*7+idx*3)%12)
+	var clip=remote if gap>=cut else bank[k][idx]
+	return emit(front,clip,vol,pitch,pan)

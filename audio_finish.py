@@ -16,7 +16,7 @@ def finish(samples, rate):
         # Tame the near-Nyquist spikes in debris, cracks and blast attacks.
         sos = signal.butter(3, 8200, fs=rate, output='sos')
         audio = signal.sosfilt(sos, audio)
-    if abs(audio[0]) > .001 or abs(audio[-1]) > .001:
+    if audio[0] != 0 or audio[-1] != 0:
         length = round(rate * .001)
         ramp = np.sin(np.linspace(0, np.pi / 2, length)) ** 2
         audio[:length] *= ramp

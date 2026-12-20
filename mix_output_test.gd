@@ -1,6 +1,29 @@
 extends SceneTree
 const Mixer=preload("res://src/field_audio.gd")
 
+class BrowserProbe:
+	var times=[]
+	func play(layer,_limit,_key,_amp,_rate,_pan,delay):
+		if layer==0:times.append(delay)
+		return true
+
+func check_timing(mix):
+	var probe=BrowserProbe.new()
+	var unit=RefCounted.new()
+	var view={"focus":Vector2.ZERO,"yaw":0.,"zoom":5.,"actor":unit}
+	var match_data={"contact_system":{"actors":{37:unit}},"events":[]}
+	for i in 4:
+		match_data.events.append(["shot",Vector2.ZERO,Vector2.ZERO,0,0,false,10+(i>>1),5,i+2,37])
+	mix.web=probe
+	for rate in [1.,.5,2.]:
+		probe.times.clear()
+		mix.sync_clock(1.088,rate)
+		mix.render(view,match_data,true)
+		assert(probe.times.size()==4)
+		for i in 4:assert(is_equal_approx(probe.times[i],.05*i/rate))
+	mix.web=null
+	mix.stop()
+
 func _initialize():run.call_deferred()
 
 func run():
@@ -8,6 +31,12 @@ func run():
 	root.add_child(host)
 	var mix=Mixer.new()
 	mix.setup(host)
+	var clips=mix.combat_clips()
+	assert(clips.size()==99)
+	for clip in clips:
+		assert(not clip.stereo and clip.format==AudioStreamWAV.FORMAT_16_BITS)
+		assert(clip.data.size()>0 and clip.data.decode_s16(0)==0 and clip.data.decode_s16(clip.data.size()-2)==0,clip.resource_path)
+	check_timing(mix)
 	# Resetting a match must not add another limiter in series.
 	var size=AudioServer.get_bus_effect_count(0)
 	Mixer.protect_output()
@@ -42,6 +71,14 @@ func run():
 	assert(mix.emit(true,Mixer.CLINK,-15.,1.,.0)==null)
 	mix.stop()
 	assert(mix.emit(true,Mixer.CLINK,-15.,1.,.0)==mix.channels[0])
+	mix.stop()
+	# Even a saturated background pool must leave the material and
+	# pass-by pools free.
+	for i in Mixer.VOICES-Mixer.FORE:
+		assert(mix.emit(false,Mixer.THUNDER[0],-55.,1.,.0)!=null)
+	assert(mix.emit(false,Mixer.THUNDER[0],-55.,1.,.0)==null)
+	for material in [Mixer.WOOD,Mixer.BRUSH,Mixer.CHIPS[0],Mixer.CHIPS[1],Mixer.PASSES[0]]:
+		assert(mix.emit(false,material,-55.,1.,.0)!=null)
 	mix.stop()
 	AudioServer.remove_bus_effect(0,size)
 	print("Busy voices, pause, restart and combined peak ",snappedf(linear_to_db(peak),.01)," dBFS PASS")

@@ -1,6 +1,7 @@
 """Original score, field ambience, and short interface cues synthesized from oscillators."""
 import numpy as np,wave,subprocess
 from scipy.signal import butter,sosfilt
+from audio_finish import finish
 sr=22050
 np.random.seed(1944)
 def noise(n,f1,f2):
@@ -13,18 +14,33 @@ def save(name,a,loop=False):
  if loop:
   subprocess.run(['ffmpeg','-loglevel','error','-y','-f','s16le','-ar',str(sr),'-ac','1','-i','-','-c:a','libvorbis','-q:a','5','game/assets/'+name+'.ogg'],input=a.tobytes(),check=True)
  else:
-  with wave.open('game/assets/'+name+'.wav','w') as w:w.setparams((1,2,sr,0,'NONE',''));w.writeframes(a.tobytes())
+  with wave.open('game/assets/'+name+'.wav','w') as w:w.setparams((1,2,sr,0,'NONE',''));w.writeframes(finish(a,sr).tobytes())
 t=np.arange(int(1.6*sr))/sr
 save("rumble",(.24*noise(len(t),36,108)*np.exp(-3.8*t)+.18*noise(len(t),180,880)*np.exp(-12*t)+.25*np.sin(2*np.pi*(82-21*t)*t)*np.exp(-6*t))*(1-np.exp(-590*t)))
 t=t[:int(.13*sr)]
 save("press",(.12*noise(len(t),720,1820)+.16*np.sin(1700*t))*np.exp(-47*t))
 save("confirm",(.17*np.sin(2*np.pi*440*t)+.07*np.sin(2*np.pi*880*t))*np.exp(-27*t)+.1*noise(len(t),340,720)*np.exp(-56*t))
 t=np.arange(33*sr)/sr
-a=noise(len(t),56,340)*.049*(.78+.22*np.cos(t*1.12))+.021*noise(len(t),950,3200)*(.8+.19*np.sin(t*1.14))
-for p in [1.4,1.75,2.1,8.94,15.,15.4,23.5,23.8,24.1,27.31]:
- tt=t[:int(.27*sr)]
- a[int(sr*p):int(sr*p)+len(tt)]+=.025*np.sin(2*np.pi*tt*(1920+np.sin(15*tt)*330))*np.sin(np.pi*tt/.27)**3
-save('field',a,True)
+# A quiet, diffuse stereo wind. No recurring pitched chirps or gunfire
+# baked into the weather. Preserve the mono low end when downmixed.
+def wind():
+ rng=np.random.default_rng(1241)
+ def layer(lo,hi):
+  x=sosfilt(butter(3,[lo,hi],fs=sr,output="sos",btype="bandpass"),rng.normal(size=len(t)))
+  return x/x.std()
+ base=layer(62,325)*.028+layer(470,1320)*.012
+ gust=.68+.13*np.sin(t*.38)+.15*np.sin(t*.93)+.08*np.sin(2.72*t)
+ channels=[]
+ for side in [-1,1]:
+  air=layer(760,4250)*.009+layer(201,603)*.013
+  breath=.76+.23*np.sin(.78*t+side*.74)+.11*np.cos(2.15*t)
+  ch=base*gust+air*breath
+  a=np.linspace(0,np.pi*.5,sr)
+  ch[:sr]=np.sin(a)*ch[:sr]+np.cos(a)*ch[-sr:]
+  channels.append(ch[:-sr])
+ pcm=np.rint(np.stack(channels,axis=1)*32768).astype('<i2')
+ subprocess.run(['ffmpeg','-loglevel','error','-y','-f','s16le','-ar',str(sr),'-ac','2','-i','-','-c:a','libvorbis','-q:a','4','game/assets/field.ogg'],input=pcm.tobytes(),check=True)
+wind()
 x=t*0
 for j,ch in enumerate([[38,45,53,60],[34,41,50,57],[29,41,48,53],[36,43,52,55],[38,45,53,60],[34,41,50,57],[36,43,52,55],[33,40,52,57]]):
  for i,nn in enumerate(ch):

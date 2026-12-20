@@ -3,6 +3,7 @@ from pathlib import Path
 import numpy as np
 from scipy.signal import butter,sosfilt
 import wave
+from audio_finish import finish
 rate=32000
 rng=np.random.default_rng(180644)
 def band(t,lo,hi):
@@ -14,7 +15,7 @@ def hum(t,start,length,attack):
 def save(name,v):
  with wave.open(str(Path('game/assets',name+'.wav')),'wb') as f:
   f.setparams((1,2,rate,0,'NONE',''))
-  f.writeframes((v/np.max(np.abs(v))*29200).astype('<i2').tobytes())
+  f.writeframes(finish((v/np.max(np.abs(v))*29200).astype('<i2'), rate).tobytes())
 for k in range(3):
  t=np.arange(int(rate*.34))/rate
  v=band(t,84,310)*hum(t,.011,.029,.004)*.67

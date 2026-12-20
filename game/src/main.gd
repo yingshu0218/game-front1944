@@ -59,6 +59,11 @@ func _ready():
 	Engine.max_fps=75
 	randomize()
 	add_child(f)
+	# Keep ambient loops on browser-native buffers as well. A streamed
+	# Ogg would still starve when the WebGL render thread stalls.
+	if OS.has_feature("web"):
+		for bed in [music,wind,rain_bed,hearth]:
+			bed.playback_type=AudioServer.PLAYBACK_TYPE_SAMPLE
 	add_child(music)
 	add_child(wind)
 	music.stream=preload("res://assets/theme.ogg")
@@ -75,6 +80,7 @@ func _ready():
 		bed.play()
 	for i in 12:
 		var audio=AudioStreamPlayer.new()
+		if OS.has_feature("web"):audio.playback_type=AudioServer.PLAYBACK_TYPE_SAMPLE
 		add_child(audio)
 		cues.append(audio)
 	field_audio.setup(self)
@@ -88,12 +94,16 @@ func _ready():
 	cfg.load("user://encounter.cfg")
 	sound=bool(cfg.get_value("audio","enabled",true))
 	AudioServer.set_bus_mute(0,not sound)
+	field_audio.mute(not sound)
 	f.quality(OS.has_feature("web"))
 	f.set_weather(0,true)
 	home()
 	get_viewport().size_changed.connect(resize)
 	if not OS.has_feature("web") and "--check-install" in OS.get_cmdline_user_args():
 		check_install.call_deferred()
+
+func _exit_tree():
+	field_audio.close()
 
 func resize():
 	if view==WIDE and not menu:overview()
@@ -102,6 +112,7 @@ func resize():
 func toggle_sound():
 	sound=not sound
 	AudioServer.set_bus_mute(0,not sound)
+	field_audio.mute(not sound)
 	var cfg=ConfigFile.new()
 	cfg.set_value("audio","enabled",sound)
 	cfg.save("user://encounter.cfg")
@@ -613,6 +624,7 @@ func step_once():
 		clean=false
 
 func paint(dt,alpha,camera_delta=-1.):
+	field_audio.sync_clock(maxf(.0,s.age-(1.-alpha)*s.STEP),SPEEDS[speed])
 	render_events()
 	s.events.clear()
 	f.simulate_fx(dt)
