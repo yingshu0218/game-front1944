@@ -120,6 +120,7 @@ func begin(s,u):
 	var fresh=s.tick-last_contact>37
 	last_contact=s.tick
 	var count=0
+	var options=[]
 	for m in u.people:
 		if m.seat>=0 or not s.Relay.available(m,s.tick) or m.relay_role!=s.Relay.FREE or m.evade!=s.Reflex.CLEAR or m.at.distance_squared_to(u.pos)>132.25:continue
 		# A member with a clear view can cover the first rush. In a
@@ -134,7 +135,17 @@ func begin(s,u):
 			m.space_after=s.tick+6+m.identity%5
 			if s.spacing.room(u.team,m.identity,m.at,not (u.mission and (u.mission.direct or u.mission.defending)))>=9.:continue
 			if m.fired>=s.tick-5 or m.refill_left>0:continue
-		if dispatch(s,u,m,fresh):count+=1
+		if fresh and s.Default.attacking(u):
+			# Give the nearest runner first refusal. A soldier further back
+			# must not run across his path just because he is first on the roster.
+			var i=s.behavior.find_cover(s,u,m,m.at,false,Vector2.INF,true)
+			var cost=m.at.distance_squared_to(s.behavior.spots[i]) if i>=0 else INF
+			options.append([cost,m])
+		elif dispatch(s,u,m,fresh):count+=1
+	if not options.is_empty():
+		options.sort_custom(func(a,b):return a[0]<b[0] if a[0]!=b[0] else a[1].identity<b[1].identity)
+		for item in options:
+			if dispatch(s,u,item[1],true):count+=1
 	if fresh and count>0:
 		starts+=1
 		until=s.tick+14

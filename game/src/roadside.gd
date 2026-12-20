@@ -13,7 +13,12 @@ const SECTIONS=[
 	Vector3i(-66,-4,1),Vector3i(-62,4,0),Vector3i(-64,-14,0),
 	Vector3i(-64,15,0),Vector3i(-61,21,1),Vector3i(-56,-6,1),
 	Vector3i(66,4,0),Vector3i(62,-5,1),Vector3i(64,16,1),
-	Vector3i(67,-15,0),Vector3i(63,-21,1),Vector3i(56,6,0)
+	Vector3i(67,-15,0),Vector3i(63,-21,1),Vector3i(56,6,0),
+	# Stagger the outer farm boundaries on both sides of the approach.
+	# The road and the gaps between plots remain passable.
+	Vector3i(-73,-5,1),Vector3i(-71,4,0),Vector3i(-75,8,1),
+	Vector3i(-68,10,0),Vector3i(-77,-10,0),
+	Vector3i(-74,26,0),Vector3i(-69,32,1),Vector3i(-64,27,0)
 ]
 const SIZE=Vector2(1.08,4.15)
 

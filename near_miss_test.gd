@@ -175,7 +175,11 @@ func field(seed_value:int):
 	var moving={}
 	var split=0
 	var prone_frames=0
-	for i in 600:
+	# The first firing line now has shelter on both approaches. Sample
+	# the following bounds too, keeping the same reaction and recovery
+	# requirements. Never count frozen frames after the match ends.
+	for i in 1200:
+		if s.winner>=0:break
 		advance(s,1)
 		for u in s.units:
 			if u.aboard or u.alive==0:continue

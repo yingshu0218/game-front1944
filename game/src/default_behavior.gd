@@ -8,6 +8,9 @@ const MAX_GAP_SQ=1.17
 static func guarding(u)->bool:
 	return u.mission!=null and u.mission.defending
 
+static func attacking(u)->bool:
+	return u.auto and u.mission and not u.mission.direct and not u.mission.defending and not u.mission.entered and u.retreat<=0. and u.order not in ["撤回","重整"]
+
 static func engaged(s,u)->bool:
 	return u.kind==s.Roster.INF and u.auto and not u.waiting and not u.aboard and not u.dug and u.retreat<=0. and u.entrench<=0. and (u.contact or u.shock>s.tick or u.alert>s.tick)
 

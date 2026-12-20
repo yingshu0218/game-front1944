@@ -189,6 +189,8 @@ func reserve_bound(s,u):
 	var front=u.pos.direction_to(u.dest)
 	var candidates=[]
 	var reserved={}
+	var fallback=null
+	var cost=INF
 	for m in u.people:
 		if m.relay_side!=moving_side:continue
 		if m.seat>=0 and not m.settled and (s.behavior.spots[m.seat]-m.at).dot(front)>=.5:
@@ -197,12 +199,20 @@ func reserve_bound(s,u):
 		var goal=m.at+front*maxf(3.,remaining)
 		var i=s.behavior.find_cover(s,u,m,goal,true)
 		if i>=0:candidates.append([m.at.distance_squared_to(s.behavior.spots[i]),m,goal])
+		# If the next patch really is bare, expose just one volunteer.
+		# Prefer someone already in the open to a posted gun.
+		var value=fire_value(s,m)+(8. if m.settled else .0)-m.decision.bid(m)
+		if value<cost:
+			fallback=m
+			cost=value
 	candidates.sort_custom(func(a,b):return a[0]<b[0])
 	for pair in candidates:
 		var runner=pair[1]
 		if s.behavior.choose(s,u,runner,pair[2],true) and (s.behavior.spots[runner.seat]-runner.at).dot(front)>=.5:
 			reserved[runner.identity]=true
-	if reserved.is_empty():return
+	if reserved.is_empty():
+		if not fallback:return
+		reserved[fallback.identity]=true
 	for m in u.people:
 		if m.relay_side==moving_side and not reserved.has(m.identity):
 			m.relay_side=1-moving_side
@@ -232,8 +242,11 @@ func start_step(s,u,swap:bool):
 		if m.relay_side!=moving_side:
 			# Preserve a finished foot plant and action across the handoff.
 			if m.relay_role!=SUPPORT:
-				if m.seat>=0 and not m.settled:s.behavior.release(m)
-				m.relay_point=m.at if m.relay_stop>0 else stop_point(s,m)
+				if m.seat>=0 and not m.settled:
+					# The other runner may have arrived first. Finish this
+					# reserved route instead of stopping short in the open.
+					m.relay_point=s.behavior.spots[m.seat]
+				else:m.relay_point=m.at if m.relay_stop>0 else stop_point(s,m)
 			m.relay_role=SUPPORT
 			if m.seat<0 and not m.cast and not in_burst(s,m):
 				s.behavior.choose(s,u,m,m.at,false,Vector2.INF,false,s.behavior.OVERWATCH)
@@ -275,7 +288,8 @@ func start_step(s,u,swap:bool):
 		for m in u.people:
 			if m.relay_role==TRAVEL and m.cue_start==s.tick and m.cue_role==Partner.ACK:m.relay_depart=s.tick+7
 
-# With the front halted, move just the stragglers. At the objective the
+# With the marker halted, move pairs to screened positions under fire.
+# Stragglers can also rejoin the line. At the objective the
 # same short movement brings actual boots across the boundary. The remaining
 # members keep their existing positions, aimed shots and cover reservations.
 func link_up(s,u,enter:bool):
@@ -289,7 +303,9 @@ func link_up(s,u,enter:bool):
 		var travelling=0
 		for m in u.people:
 			if m.relay_role==FREE:continue
-			if not available(m,t) or (not covered and m.relay_role==TRAVEL and t<=m.relay_depart):
+			var cancelled=not covered and m.relay_role==TRAVEL and t<=m.relay_depart
+			if not available(m,t) or cancelled:
+				if cancelled and m.seat>=0 and not m.settled:s.behavior.release(m)
 				clear_member(m)
 				continue
 			if m.relay_role==TRAVEL:
@@ -308,6 +324,7 @@ func link_up(s,u,enter:bool):
 	retry_at=t+4
 	var task=u.mission
 	var front=u.pos.direction_to(task.center)
+	var pressing=not enter and u.link.blocked and u.link.gap>s.Coordination.COVER_BUFFER and u.lead>=0
 	var candidates=[]
 	var anchors=[]
 	for m in u.people:
@@ -317,7 +334,9 @@ func link_up(s,u,enter:bool):
 		if in_burst(s,m) or m.refill_left or (m.seat>=0 and not m.settled):continue
 		if enter:
 			if task.contains(m.at) or m.at.distance_to(task.center)>task.radius+10.:continue
-		elif (u.pos-m.at).dot(front)<5.8:continue
+		else:
+			if m.cover_for>=0 or not m.decision.willing(s,m,true):continue
+			if not pressing and (u.pos-m.at).dot(front)<5.8:continue
 		candidates.append(m)
 	if candidates.is_empty() or anchors.is_empty():return
 	var count=0
@@ -341,7 +360,11 @@ func link_up(s,u,enter:bool):
 			var depth=m.at.distance_to(task.center)-task.radius+2.
 			goal=m.at.move_toward(task.center,clampf(depth,2.,8.6))
 		var at=Vector2.INF
-		if s.behavior.choose(s,u,m,goal,true,Vector2.INF,false,s.behavior.REJOIN):
+		var intent=s.behavior.REJOIN
+		if pressing and (u.pos-m.at).dot(front)<5.8:
+			intent=s.behavior.COVER_BOUND
+			goal=m.at+front*7.
+		if s.behavior.choose(s,u,m,goal,true,Vector2.INF,false,intent):
 			at=s.behavior.spots[m.seat]
 		else:
 			# Do not pull the rear guard across open ground on a hold.
@@ -380,7 +403,7 @@ func update(s,u,blocked:bool):
 	if u.kind==s.Roster.AID or u.waiting or u.aboard or u.arriving or u.medwork>0 or u.retreat>0. or u.dug or u.entrench>0. or u.order in ["撤回","重整"] or u.stance==s.Pose.GROUND:
 		if active:reset(u,t)
 		return
-	var ordered=u.auto and u.mission and not u.mission.direct and not u.mission.defending and not u.mission.entered
+	var ordered=s.Default.attacking(u)
 	var enter=ordered and u.mission.catch_up and not blocked and (u.link.breach or u.link.gap>s.Coordination.BUFFER+2.)
 	var recover=ordered and blocked and not u.mission.catch_up
 	if linking and not (enter if closing else recover):reset(u,t)

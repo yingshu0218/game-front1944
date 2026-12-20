@@ -165,6 +165,10 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 
 ## 掩护与交接
 
+- 接敌散开时，`contact_spread.gd` 先估算到可用掩体的距离，再按距离依次预留。每人出发前重查遮挡、可用空间和队友预留情况。进攻班的队形停下时，队员仍可在原来的交战距离外寻找遮挡。
+- `squad_relay.gd` 在队形停住时检查实际开火的队友。有人掩护才会分批派出一到两人换到更近的射击位置。空地上的常规间距为 40 个地图单位，受掩护的短距离换位可接近到 32。进一步突入仍须由班长或副班长决定。
+- `assault_cover_test.gd` 双向验证预留、间距、掩护中断和取消出发。在村庄攻防战前 48 秒记录各班实际入位人数、继续换到前方掩体的人数、掩护射击和掩体后的开火次数。
+
 - `squad_relay.gd` 比较队员的火力、弹药、体力、落后距离、同伴间距和前方可达的掩体。每轮通常有一至三名步兵错开起步。到达后要收步、转向、完成瞄准，交接才会发生。等待时的脚下位置不能算作已经到达掩体。
 - `behavior.gd` 的 `find_cover` 只查询位置，实际预留由 `choose` 完成。留守射手只在近处调整。后队要有合适的前方掩体才能在暂停推进时补位。最后进入任务区域时，若找不到掩体，最多两人可以在掩护下穿过空隙。
 - `coordination.gd` 用同一轮位置和近期射击情况为同目标的友班分配掩护。`contact.gd` 让一个暂时没有射击目标的人在正常观察时检查友班报告。仍检查射程、遮挡、射向和掩体朝向。临时编组沿用同一套规则。
@@ -178,7 +182,7 @@ Godot 4.7.2，兼容渲染器，固定模拟步长 0.1 秒。唯一主场景为 
 godot --headless --path game --import
 godot --headless --path game --script res://src/verify.gd
 godot --headless --path game --script "$PWD/close_fire_test.gd"
-for name in orders_test orders_ui_test handling_test cover_fire_test tactics_test encounter_ui_test default_behavior_test injury_test formation_test spacing_test grenade_test infantry_response_test medevac_test rear_evac_test advance_test range_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test collapse_test continuity_test scatter_test landing_test balance_test footing_test passage_test wall_route_test suppression_test cover_priority_test impact_test effects_test bleeding_test
+for name in assault_cover_test orders_test orders_ui_test handling_test cover_fire_test tactics_test encounter_ui_test default_behavior_test injury_test formation_test spacing_test grenade_test infantry_response_test medevac_test rear_evac_test advance_test range_test equipment_test infantry_action_test cover_test coordination_test objective_test near_miss_test collapse_test continuity_test scatter_test landing_test balance_test footing_test passage_test wall_route_test suppression_test cover_priority_test impact_test effects_test bleeding_test
 do
     godot --headless --path game --script "$PWD/$name.gd"
 done

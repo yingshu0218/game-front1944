@@ -5,6 +5,9 @@ const Roster=preload("res://src/roster.gd")
 const HOLD=56.
 const RELEASE=64.
 const BUFFER=40.
+# A covered pair can make one short bound inside the normal open-ground
+# stop line. Only an authorised entry can close beyond this second line.
+const COVER_BUFFER=32.
 const ENTRY_BUFFER=9.
 const AID_BUFFER=7.
 const TURN=74
@@ -149,10 +152,11 @@ func assess(s,u):
 	# let the ordinary scheduler allocate another step toward the zone.
 	var settling=c.blocked and (s.tick-c.blocked_at<38 or c.breach or u.mission.entered)
 	var blocked=moving and toward and c.gap<=(RELEASE if settling else HOLD)
-	# On the outer approaches, give covering fire one full turn before
-	# offering a short bound to the squad scheduler. Nobody gets to close
-	# inside the personal buffer without the usual leader authorisation.
-	if blocked and not c.breach and not u.mission.defending and not u.mission.entered and c.gap>BUFFER+2.:
+	# One forward scout at the stop line must not strand everyone else
+	# behind him. Once a firing line is established ahead of the marker,
+	# let the same scheduler bring the rear element up to it.
+	var follow_line=not u.mission.direct and c.guns>0 and c.gap>COVER_BUFFER and (c.center-u.pos).dot(u.pos.direction_to(u.dest))>3.
+	if blocked and not c.breach and not u.mission.defending and not u.mission.entered and (c.gap>BUFFER+2. or follow_line):
 		var post=u.mission.post
 		var advancing=post<0 or s.owner[post]!=u.team or u.mission.opposed
 		if advancing and c.blocked and s.tick-c.blocked_at>=TURN:
@@ -425,6 +429,12 @@ static func limit_step(s,u,m,p:Vector2)->Vector2:
 	var other=m.friend_pos if aid else m.rival_pos
 	if not other.is_finite():return p
 	var buffer=AID_BUFFER if aid else (ENTRY_BUFFER if u.link.breach else BUFFER)
+	if not aid and not u.link.breach and m.seat>=0 and s.Default.attacking(u):
+		# A hold stops the formation, not a runner with a real reservation.
+		# Ease into the protected spot, never use it to cross open ground.
+		var point=s.behavior.spots[m.seat]
+		if not m.settled and s.behavior.taken.has(m.seat) and (p-m.at).dot(point-m.at)>0.:
+			buffer=clampf(point.distance_to(other)-1.,COVER_BUFFER,BUFFER)
 	var away=m.at-other
 	var gap=away.length()
 	if gap>buffer+2. or gap<.001:return p

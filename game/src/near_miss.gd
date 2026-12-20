@@ -119,12 +119,13 @@ func respond(s,u,m,i:int):
 	var t=s.tick
 	var variation=(u.id*13+i*7+int(m.stamina*25.))%5
 	var moving=m.walking.x>.3 or m.stride>.18 or m.relay_role==Relay.TRAVEL
-	# Only count a reserved place when it is a few steps away.
-	# Retain it and approach low instead of abandoning it in the open.
-	var committed=m.seat>=0 and m.at.distance_squared_to(s.behavior.spots[m.seat])<9.
+	var strong=m.pressure.pinned or m.near_peak>.83*m.nerve or m.near_load>.89*m.nerve
+	# Under light fire, finish the last strides to a screened position
+	# with a head tuck. Heavy fire keeps the original short safety range.
+	var approach=5.5 if moving and not strong and s.Default.attacking(u) else 3.
+	var committed=m.seat>=0 and m.at.distance_squared_to(s.behavior.spots[m.seat])<approach*approach
 	var screened=(m.settled or committed) and (m.notice_until<=t or s.behavior.faces(m,m.near_from))
 	var sheltered=screened or m.motion.y>.43 or u.dug or u.stance==s.Pose.GROUND
-	var strong=m.pressure.pinned or m.near_peak>.83*m.nerve or m.near_load>.89*m.nerve
 	var light=sheltered or (not moving and not strong) or u.retreat>0. or u.order in ["撤回","重整"]
 	m.evade_side=-1. if Vector2.from_angle(m.heading).cross(m.near_point-m.at)>0. else 1.
 	m.flinch=maxf(m.flinch,.55+.45*m.near_peak)
