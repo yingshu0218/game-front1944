@@ -14,7 +14,7 @@ class Listener:
 
 class LogMix extends "res://src/field_audio.gd":
 	var played=[]
-	func emit(fore,clip,_volume,_pitch,_pan,_reflection=false):
+	func emit(fore,clip,_volume,_pitch,_pan,_reflection=false,_gun=-1,_period=.0,_step=0):
 		if fore:played.append(clip.resource_path.get_file())
 		return null
 

@@ -6,7 +6,9 @@
   if (!Audio) return false;
   let ctx;
   try {
-    ctx = new Audio({latencyHint: 'interactive'});
+    // The interactive preset requests tiny device buffers. Budget several
+    // render quanta for a busy single-threaded WebAssembly frame.
+    ctx = new Audio({latencyHint: 0.064});
     const clips = new Map(), layers = new Map();
     const input = ctx.createGain(), tone = ctx.createBiquadFilter();
     const compressor = ctx.createDynamicsCompressor(), safety = ctx.createWaveShaper();
@@ -33,6 +35,22 @@
       p.connect(input);
       return p;
     });
+    // Two diffuse early returns of the actual nearby reports. Darken
+    // the reflected sound and send it across the field, leaving the
+    // direct sound and positional cues intact. No delayed feedback.
+    const room = ctx.createBiquadFilter(), walls = ctx.createBiquadFilter();
+    room.type = 'highpass';
+    room.frequency.value = 165;
+    walls.type = 'lowpass';
+    walls.frequency.value = 3100;
+    room.connect(walls);
+    for (const [seconds, level, side] of [[.034, .135, 2], [.078, .098, 15]]) {
+      const bounce = ctx.createDelay(.1), send = ctx.createGain();
+      bounce.delayTime.value = seconds;
+      send.gain.value = level;
+      walls.connect(bounce).connect(send).connect(pans[side]);
+    }
+    const bursts = new Map();
     let held = false, muted = false, timer;
     function unlock() {
       if (ctx.state === 'suspended' || ctx.state === 'interrupted') ctx.resume().catch(() => {});
@@ -47,6 +65,7 @@
       param.linearRampToValueAtTime(target, t + seconds);
     }
     function reset() {
+      bursts.clear();
       // Fade each current voice. A new round can start immediately on a
       // different node, without reviving any of these tails.
       for (const pool of layers.values()) {
@@ -68,21 +87,44 @@
         }
         clips.set(key, buffer);
       },
-      play(layer, limit, key, amplitude, rate, pan, delay) {
+      play(layer, limit, key, amplitude, rate, pan, delay, gun = -1, period = 0, step = 0) {
         if (held || muted || ctx.state !== 'running' || !clips.has(key)) return false;
         if (!layers.has(layer)) layers.set(layer, new Set());
         const pool = layers.get(layer), now = ctx.currentTime;
         // A slow frame can defer onended callbacks even though the audio
         // thread has already finished. Retire such voices by audio time.
         for (const v of pool) if (v.end <= now) pool.delete(v);
-        if (pool.size >= limit) return false;
+        // Only schedule rounds that actually left the weapon. On a slow
+        // frame the second half of one burst can arrive before the first
+        // half has sounded. Keep its cadence on the audio clock, never
+        // compress overdue shots into a single loud transient.
+        const burst = gun >= 0 && period > 0 && step > 0;
+        const last = burst && bursts.get(gun);
+        // Keep pressure, reflections and direct fire on the same lead.
+        // A near miss or a surface strike already has its own flight time.
+        let start = now + (layer <= 2 ? 0.047 : 0.012) + delay;
+        if (last && last.step + 1 === step && last.period === period &&
+            start - last.start - period < 0.45) {
+          start = Math.max(now + 0.007, last.start + period);
+        }
+        const buffer = clips.get(key);
+        const end = start + buffer.duration / rate;
+        // Count overlaps at the scheduled time. Pending rounds for a
+        // later frame should not displace a currently audible round.
+        if (pool.size >= limit) {
+          if (pool.size >= 2 * limit) return false;
+          let busy = 0;
+          for (const v of pool) if (v.end > start && v.start < end) busy++;
+          if (busy >= limit) return false;
+        }
         const src = ctx.createBufferSource(), gain = ctx.createGain();
-        src.buffer = clips.get(key);
+        src.buffer = buffer;
         src.playbackRate.value = rate;
         gain.gain.value = amplitude;
         src.connect(gain).connect(pans[Math.min(16, Math.max(0, Math.round(8 + 8 * pan)))]);
-        const start = now + 0.009 + delay;
-        const voice = {src, gain, end: start + src.buffer.duration / rate};
+        if (key.includes('report_')) gain.connect(room);
+        if (burst) bursts.set(gun, {start, step, period});
+        const voice = {src, gain, start, end};
         pool.add(voice);
         src.onended = () => { pool.delete(voice); src.disconnect(); gain.disconnect(); };
         src.start(start);
@@ -94,6 +136,7 @@
       },
       pause(on) {
         held = on;
+        if (held) bursts.clear();
         clearTimeout(timer);
         ramp(master.gain, held || muted ? 0 : 1);
         if (on) {

@@ -3,8 +3,12 @@ const Mixer=preload("res://src/field_audio.gd")
 
 class BrowserProbe:
 	var times=[]
-	func play(layer,_limit,_key,_amp,_rate,_pan,delay):
-		if layer==0:times.append(delay)
+	var rates=[]
+	func play(layer,_limit,_key,_amp,_rate,_pan,delay,gun,period,step):
+		if layer==0:
+			assert(gun==37*8+5 and step==2+times.size())
+			times.append(delay)
+			rates.append(period)
 		return true
 
 func check_timing(mix):
@@ -17,10 +21,13 @@ func check_timing(mix):
 	mix.web=probe
 	for rate in [1.,.5,2.]:
 		probe.times.clear()
+		probe.rates.clear()
 		mix.sync_clock(1.088,rate)
 		mix.render(view,match_data,true)
 		assert(probe.times.size()==4)
-		for i in 4:assert(is_equal_approx(probe.times[i],.05*i/rate))
+		for i in 4:
+			assert(is_equal_approx(probe.times[i],.05*i/rate))
+			assert(is_equal_approx(probe.rates[i],.05/rate))
 	mix.web=null
 	mix.stop()
 

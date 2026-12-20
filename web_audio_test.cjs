@@ -54,9 +54,10 @@ async function stall() {
     Object.defineProperty(ctx,'destination',{value:probe});
     const mix=mixer(ctx);
     await ctx.resume();
-    const start=ctx.currentTime;
+    // Include the 47 ms lead shared by the direct and reflected reports.
+    const start=ctx.currentTime+.047;
     for (let i=0; i<8; i++) {
-      assert(mix.play(0,12,'report_5_'+(i%7)+'.wav',.5,1,0,.05*i));
+      assert(mix.play(0,12,'report_5_'+(i%7)+'.wav',.5,1,0,.05*i,2,.05,i+1));
     }
     // Hold the JavaScript event loop while the actual device thread runs.
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,465);
@@ -81,4 +82,54 @@ async function stall() {
   } finally { await ctx.close(); }
 }
 
+// The driver can deliver only one of two MG rounds at the start of a
+// burst, or a whole batch after a slow frame. Exercise actual source
+// start times rather than checking only the durations of recorded clips.
+function cadence() {
+  const ctx = new OfflineAudioContext(2, 96000, 48000);
+  let time = 0;
+  Object.defineProperties(ctx, {
+    state: {value:'running'},
+    currentTime: {get:()=>time}
+  });
+  const starts = [];
+  const source = ctx.createBufferSource.bind(ctx);
+  ctx.createBufferSource = () => {
+    const node = source();
+    const schedule = node.start.bind(node);
+    node.start = t => { starts.push(t); schedule(t); };
+    return node;
+  };
+  const mix = mixer(ctx);
+  const fire = (step, gun = 2, interval = .05, offset = 0) => {
+    assert(mix.play(0,12,'report_5_1.wav',.28,1,0,offset,gun,interval,step));
+    return starts.at(-1);
+  };
+  const near = (a,b) => assert(Math.abs(a-b)<1e-6, [a,b]);
+  const first = fire(1,2,.05,.05);
+  time = .123;
+  near(fire(2), first+.05);
+  near(fire(3,2,.05,.05), first+.10);
+  const other = fire(1,4,.12);
+  time = .199;
+  near(fire(4),first+.15);
+  near(fire(2,4,.12),other+.12);
+  time = .36; // The next shot was held up past its deadline.
+  const late = fire(5);
+  assert(late>time);
+  near(fire(6),late+.05);
+  time = .37;
+  const slow = fire(7,2,.2);
+  near(fire(8,2,.2),slow+.2);
+  mix.reset();
+  time = .4;
+  assert(fire(9,2,.2)<slow+.2);
+  mix.mute(true);
+  mix.mute(false);
+  assert(fire(10,2,.2)<slow+.2);
+  assert.equal(starts.length,12);
+  console.log('Interleaved gunners, late frames, time scale, reset and mute PASS');
+}
+
+cadence();
 output().then(stall).catch(e=>{console.error(e);process.exitCode=1;});

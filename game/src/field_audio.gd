@@ -65,6 +65,7 @@ var heard_falls=0
 var last_front=null
 var last_pulse=-1
 var variations={}
+var far_voice={}
 # Per-shot trims compensate for the different transient densities.
 const LOUDNESS=[.3,.8,-1.6,-1.2,-1.4,-6.0,-1.5,-2.2]
 const TAKES=[5,5,4,6,5,7,6,5]
@@ -176,6 +177,7 @@ func stop():
 	pressure=.0
 	recover(.0)
 	variations.clear()
+	far_voice.clear()
 	armor_counts=[0,0,0]
 	last_pass=-10
 	last_chip=-10
@@ -207,14 +209,14 @@ func free_voice(layer:int):
 		return c
 	return null
 
-func emit(fore,clip,volume,pitch,pan,reflection=false):
+func emit(fore,clip,volume,pitch,pan,reflection=false,gun=-1,period=.0,step=0):
 	if mix_paused or muted:return null
 	var layer=2 if reflection else (0 if fore else 1)
 	if layer==1:
 		if clip in PASSES:layer=4
 		elif clip==WOOD or clip==BRUSH or clip in CHIPS or clip in FABRIC or clip in falls or clip in accents or clip==CLINK or clip==THROW:layer=3
 	if web!=null:
-		var ok=web.play(layer,LIMIT[layer]-FIRST[layer],clip.resource_path,db_to_linear(volume),pitch,pan,onset)
+		var ok=web.play(layer,LIMIT[layer]-FIRST[layer],clip.resource_path,db_to_linear(volume),pitch,pan,onset,gun,period,step)
 		return clip if ok else null
 	var c=free_voice(layer)
 	if c==null:return null
@@ -436,21 +438,36 @@ func play_report(event,gap,pan,front,level):
 	var idx=number%n
 	var remote=distant[k][number%2]
 	variations[key]=number+1
-	var pitch=.976+.005*((event[6]*7+tag*5+event[8]*3+idx)%11)
+	# Keep the tone of a particular gun steady through a burst. Other
+	# weapons in the same volley retain slightly different tuning.
+	var pitch=1.+.005*((tag*5+k*7)%9-4)+.003*((event[6]+idx*3)%5-2)
 	var vol=(-5.1 if front else level-12.5*log(1.+gap/14.)/log(10.)-.075*maxf(.0,gap-68.))+LOUDNESS[k]
 	# Let the first strong report carry the low end without multiplying it
 	# by every member of a volley. Reflections have dedicated voices.
-	if gap<12. and event[6]-last_weight>=2:
+	# Accentuate the opening crack only. The old pulse every few ticks
+	# produced a second rhythm on top of the MG action.
+	var automatic=Gear.PERIOD[k]>0
+	var opening=not automatic or event[8]==1
+	if automatic:vol+=1.15 if opening else -.35
+	if opening and gap<12. and event[6]-last_weight>=2:
 		var small=k in [Roster.COMPACT,Roster.US_COMPACT]
 		emit(false,PRESSURE,vol-(25. if small else 19.)-gap*.24,pitch*(1.24 if small else .95),pan*.68)
 		last_weight=event[6]
-	if gap<42. and event[6]-last_tail>=3:
+	if opening and gap<42. and event[6]-last_tail>=3:
 		var village=absf(event[1].x)<38. and absf(event[1].y)<27.
 		var return_pan=clampf(-.75*pan+(.42 if tag&1 else -.42),-1.,1.)
-		emit(false,TAILS[int(village)],vol-9.7-gap*.085,pitch+.024*(tag%5-2),return_pan,true)
+		emit(false,TAILS[int(village)],vol-11.-gap*.085,pitch+.024*(tag%5-2),return_pan,true)
 		last_tail=event[6]
 	# Select one perspective per shot. Blending two phase-related cracks
 	# used to double the voice cost and comb-filter the middle distance.
-	var cut=27.+float((tag*7+idx*3)%12)
-	var clip=remote if gap>=cut else bank[k][idx]
+	# Hysteresis stops a stationary shooter from alternating between
+	# the close and distant microphones on successive rounds.
+	var cut=32.+float(tag%5-2)
+	var far=gap>=cut
+	if far_voice.has(key):far=gap>cut+(-3. if far_voice[key] else 3.)
+	far_voice[key]=far
+	var clip=remote if far else bank[k][idx]
+	if web!=null and automatic:
+		var period=Gear.PERIOD[k]/(300.*clock_rate)
+		return emit(front,clip,vol,pitch,pan,false,key,period,event[8])
 	return emit(front,clip,vol,pitch,pan)
