@@ -4,6 +4,7 @@ from pathlib import Path
 import numpy as np
 from scipy import signal
 from scipy.io.wavfile import write
+from audio_finish import finish
 folder=Path('game/assets/foley')
 folder.mkdir(exist_ok=True)
 sr=32000
@@ -25,7 +26,7 @@ def output(name,x,dur,gain=.96):
  x=filterbank(x,44,'highpass',2)[:round(dur*sr)]
  x*=np.minimum(1,np.arange(len(x))[::-1]/(sr*.058))
  x*=gain/max(abs(x))
- write(folder/(name+'.wav'),sr,(32762*x).round().astype('<i2'))
+ write(folder/(name+'.wav'),sr,finish((32762*x).round().astype('<i2'),sr))
 def room(x,space):
  # Short irregular side-wall returns and a diffuse, low-passed tail.
  early=0.

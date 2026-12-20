@@ -5,6 +5,7 @@ render_mode cull_disabled, specular_disabled;
 #include "res://src/rest_pose.gdshaderinc"
 #include "res://src/locomotion.gdshaderinc"
 #include "res://src/handling.gdshaderinc"
+#include "res://src/neck.gdshaderinc"
 // Only used when even the full projected character is a few pixels high.
 // This shares the exact meshes, instance indices and pose clock of the
 // detailed view. Reconstruct the silhouette from endpoints, skipping the
@@ -232,16 +233,18 @@ void vertex(){
 		float cs=cos(roll),sn=sin(roll);
 		float shoulder_turn=turn*spine_alignment(focus,ground,fall,work,jump);
 		mat3 chest=spin(turn-shoulder_turn)*mat3(vec3(1.,0.,0.),vec3(0.,cs,sn),vec3(0.,-sn,cs))*lean(bow)*spin(shoulder_turn+.98*sideways);
-		if(part<.5){
+		bool upper=upper_neck(part,round(UV2.x),VERTEX.y);
+		if(part<.5 && !upper){
 			p=hip+chest*(p-vec3(.0,.917,0.));
 			n=chest*n;
-		}else if(part>5.5 && part<6.5){
+		}else if((part>5.5 && part<6.5) || upper){
 			mat3 look=spin(.215*study)*lean(bow*mix(.19,1.,fall)-shield_head*mix(.36,.58,ground)-.321*abs(study));
-			vec3 neck=chest*vec3(.017,.607,0.);
+			vec3 neck=chest*NECK_REST;
 			vec3 cheek=chest*vec3(.0,.516,.193)+vec3(.086,.074,-.161+.014*style);
 			neck=mix(neck,cheek,focus*(1.-ground)*(1.-handling));
-			p=hip+neck+look*(p-vec3(.017,1.524,0.));
-			n=look*n;
+			vec3 socket_pos=head_socket(hip,chest,hip+neck);
+			if(!upper)p-=SKULL_PIVOT;
+			attach_head(p,n,upper,socket_pos,look,chest);
 		}else{
 			vec3 holder=hip+chest*vec3(.284,.294+.102*sit,.124);
 			holder=mix(holder,vec3(.84,.165,.312),ground);

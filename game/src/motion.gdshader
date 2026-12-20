@@ -5,6 +5,7 @@ render_mode cull_disabled, specular_schlick_ggx;
 #include "res://src/rest_pose.gdshaderinc"
 #include "res://src/locomotion.gdshaderinc"
 #include "res://src/handling.gdshaderinc"
+#include "res://src/neck.gdshaderinc"
 uniform float winter=0.;
 uniform vec3 weather=vec3(1.,0.,0.);
 uniform float elapsed=0.;
@@ -64,6 +65,7 @@ void vertex(){
 	float side=sign(UV.y);
 	bool medic=UV.x>15.5;
 	float mat_id=round(UV2.x);
+	bool upper=upper_neck(limb,mat_id,VERTEX.y);
 	float id=INSTANCE_CUSTOM.y;
 	// Packed game class shares the instance stream with the pose flag.
 	float profile=floor(INSTANCE_CUSTOM.z*.125);
@@ -668,7 +670,7 @@ void vertex(){
 	} else if(limb>8.5){
 		p*=dig||porter||brace?0.:smoothstep(.1,.6,work)*(1.-haul);
 		p+=vec3(.69,.018,.51);
-	} else if(limb>5.5 && limb<6.5){
+	} else if((limb>5.5 && limb<6.5) || upper){
 		// The eyes lead the change of direction. A glance has a hold between
 		// the outward and return movements. The pack stays with the torso.
 		float glance=smoothstep(.52,.96,sin(.946*t))*tanh(7.*cos(.51*t));
@@ -680,7 +682,7 @@ void vertex(){
 		float level=(.71+.11*aim+.165*prone)*(-torso_angle)*(1.-down)+nod;
 		level-=.036*landing+.032*push-.044*trail.w+.065*gather;
 		look-=.086*reach_swing+.09*bank;
-		vec3 base=vec3(.017,1.524,0.);
+		vec3 base=SKULL_PIVOT;
 		// Blend toward the same line of attention in standing and kneeling.
 		// A different neck offset is needed once the chest nears the ground.
 		// Keep the bind pivot fixed. Only move the animated neck frame.
@@ -716,74 +718,76 @@ void vertex(){
 		level=mix(level,.14-.23*shoulder_up,haul);
 		level=mix(level,.28*fall_dir,trail_body);
 		mat3 neck=twist(look)*pitch(level)*roll(-.168*edge_roll+.037*calm*sin(.74*t)+.039*reply-.066*tuck-.48*tilt_body+.028*attentive+.11*down*falling_side);
-		p-=base;
-		float width=.925+.126*seed;
-		float depth=.962+.075*fract(id*.238);
-		float jaw=.848+.226*fract(id*.487+.2);
-		float brow=.954+.067*fract(id*.515);
-		float width_face=width*mix(jaw,1.,smoothstep(.03,.116,p.y));
-		// Shape keys share one continuous skin surface with attached landmarks.
-		float cheekbone=fract(id*.2147)-.5;
-		float long_face=fract(id*.461+.347)-.5;
-		float ridge=fract(id*.331+.28)-.5;
-		float expressive=fract(id*.2449+.153)-.5;
-		float squint=fract(id*.2791+.12);
-		bool face=mat_id==1. || mat_id==4. || mat_id==7. || mat_id==8. || mat_id==9. || mat_id==10. || mat_id==11. || mat_id==14. || mat_id==15. || mat_id==18. || mat_id==19.;
-		p.z*=face?width_face:mix(.99,width,.28);
-		float exhale=clamp(.05+.70*effort+.39*stress+.10*job,0.,1.)*(.54+.46*sin(breath_phase+.13))*(1.-down)+.51*shallow;
-		if(face){
-			float human=fract(id*.618);
-			float az=abs(p.z);
-			p.z*=1.+cheekbone*.123*exp(-pow(abs(p.y-.105)*28.,2.));
-			float jawline=1.-smoothstep(.016,.143,p.y);
-			p.x+=.018*long_face*jawline+.006*cheekbone*smoothstep(.04,.083,az);
-			p.y+=.018*long_face*jawline;
-			p.x+=(.018*ridge+.0038*sign(p.z)*expressive)*smoothstep(.125,.164,p.x)*smoothstep(.076,.1,p.y)*(1.-smoothstep(.123,.167,p.y));
-			p.y+=.006*expressive*(p.z/.102);
-			p.y+=.0018*sign(p.z)*smoothstep(.01,.038,az)*smoothstep(.111,.126,p.y)*cheekbone;
-			float eyes=fract(id*.249+.034)-.5;
-			float eye_line=.135;
-			// A fast close and softer reopening, with unsynchronised intervals.
-			float tick=fract(local_clock/(3.21+1.91*human)+id*.457);
-			float blink=smoothstep(.936,.954,tick)*(1.-smoothstep(.958,.998,tick));
-			float narrowed=clamp(.042+.114*attention_pose+.121*kick+.121*squint+.182*stress+.054*effort+.081*abs(swivel)+blink+.99*down-.316*alive+.49*reflex+.097*reply+.092*weather.y,0.,.995);
-			float gaze=clamp(.56*swivel+.52*glance*calm+.215*tanh(4.*sin(1.89*t))*calm+head_turn*.69,-1.,1.)*(1.-down);
-			gaze*=1.-.94*attention_pose;
-			if(mat_id==11.){
-				p.z+=.0048*gaze;
-				p.x-=.0021*sign(p.z)*gaze;
-			}
-			if(mat_id==4. || mat_id==11.){
-				p.y=eye_line+(p.y-eye_line)*(1.-narrowed);
-				p.x-=blink*.004;
-			}
-			if(mat_id==14.)p.y-=.0056*narrowed;
-			if(mat_id==18.)p.y-=.0038*narrowed;
-			if(mat_id==19.)p.y+=.0031*narrowed;
-			if(mat_id==8.){
-				p.y+=(1.-stillness)*.0017*sin(1.96*t)+.002*eyes+(.22*stress+.11*eyes)*(.041-abs(p.z))*(-1.)-.0028*stress;
-				p.y+=.0033*wave-.0029*reply+.0052*expressive;
-				p.y+=.0028*sin(1.02*t+sign(p.z)*.73)*calm;
-			}
-			if(mat_id==9. || mat_id==10.){
-				p.z*=1.02+.185*eyes-.055*exhale;
-				p.y+=.0058*expressive*smoothstep(.007,.03,abs(p.z))+.0019*reply;
-				p.y-=.0038*stress*smoothstep(.006,.026,abs(p.z));
-				if(mat_id==10.){
-					float open=exhale*(1.-smoothstep(.012,.029,abs(p.z)));
-					p.y=.062+(p.y-.062)*(1.+2.48*open)-.004*open;
-					p.x+=open*.005;
+		if(!upper){
+			p-=base;
+			float width=.925+.126*seed;
+			float depth=.962+.075*fract(id*.238);
+			float jaw=.848+.226*fract(id*.487+.2);
+			float brow=.954+.067*fract(id*.515);
+			float width_face=width*mix(jaw,1.,smoothstep(.03,.116,p.y));
+			// Shape keys share one continuous skin surface with attached landmarks.
+			float cheekbone=fract(id*.2147)-.5;
+			float long_face=fract(id*.461+.347)-.5;
+			float ridge=fract(id*.331+.28)-.5;
+			float expressive=fract(id*.2449+.153)-.5;
+			float squint=fract(id*.2791+.12);
+			bool face=mat_id==1. || mat_id==4. || mat_id==7. || mat_id==8. || mat_id==9. || mat_id==10. || mat_id==11. || mat_id==14. || mat_id==15. || mat_id==18. || mat_id==19.;
+			p.z*=face?width_face:mix(.99,width,.28);
+			float exhale=clamp(.05+.70*effort+.39*stress+.10*job,0.,1.)*(.54+.46*sin(breath_phase+.13))*(1.-down)+.51*shallow;
+			if(face){
+				float human=fract(id*.618);
+				float az=abs(p.z);
+				p.z*=1.+cheekbone*.123*exp(-pow(abs(p.y-.105)*28.,2.));
+				float jawline=1.-smoothstep(.016,.143,p.y);
+				p.x+=.018*long_face*jawline+.006*cheekbone*smoothstep(.04,.083,az);
+				p.y+=.018*long_face*jawline;
+				p.x+=(.018*ridge+.0038*sign(p.z)*expressive)*smoothstep(.125,.164,p.x)*smoothstep(.076,.1,p.y)*(1.-smoothstep(.123,.167,p.y));
+				p.y+=.006*expressive*(p.z/.102);
+				p.y+=.0018*sign(p.z)*smoothstep(.01,.038,az)*smoothstep(.111,.126,p.y)*cheekbone;
+				float eyes=fract(id*.249+.034)-.5;
+				float eye_line=.135;
+				// A fast close and softer reopening, with unsynchronised intervals.
+				float tick=fract(local_clock/(3.21+1.91*human)+id*.457);
+				float blink=smoothstep(.936,.954,tick)*(1.-smoothstep(.958,.998,tick));
+				float narrowed=clamp(.042+.114*attention_pose+.121*kick+.121*squint+.182*stress+.054*effort+.081*abs(swivel)+blink+.99*down-.316*alive+.49*reflex+.097*reply+.092*weather.y,0.,.995);
+				float gaze=clamp(.56*swivel+.52*glance*calm+.215*tanh(4.*sin(1.89*t))*calm+head_turn*.69,-1.,1.)*(1.-down);
+				gaze*=1.-.94*attention_pose;
+				if(mat_id==11.){
+					p.z+=.0048*gaze;
+					p.x-=.0021*sign(p.z)*gaze;
 				}
-				else if(p.y<.062)p.y-=.009*exhale;
+				if(mat_id==4. || mat_id==11.){
+					p.y=eye_line+(p.y-eye_line)*(1.-narrowed);
+					p.x-=blink*.004;
+				}
+				if(mat_id==14.)p.y-=.0056*narrowed;
+				if(mat_id==18.)p.y-=.0038*narrowed;
+				if(mat_id==19.)p.y+=.0031*narrowed;
+				if(mat_id==8.){
+					p.y+=(1.-stillness)*.0017*sin(1.96*t)+.002*eyes+(.22*stress+.11*eyes)*(.041-abs(p.z))*(-1.)-.0028*stress;
+					p.y+=.0033*wave-.0029*reply+.0052*expressive;
+					p.y+=.0028*sin(1.02*t+sign(p.z)*.73)*calm;
+				}
+				if(mat_id==9. || mat_id==10.){
+					p.z*=1.02+.185*eyes-.055*exhale;
+					p.y+=.0058*expressive*smoothstep(.007,.03,abs(p.z))+.0019*reply;
+					p.y-=.0038*stress*smoothstep(.006,.026,abs(p.z));
+					if(mat_id==10.){
+						float open=exhale*(1.-smoothstep(.012,.029,abs(p.z)));
+						p.y=.062+(p.y-.062)*(1.+2.48*open)-.004*open;
+						p.x+=open*.005;
+					}
+					else if(p.y<.062)p.y-=.009*exhale;
+				}
+				if(mat_id==1.){
+					float lips=1.-smoothstep(.019,.032,abs(p.z));
+					p.y-=.008*exhale*(1.-smoothstep(.055,.067,p.y))*lips;
+					p.y-=.0038*stress*smoothstep(.006,.026,abs(p.z))*(1.-smoothstep(.024,.047,abs(p.z)))*(1.-smoothstep(.0,.012,abs(p.y-.062)));
+					p.x+=.014*(human-.5)*smoothstep(.124,.141,p.x)*smoothstep(.073,.10,p.y);
+				}
+				if(mat_id==4. || mat_id==8. || mat_id==11. || mat_id==14. || mat_id==15. || mat_id==18. || mat_id==19.)p.z*=brow;
+				p.x*=depth;
 			}
-			if(mat_id==1.){
-				float lips=1.-smoothstep(.019,.032,abs(p.z));
-				p.y-=.008*exhale*(1.-smoothstep(.055,.067,p.y))*lips;
-				p.y-=.0038*stress*smoothstep(.006,.026,abs(p.z))*(1.-smoothstep(.024,.047,abs(p.z)))*(1.-smoothstep(.0,.012,abs(p.y-.062)));
-				p.x+=.014*(human-.5)*smoothstep(.124,.141,p.x)*smoothstep(.073,.10,p.y);
-			}
-			if(mat_id==4. || mat_id==8. || mat_id==11. || mat_id==14. || mat_id==15. || mat_id==18. || mat_id==19.)p.z*=brow;
-			p.x*=depth;
 		}
 		// A short final nod follows the hands. The cheek settles without
 		// inheriting the rapid motion of the hands or the sway of a backpack.
@@ -796,9 +800,9 @@ void vertex(){
 			pitch(-.054+.005*pant+.018*accent+.045*cycle_lean-.029*seat-.145*reflex-.139*reflect)*
 			roll(.012+.022*seed+.084*tilt_body-.023*cycle_lean);
 		float locked=attentive*(1.-smoothstep(.01,.65,work))*(1.-handling);
-		p=anchor+mix(chest*neck*p,intent*p,locked);
-		p.y-=.036*stillness;
-		n=normalize(mix(chest*neck*n,intent*n,locked));
+		anchor.y-=.036*stillness;
+		vec3 socket_pos=head_socket(center,chest,anchor);
+		attach_head(p,n,upper,socket_pos,head_rotation(chest*neck,intent,locked),chest);
 	} else if(limb>3.5) {
 		float lead=step(.0,side);
 		float heft=step(3.9,profile)*((medic||profile==6.)?0.:1.);

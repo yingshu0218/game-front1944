@@ -11,6 +11,11 @@ const FORE=12
 const VOICES=40
 const RETURNS=6
 const MIX="Field_Combat"
+const OUTPUT_CEILING=-2.
+const COMBAT_TRIM=-1.8
+# Isolate the followed actor and reflections from the busy field pool.
+const FIRST=[0,FORE,VOICES]
+const LIMIT=[FORE,VOICES,VOICES+RETURNS]
 const PRESSURE=preload("res://assets/foley/film_press.wav")
 const TAILS=[preload("res://assets/foley/film_tail0.wav"),preload("res://assets/foley/film_tail1.wav")]
 const THUNDER=[preload("res://assets/foley/steel0.wav"),preload("res://assets/foley/steel1.wav")]
@@ -53,7 +58,19 @@ var variations={}
 const LOUDNESS=[.0,.1,-1.6,-.6,-1.1,-3.6,-1.1,-1.7]
 const TAKES=[5,5,4,6,5,7,6,5]
 
+# A compressor does not catch the first few samples of a volley. Limit
+# after the UI, environment, reflections and weapon buses meet. On reload
+# leave the existing output chain intact.
+static func protect_output():
+	for i in AudioServer.get_bus_effect_count(0):
+		if AudioServer.get_bus_effect(0,i) is AudioEffectHardLimiter:return
+	var ceiling=AudioEffectHardLimiter.new()
+	ceiling.ceiling_db=OUTPUT_CEILING
+	ceiling.release=.12
+	AudioServer.add_bus_effect(0,ceiling)
+
 func setup(parent):
+	protect_output()
 	for k in 8:
 		var set0=[]
 		for j in TAKES[k]:set0.append(load(ROOT+"report_%d_%d.wav"%[k,j]))
@@ -124,13 +141,24 @@ func pause(held):
 	mix_paused=held
 	for c in channels:c.stream_paused=held
 
+# Do not replace a live waveform with a new attack. Find a finished
+# player in this pool first. A full layer drops the extra effect, leaving
+# ongoing reports (especially the followed gun) and their decays intact.
+func free_voice(layer:int):
+	var slot=cursor[layer]
+	for i in LIMIT[layer]-FIRST[layer]:
+		var c=channels[slot]
+		slot+=1
+		if slot==LIMIT[layer]:slot=FIRST[layer]
+		if c.playing or c.stream_paused:continue
+		cursor[layer]=slot
+		return c
+	return null
+
 func emit(fore,clip,volume,pitch,pan,reflection=false):
 	var layer=2 if reflection else (0 if fore else 1)
-	var channel=cursor[layer]
-	var c=channels[channel]
-	if reflection:cursor[layer]=VOICES+(channel+1-VOICES)%RETURNS
-	elif fore:cursor[layer]=(channel+1)%FORE
-	else:cursor[layer]=FORE+(channel+1-FORE)%(VOICES-FORE)
+	var c=free_voice(layer)
+	if c==null:return null
 	c.stream=clip
 	c.pitch_scale=pitch
 	c.volume_db=volume
@@ -141,7 +169,7 @@ func emit(fore,clip,volume,pitch,pan,reflection=false):
 func recover(amount:float):
 	if muffler==null:return
 	muffler.cutoff_hz=19000.*pow(.085,amount)
-	AudioServer.set_bus_volume_db(combat_bus,-4.8*amount)
+	AudioServer.set_bus_volume_db(combat_bus,COMBAT_TRIM-4.8*amount)
 	AudioServer.set_bus_effect_enabled(combat_bus,1,amount>.001)
 
 # Use the same interpolated battle clock as the visual flight and the

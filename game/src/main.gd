@@ -39,6 +39,7 @@ const HITS = preload("res://assets/rumble.wav")
 const CLICK = preload("res://assets/press.wav")
 const ORDER = preload("res://assets/confirm.wav")
 var music = AudioStreamPlayer.new()
+var music_fade:Tween
 var wind = AudioStreamPlayer.new()
 var cues = []
 var index = 0
@@ -111,12 +112,15 @@ func notify_user(t):
 
 func cue(stream,volume=-6.,pitch=1.):
 	if not sound:return
-	var audio=cues[index]
-	audio.stream=stream
-	audio.pitch_scale=pitch
-	audio.volume_db=volume
-	audio.play()
-	index=(index+1)%cues.size()
+	for i in cues.size():
+		var audio=cues[index]
+		index=(index+1)%cues.size()
+		if audio.playing:continue
+		audio.stream=stream
+		audio.pitch_scale=pitch
+		audio.volume_db=volume
+		audio.play()
+		return
 
 func footfalls(alpha):
 	if not individual or not f.actor or f.zoom>13. or f.actor.wounded>0.:
@@ -146,7 +150,18 @@ func mix_scene(dt):
 	hearth.volume_db=move_toward(hearth.volume_db,linear_to_db(.002+.61*fire),dt*61.)
 	rain_bed.volume_db=linear_to_db(.001+gain*(.61-.23*overhead)*sky.y*(.0 if f.season.winter else 1.))
 
+func menu_music(enabled:bool):
+	if music_fade:music_fade.kill()
+	if not music.playing:
+		if not enabled:return
+		music.volume_db=-65.
+		music.play()
+	music_fade=create_tween()
+	music_fade.tween_property(music,"volume_db",-6. if enabled else -65.,.18)
+	if not enabled:music_fade.tween_callback(music.stop)
+
 func silence():
+	if music_fade:music_fade.kill()
 	field_audio.stop()
 	music.stop()
 	wind.stop()
@@ -208,13 +223,13 @@ func home():
 	f.menu=true
 	f.set_view(.0)
 	f.sync(1.)
-	if not music.playing:music.play()
+	menu_music(true)
 	ui.queue_redraw()
 
 func play(new_round=false):
 	if new_round:runner+=1
 	if not menu or s.tick>0:prepare()
-	music.stop()
+	menu_music(false)
 	menu=false
 	paused=false
 	f.menu=false

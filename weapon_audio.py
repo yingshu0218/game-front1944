@@ -11,6 +11,7 @@ from urllib.request import urlopen
 import numpy as np
 from scipy import signal
 from scipy.io import wavfile
+from audio_finish import finish
 from io import BytesIO
 
 OUTPUT = Path("game/assets/foley")
@@ -102,7 +103,8 @@ def save(name, sound, duration, level=.93):
     x = band(sound, 42, 18500)[:round(SR*duration)]
     x *= np.minimum(1, np.arange(len(x))[::-1]/(.054*SR))
     x[:6] *= np.linspace(0, 1, 6)
-    wavfile.write(OUTPUT/(name+'.wav'), SR, np.round(peak(x)*level*32767).astype('<i2'))
+    samples = np.round(peak(x)*level*32767).astype('<i2')
+    wavfile.write(OUTPUT/(name+'.wav'), SR, finish(samples, SR))
 
 
 # Name, takes, primary recording, speed, high cut, second layer, pitch,
