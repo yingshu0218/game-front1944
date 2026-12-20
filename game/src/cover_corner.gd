@@ -113,13 +113,23 @@ func usable(s,b,i,direction:Vector2):
 # lasts across shots, ending on local pressure, a refill or a change of task.
 static func on_watch(s,u,m)->bool:
 	if u.contact or u.alert>s.tick:return true
-	if not m.settled or m.hide_until<0:return false
+	if not m.settled:return false
+	# A guard need not wait for the first shot to look over the parapet.
+	# Survey reports nearby movement, not a target lock. Beyond its local
+	# radius, take turns checking the approach even during a quiet spell.
+	# Contact still tests the actual exposed position, sightline and muzzle.
+	if s.Default.guarding(u) and u.mission.contains(m.at):
+		if m.rival>=0 and m.rival_pos.is_finite():return true
+		var period=53+(m.identity*7)%17
+		var phase=(s.tick+m.identity*19+int(m.stamina*9.))%period
+		if phase<26:return true
+	if m.hide_until<0:return false
 	# A solo actor has no teammate to renew the group alert. Allow one
 	# check after the lull, including both walks around a corner.
 	return s.tick<m.hide_until+(38 if m.edge!=FREE else 14)
 
 static func withdrawing(s,m)->bool:
-	return m.hide_until>s.tick or m.refill_left>0 or m.evade!=s.Reflex.CLEAR or m.hesitate>s.tick or m.stagger_until>s.tick or m.brace>.1
+	return m.pressure.pinned or m.hide_until>s.tick or m.refill_left>0 or m.evade!=s.Reflex.CLEAR or m.hesitate>s.tick or m.stagger_until>s.tick or m.brace>.1
 
 # A provisional relay can be cancelled before the first step. Keep a
 # planted pose while waiting. Contact still prohibits firing in WAIT.

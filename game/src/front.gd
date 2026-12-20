@@ -38,6 +38,13 @@ var zoom=85.
 var yaw=.37
 var tilt=.89
 var target_zoom=85.
+# A high-resolution wheel can send many button presses for one movement.
+# Spend at most two notches immediately, then refill in real camera time.
+const WHEEL_RATE=14.
+const WHEEL_BURST=2.
+var wheel_credit:=WHEEL_BURST
+var wheel_time:=0
+var wheel_direction:=0
 var target_yaw=.37
 var flag_cloth=[]
 var moving=Node3D.new()
@@ -274,10 +281,31 @@ func reset(s):
 func use_lens(index):
 	lens=index if actor else 0
 	if not actor:return
+	wheel_direction=0
 	lens_heading=actor.visible_heading(saved_alpha)
 	var orbit=[.7,1.135,.24][lens]
 	target_yaw=yaw+angle_difference(yaw,orbit-lens_heading)
 	target_zoom=[4.65,.89,1.68][lens]
+
+func scroll_zoom(direction:int,factor:float,fine:bool,now:int):
+	# Fractional wheel deltas stay fractional. A zero means this device
+	# reports just the button. Discard excess input instead of queuing it.
+	if direction!=wheel_direction:
+		wheel_credit=WHEEL_BURST
+	else:
+		wheel_credit=minf(WHEEL_BURST,wheel_credit+maxi(0,now-wheel_time)*.001*WHEEL_RATE)
+	wheel_direction=direction
+	wheel_time=now
+	var amount=minf(wheel_credit,clampf(absf(factor),.0,1.) if factor!=.0 else 1.)
+	if amount<=.0:return
+	wheel_credit-=amount
+	# The head and foot lenses start inside the normal near limit. Keep
+	# their framing while nudging the wheel and blend back on the way out.
+	var nearest=.78 if lens and actor else minf(target_zoom,2.75)
+	var furthest=maxf(116.,186./get_viewport().get_visible_rect().size.aspect())
+	var ratio=1.015 if fine else 1.06
+	target_zoom=clampf(target_zoom*pow(ratio,direction*amount),nearest,furthest)
+	if lens and target_zoom>=3.8:lens=0
 
 func fall_weight(member):
 	var phase=Model.Response.visible_fall(member,lerpf(member.old_pose.w,member.down,saved_alpha))

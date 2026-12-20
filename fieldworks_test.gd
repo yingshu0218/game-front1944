@@ -2,6 +2,33 @@ extends SceneTree
 const Sim=preload("res://src/simulation.gd")
 const Fort=preload("res://src/fieldworks.gd")
 
+# No incoming round or squad report is needed for a guard to look out.
+# An observation must not bypass an opaque obstruction or a pinned state.
+func isolated_watch():
+	var s=Sim.new()
+	s.start()
+	var u=s.groups[1][0]
+	var m=u.people[2]
+	var slot=m.seat
+	s.sight.add(Rect2(-45.,-106.,2.,212.))
+	var observed=false
+	for i in 80:
+		s.step()
+		s.events.clear()
+		assert(m.fired<0 and m.mark<0 and m.watching<0 and m.seat==slot)
+		if m.rise>.74:observed=true
+	assert(observed)
+	u.alert=s.tick+50
+	m.pressure.pinned=true
+	m.pressure.value=100.
+	m.pressure.last=s.tick
+	for i in 6:
+		s.step()
+		s.events.clear()
+		assert(m.pressure.pinned and m.expose_at==0)
+	assert(m.rise==.0 and m.seat==slot)
+	print("Quiet perimeter, obstructed sight and pinned guard PASS")
+
 func _initialize():
 	var s=Sim.new()
 	s.start()
@@ -48,12 +75,18 @@ func _initialize():
 	var origins={}
 	var covered=0
 	var rests={}
+	var posts=[{},{},{},{},{},{},{},{},{}]
+	var first={}
 	for t in 60:
 		s.step()
 		for e in s.events:
 			if e[0]!="shot" or e[3]!=1:continue
 			var m=s.contact_system.actors[e[9]]
 			if m.seat in s.behavior.garrison and m.settled:
+				assert(m.rise>=.74 and s.sight.clear(e[1],e[2]))
+				var post=floori(s.behavior.garrison.find(m.seat)/3.)
+				posts[post][m.identity]=true
+				if not first.has(m.identity):first[m.identity]=s.tick
 				origins[s.behavior.source[m.seat]]=true
 				covered+=1
 				if m.action.mode==s.ShotPose.MANTLE:
@@ -66,6 +99,15 @@ func _initialize():
 			assert(u.mission.defending and u.mission.center==Fort.SECTORS[i])
 			if t<10:assert(u.pos==u.mission.center)
 	assert(rests.has(Fort.BAGS) and rests.has(Fort.TRENCH))
+	# Previously the centre squad alone could satisfy both terrain checks
+	# while the other eighteen riflemen never even lifted their weapons.
+	for post in posts:assert(post.size()>=2)
+	for lane in 3:
+		var times={}
+		for m in s.groups[1][lane].people:
+			if first.has(m.identity):times[first[m.identity]]=true
+		assert(times.size()>=3)
+	print("First six seconds, active shooters by position ",posts.map(func(post):return post.size()))
 	assert(covered>0 and origins.has(Fort.TRENCH) and origins.has(Fort.BAGS))
 	assert(s.contact_system.rounds.min()>0 and s.score[0]==0 and s.winner<0)
 	# A fresh player order must release the initial claims.
@@ -77,4 +119,5 @@ func _initialize():
 	assert(not moved.mission.defending and held==s.groups[1][1].mission)
 	for m in moved.people:assert(m.seat<0)
 	print("Village defence PASS. 27 separate positions, 5 trenches and 4 sandbag walls. Shots from cover ",covered)
+	isolated_watch()
 	quit()

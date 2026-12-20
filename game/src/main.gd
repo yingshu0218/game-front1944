@@ -240,6 +240,7 @@ func disengage():
 
 func overview():
 	disengage()
+	f.wheel_direction=0
 	var viewport=get_viewport().get_visible_rect().size
 	# Frame the occupied village and western approach, including both
 	# medical groups. The empty eastern field no longer takes half the view.
@@ -278,6 +279,7 @@ func watch_squad():
 		return
 	disengage()
 	view=SQUAD
+	f.wheel_direction=0
 	f.track_unit=unit()
 	f.target_yaw=.34 if team==0 else -.34
 	f.focus=unit().visible_center(f.saved_alpha)
@@ -385,6 +387,7 @@ func watch_person(dir):
 
 func watch_care():
 	disengage()
+	f.wheel_direction=0
 	view=CARE
 	last_job_at=-100
 	seek_care(true)
@@ -694,8 +697,8 @@ func _input(event):
 			loc=owner.visible_center(f.saved_alpha)
 		assign(loc,false,event.shift_pressed)
 	elif event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
-		if individual:f.lens=0
-		f.target_zoom=clampf(f.target_zoom*(.83 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1.2),2.75,maxf(116.,186./get_viewport().get_visible_rect().size.aspect()))
+		var direction=-1 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1
+		f.scroll_zoom(direction,event.factor,event.shift_pressed,Time.get_ticks_msec())
 	elif event.button_index==MOUSE_BUTTON_LEFT and key=="":
 		var best=30.*30.
 		var selected=null

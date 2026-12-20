@@ -78,6 +78,34 @@ func run(seed_value:int):
 	assert(s.tick==cutoff)
 	return history
 
+# A separate command test exercises the actual occupation clock if the
+# posted defenders hold in every autonomous opening. Use normal orders,
+# without moving actors, granting points, or bypassing combat.
+func redeploy():
+	var s=Match.new()
+	s.start()
+	var guards={}
+	var entered=false
+	for i in 2400:
+		s.step()
+		for e in s.events:
+			if e[0]=="shot" and e[3]==1:guards[s.contact_system.owners[e[9]].id]=true
+		s.events.clear()
+		if s.tick==60:
+			assert(guards.size()==3)
+			for lane in 3:
+				var u=s.groups[1][lane]
+				var rear=Vector2(75.,(lane-1)*23.)
+				var assigned=s.set_objective([u],rear,1,false,true)
+				assert(assigned==1 and u.mission.defending and not u.mission.entered)
+				assert(u.mission.center.x>60.)
+		for u in s.groups[0].slice(0,3):
+			if u.mission.entered:entered=true
+		if s.winner>=0:break
+	assert(entered and s.winner==0 and s.owner[0]==0 and s.heads[0][0]>0)
+	assert(s.score[0]>=Match.HOLD_TIME-.0001)
+	print("Reassigned guard orders. Occupation ",s.score[0]," winner ",s.winner," tick ",s.tick)
+
 func _initialize():
 	var initial=run(194407)
 	assert(initial==run(194407))
@@ -86,6 +114,9 @@ func _initialize():
 	# Cover multiple approaches. Evacuations depend on the actual sight lines.
 	run(194411)
 	assert(transported==[true,true] and recovered==[true,true])
-	assert(breached and outcomes.has(0) and outcomes.has(1))
+	assert(outcomes.has(1))
+	if outcomes.has(0):assert(breached)
+	else:print("Defenders held in all autonomous samples")
+	redeploy()
 	print("Village defence roster, independent decisions, repeatability and finish PASS")
 	quit()

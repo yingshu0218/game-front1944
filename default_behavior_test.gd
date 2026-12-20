@@ -91,6 +91,24 @@ func hold_in_contact():
 	assert(engaged.min()>10 and protected.min()>0)
 	print("Guard orders in contact, protected events ",protected," PASS")
 
+# A defender starting in the open must disperse on contact too. A squad
+# which already has three separate bays should not abandon one to count.
+func open_guard():
+	var s=pair_at(Vector2(-32.,-96.),Vector2(32.,-96.))
+	s.behavior.bins.clear()
+	var guard=s.groups[1][0]
+	assert(s.set_objective([guard],guard.pos,1,false,true)==1)
+	var moving={}
+	for i in 45:
+		s.step()
+		s.events.clear()
+		for m in guard.people:
+			if m.spread_until>s.tick:
+				assert(m.fired!=s.tick and guard.mission.contains(m.spread_goal))
+				moving[m.identity]=true
+	assert(guard.spread.starts>=1 and moving.size()>=2)
+	print("Unposted defenders spread inside the guard zone ",moving.size()," PASS")
+
 func match_log(seed_value):
 	var s=Sim.new()
 	s.start(seed_value)
@@ -101,6 +119,7 @@ func match_log(seed_value):
 	var arrivals=0
 	var progress={}
 	var reactions={}
+	var posting={}
 	var reserved={}
 	for i in 2400:
 		s.step()
@@ -115,6 +134,9 @@ func match_log(seed_value):
 					assert(not reserved.has(m.seat))
 					reserved[m.seat]=m.identity
 				if m.fired!=s.tick or m.lost or m.wounded>0.:continue
+				if u.team==1 and s.tick<=60 and m.seat in s.behavior.garrison:
+					assert(m.rise>=.74 and m.settled and u.mission.contains(m.at))
+					posting[u.id]=true
 				if m.seat>=0:
 					assert(s.behavior.taken.has(m.seat) and m.settled)
 					var point=s.behavior.spots[m.seat]
@@ -140,18 +162,18 @@ func match_log(seed_value):
 	# The three attacking squads should spread out every time. Posted
 	# defenders may keep their cover throughout the first encounter.
 	for u in s.groups[0].slice(0,3):assert(reactions.has(u.id))
+	for u in s.groups[1].slice(0,3):assert(posting.has(u.id))
 	# Availability depends on orientation. Check every claimed location
 	# instead of requiring more claims than prone events on this map.
 	assert(types.size()>=4 and ground>0 and moving<sheltered and s.behavior.taken.size()<=67)
 	print("Complete match, cover ",sheltered," prone ",ground," moving ",moving," open stationary 0, scatter arrivals ",arrivals," squads entered ",progress.size()," PASS")
-	return reactions.size()
 
 func _initialize():
 	idle(false)
 	idle(true)
 	guard()
 	hold_in_contact()
-	var first=match_log(194407)
-	var counter=match_log(194413)
-	assert(maxi(first,counter)>=4)
+	open_guard()
+	match_log(194407)
+	match_log(194413)
 	quit()
