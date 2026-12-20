@@ -142,7 +142,8 @@ func reset_unit(u,t,keep_reaction=false):
 		m.farewell_until=-1
 		m.seek_after=-1
 		m.recheck=t+(i*7+u.id)%8
-		m.start_at=t+(i*3+u.id)%5
+		# Route corrections on the same mission do not reissue the order.
+		m.start_at=t if u.kind==0 and u.auto else t+(i*3+u.id)%5
 		m.check_until=-1
 		m.step_around_until=-1
 		m.detour.clear()
@@ -311,7 +312,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 				if deployed or marching:
 					var room=s.spacing.room(u.team,m.identity,p,separate)
 					if room<4.:continue
-					score+=maxf(.0,12.-room)*.05
+					score+=maxf(.0,12.-room)*(.03+.045*m.decision.spacing)
 				if organized and not from_point.is_finite():
 					# Reserved places count before actors arrive, also across squads.
 					var crowded=false
@@ -322,6 +323,9 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 							break
 						if room<9.:score+=(9.-room)*.035
 					if crowded:continue
+				# Keep the incoming-fire check and the distance ranking.
+				# Among close alternatives a gunner values a usable rest.
+				if m.decision.gun and bounds.has(i) and not edge:score-=.17
 				if edge:score-=.14
 				elif bounds.has(i):score-=.09
 				score+=normals[i].dot(front)*.14

@@ -52,6 +52,7 @@ static func create(s,team,party):
 	return u
 
 static func reset_links(s,u):
+	u.orders.clear(u)
 	u.relay.reset(u,s.tick,4)
 	u.signal_until=-1
 	u.speaker=-1

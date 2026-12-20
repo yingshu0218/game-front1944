@@ -34,9 +34,23 @@ var low_fade
 var top_fade
 var paper
 var cards=[]
+var calls={}
+var call_boxes=[]
+var balloons=[]
+var call_fill=Color("0c1a1bf7")
 
 func _ready():
 	mouse_filter=MOUSE_FILTER_IGNORE
+	for color in SIDES:
+		var style=StyleBoxFlat.new()
+		style.bg_color=call_fill
+		style.set_corner_radius_all(7)
+		style.set_border_width_all(1)
+		style.border_color=color
+		style.shadow_color=Color(.015,.029,.033,.5)
+		style.shadow_size=4
+		style.shadow_offset=Vector2(0,2)
+		balloons.append(style)
 	for i in Org.BAG:cards.append(load("res://assets/company/card_%d.res"%i))
 	left_fade=fade([Color("091414ff"),Color("0b1619f4"),Color("0c1919c9"),Color("0d141927"),Color("0c151600")],[.0,.19,.36,.59,1.],false)
 	low_fade=fade([Color("060e1000"),Color("071112c9")],[.0,1.],true)
@@ -189,11 +203,72 @@ func objective():
 		draw_circle(target,3.,GOLD)
 		draw_dashed_line(f.project(u.pos),target,Color(GOLD,.81),1.7,9.)
 
+# Plan labels in screen space. The selected leader gets first choice. In
+# overview the bubble also serves as the squad marker and its hit target.
+func commands():
+	if app.panel.opened or app.confirm!="" or app.s.winner>=0:return
+	var reserved=[Rect2(0,0,w,80),Rect2(0,h-116,w,116),Rect2(w-473,68,473,52)]
+	reserved.append(Rect2(12,72,582 if not app.individual else 540,128 if not app.individual else 258))
+	if app.paused:reserved.append(Rect2(w*.5-100,77,200,40))
+	if f.zoom>=25.:
+		var post=f.project(app.s.POSTS[0],5.5)-Vector2(0,40)
+		reserved.append(Rect2(post-Vector2(41,20),Vector2(82,40)))
+	var queue=[]
+	for u in app.s.units:
+		if not u.orders.visible(app.s,u):continue
+		var m=u.people[u.lead]
+		var tip=f.helmet(m)
+		if tip.x<8. or tip.x>w-8. or tip.y<94. or tip.y>h-107.:continue
+		var priority=u.orders.issued+(200 if u==app.unit() else (18 if u.team==app.team else 0))
+		queue.append([priority,u,tip])
+	queue.sort_custom(func(a,b):return a[0]>b[0])
+	for entry in queue:
+		var u=entry[1]
+		var m=u.people[u.lead]
+		var tip=entry[2].round()
+		var wide=f.zoom>=21.
+		var title=Org.title(u) if wide else ("代理班长" if m.number>1 else m.duty)
+		var label=u.orders.spoken
+		var px=16 if wide else 19
+		var label_width=BOLD.get_string_size(label,0,-1,px).x
+		var tag_width=BOLD.get_string_size(title,0,-1,px-2).x+42.
+		var span=Vector2(tag_width+label_width+21.,36. if wide else 42.)
+		var rect=place_call(tip,span,reserved)
+		if not rect.has_area():continue
+		calls[u.id]=[m.identity,label,tip,rect]
+		call_boxes.append(rect)
+		reserved.append(rect.grow(6.))
+		var color=SIDES[u.team]
+		var bottom=rect.end.y
+		var stem=clampf(tip.x,rect.position.x+18.,rect.end.x-18.)
+		var peak=Vector2(stem,bottom)
+		draw_style_box(balloons[u.team],rect)
+		var a=peak+Vector2(-9,-1)
+		var b=peak+Vector2(9,-1)
+		draw_colored_polygon(PackedVector2Array([a,b,tip]),call_fill)
+		draw_polyline(PackedVector2Array([a,tip,b]),color,1.45,true)
+		var at=Vector2(rect.position.x,rect.get_center().y)
+		badge(at+Vector2(19,0),color,false,.76)
+		tx(title,at.x+34,at.y,px-2,color,BOLD)
+		var split=at+Vector2(tag_width,0)
+		line(split-Vector2(0,10),split+Vector2(0,10),Color(color,.44))
+		tx(label,split.x+11,at.y,px,IV,BOLD)
+		if wide:hit("mark"+str(u.id),rect)
+
+func place_call(tip:Vector2,span:Vector2,used:Array)->Rect2:
+	for offset in [Vector2.ZERO,Vector2(-.32,0),Vector2(.32,0),Vector2(0,-1.)]:
+		var x=clampf(tip.x+span.x*(offset.x-.5),10.,w-10.-span.x)
+		var y=tip.y-span.y-14.+offset.y*(span.y+4.)
+		var r=Rect2(Vector2(roundf(x),roundf(y)),span)
+		if not used.any(func(b):return b.intersects(r.grow(3.))):return r
+	return Rect2()
+
 func markers():
 	if f.zoom<21.:return
 	var used=[Rect2(18,74,476,114),Rect2(w*.5-291,12,582,67),Rect2(w-248,10,240,109)]
+	used.append_array(call_boxes)
 	for u in app.s.units:
-		if u.total()==0:continue
+		if u.total()==0 or calls.has(u.id):continue
 		var sel=u==app.unit()
 		var col=SIDES[u.team]
 		var anchor=f.project(u.visible_center(f.saved_alpha),2.3)
@@ -378,6 +453,8 @@ func readout():
 		var m=f.actor
 		head+="   /   "+Org.call_sign(m)+"   ·   "+m.duty
 		text=Model.Pose.label(u,m)
+		if not m.lost and m.wounded<=.0 and m.decision.squad==u.id and u.orders.visible(s,u) and m.decision.action!=Model.Orders.Action.FREE:
+			text+="  ·  "+Model.Orders.VERB[m.decision.action]
 		if not m.lost:text+="     "+Org.condition(m)
 		var bleeding=Model.Injury.blood_status(m)
 		if bleeding!="":text+="     "+bleeding
@@ -479,6 +556,8 @@ func dialog():
 
 func _draw():
 	regions.clear()
+	calls.clear()
+	call_boxes.clear()
 	if not app or not app.s:return
 	w=size.x
 	h=size.y
@@ -488,6 +567,7 @@ func _draw():
 	if app.clean:return
 	objective()
 	app.panel.highlight(self)
+	commands()
 	markers()
 	header()
 	roster()

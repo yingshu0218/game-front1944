@@ -75,15 +75,57 @@ func check_match(seed_value:int):
 	assert(s.walls.landed>2 and air>10)
 	assert(s.walls.began==s.walls.landed+s.walls.interrupted+s.walls.lanes.size())
 	assert(braced>0 and wide>0 and stable>0 and stride>0 and varied>12)
-	for mode in range(1,Pose.LABEL.size()):assert(modes.get(mode,0)>0,Pose.LABEL[mode])
 	print("Dispersal ",scattered.size()," soldiers in ",squads," squads. Arrivals ",arrived,". Crossings ",crossing," landed ",s.walls.landed," interrupted ",s.walls.interrupted)
 	print("Shots by pose ",modes,". Three or more poses ",varied," actors. Full wall contact ",braced,", moving ",stride," PASS")
-	return crossing
+	return [crossing,modes]
+
+# An advance can miss every tree. Use a real trunk to check the lean
+# and the delay before the rifle clears cover, independently of routes.
+func tree_shelter():
+	var s=Sim.new()
+	s.start()
+	var u=s.groups[0][0]
+	var b=s.behavior
+	var slot=b.source.find("树旁")
+	assert(slot>=0 and b.bounds.has(slot))
+	var leans=0
+	for i in u.people.size():
+		var m=u.people[i]
+		m.seat=slot
+		m.at=b.spots[slot]
+		m.prev=m.at
+		m.settled=true
+		m.aim_at=s.groups[1][0].people[0].at
+		m.mark=s.groups[1][0].people[0].identity
+		m.heading=m.at.angle_to_point(m.aim_at)
+		m.lift=1.
+		for step in 16:
+			s.tick+=1
+			m.was_peek=m.peek
+			b.Corner.low_pose(s,u,m,i)
+			m.action.sample(s,u,m,i)
+			assert(m.barrier==2)
+			if m.rise<.74:assert(m.action.mode==Pose.NONE)
+		assert(absf(m.peek)>.7 and m.action.mode!=Pose.NONE)
+		if m.action.mode==Pose.TREE:leans+=1
+		m.seat=-1
+		m.settled=false
+	assert(leans>0)
+	print("Trunk exposure, shoulder offset and tree stances ",leans," PASS")
 
 func _initialize():
-	# Taking a walkable route around the end is valid. Keep the crossing
-	# and pose checks for each match, and cover both sides across routes.
+	tree_shelter()
 	var first=check_match(194407)
 	var second=check_match(194409)
-	for team in 2:assert(first[team]+second[team]>0)
+	for team in 2:assert(first[0][team]+second[0][team]>0)
+	# Cover and approach determine whether anyone uses a tree or takes
+	# a forward instead of a lateral step. Require movement in both
+	# matches and all 13 firing poses across the two actual routes.
+	for modes in [first[1],second[1]]:
+		assert(modes.size()>=Pose.LABEL.size()-2)
+		for mode in range(1,Pose.LABEL.size()):
+			if mode not in [Pose.WALK,Pose.CROSS,Pose.TREE]:assert(modes.has(mode),Pose.LABEL[mode])
+	for mode in range(1,Pose.LABEL.size()):
+		assert(first[1].has(mode) or second[1].has(mode),Pose.LABEL[mode])
+	print("Both routes and all firing poses PASS")
 	quit()

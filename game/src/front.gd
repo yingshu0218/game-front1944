@@ -279,23 +279,23 @@ func use_lens(index):
 	target_yaw=yaw+angle_difference(yaw,orbit-lens_heading)
 	target_zoom=[4.65,.89,1.68][lens]
 
-func fall_weight():
-	var phase=Model.Response.visible_fall(actor,lerpf(actor.old_pose.w,actor.down,saved_alpha))
+func fall_weight(member):
+	var phase=Model.Response.visible_fall(member,lerpf(member.old_pose.w,member.down,saved_alpha))
 	return smoothstep(.10,.77,phase)
 
-func portrait_height(pose):
-	var walk=actor.previous_walk.lerp(actor.walking,saved_alpha)
-	var leverage=actor.was_impulse.lerp(actor.impulse,saved_alpha)
-	var lag=actor.was_follow.lerp(actor.follow,saved_alpha)
+func portrait_height(pose,member):
+	var walk=member.previous_walk.lerp(member.walking,saved_alpha)
+	var leverage=member.was_impulse.lerp(member.impulse,saved_alpha)
+	var lag=member.was_follow.lerp(member.follow,saved_alpha)
 	var speed=walk.x
 	var seated=smoothstep(.092,.91,pose.x)
 	var low=pose.z*(1.-pose.y)
 	var rise=.909-(.023+.027*walk.y)*speed-.396*seated-.126*low*(1.-seated)
 	rise-=.068*leverage.y+.041*leverage.x+.033*lag.w+.034*sin(PI*seated)
 	var bending=.052+(.209*walk.y+.085)*speed*(1.-seated*.93)+.139*leverage.x-.079*leverage.y+.065*lag.x+.161*seated+.288*low*(1.-.86*seated)+.13*sin(PI*seated)
-	bending+=actor.brace*.26+.24*actor.work_pose
-	var shape=actor.action.old_high.lerp(actor.action.high,saved_alpha)
-	var alt=actor.action.old_low.lerp(actor.action.low,saved_alpha)
+	bending+=member.brace*.26+.24*member.work_pose
+	var shape=member.action.old_high.lerp(member.action.high,saved_alpha)
+	var alt=member.action.old_low.lerp(member.action.low,saved_alpha)
 	rise=lerpf(rise,.405,shape.z)
 	rise=lerpf(rise,.735,shape.y)
 	bending=lerpf(bending,.50,shape.z+shape.y)
@@ -304,13 +304,24 @@ func portrait_height(pose):
 	var gather=sin(PI*smoothstep(.055,.972,pose.y))
 	var x=-.044*seated-.043*low+.052*leverage.x-.072*leverage.y+sin(bending)*.62+.129*gather
 	var y=lerpf(rise,.192,prone)+.068*gather+cos(bending)*.605-.034
-	y=lerpf(y,(lerpf(actor.action.old_level,actor.action.level,saved_alpha)+.101)/1.14,alt.x)
-	if actor.down>0. or actor.old_pose.w>0.:
-		var side=actor.impact_pose.w
-		var rest_x=(.73 if side>.75 else (-.53 if side>.25 else -.73))+.35*actor.impact_pose.z
-		y=lerpf(y,.29+.75*actor.height,fall_weight())
-		x=lerpf(x,rest_x,fall_weight())
+	y=lerpf(y,(lerpf(member.action.old_level,member.action.level,saved_alpha)+.101)/1.14,alt.x)
+	if member.down>0. or member.old_pose.w>0.:
+		var side=member.impact_pose.w
+		var rest_x=(.73 if side>.75 else (-.53 if side>.25 else -.73))+.35*member.impact_pose.z
+		y=lerpf(y,.29+.75*member.height,fall_weight(member))
+		x=lerpf(x,rest_x,fall_weight(member))
 	return Vector2(x,y)*1.14
+
+# Same interpolation and posture as the close camera, including the
+# shoulder sliding out from cover and the floor of a fighting bay.
+func helmet(member):
+	var at=member.visible_at(saved_alpha)
+	var shape=member.action.pose(member,saved_alpha)
+	var head=portrait_height(shape,member)
+	var lean=lerpf(member.was_peek,member.peek,saved_alpha)
+	var offset=Vector2(head.x,.29*lean).rotated(member.visible_heading(saved_alpha))
+	var y=head.y+Model.Works.ground(at)+lerpf(member.was_arc.y,member.arc.y,saved_alpha)+.335
+	return project(at+offset,y)
 
 func set_view(dt):
 	if menu:
@@ -333,12 +344,12 @@ func set_view(dt):
 			var at=actor.visible_at(saved_alpha)
 			var pose=actor.action.pose(actor,saved_alpha)
 			follow_height=lerpf(1.02-.17*pose.x,.54,pose.y)
-			follow_height=lerpf(follow_height,.35+actor.height*.74,fall_weight())
+			follow_height=lerpf(follow_height,.35+actor.height*.74,fall_weight(actor))
 			if lens:
 				var turn=actor.visible_heading(saved_alpha)
 				target_yaw-=angle_difference(lens_heading,turn)
 				lens_heading=turn
-				var head=portrait_height(pose)
+				var head=portrait_height(pose,actor)
 				if lens==1:
 					var lean=lerpf(actor.was_peek,actor.peek,saved_alpha)
 					at+=Vector2(head.x,.29*lean).rotated(turn)

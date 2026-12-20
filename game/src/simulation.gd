@@ -15,6 +15,7 @@ const Spread=preload("res://src/contact_spread.gd")
 var spacing=Spread.Space.new()
 var walls=Walls.new()
 const Relay=preload("res://src/squad_relay.gd")
+const Orders=preload("res://src/field_orders.gd")
 ## Simulation time is independent of the display rate. Coordinates are map X/Z.
 const Roster=preload("res://src/roster.gd")
 const Pose=preload("res://src/posture.gd")
@@ -49,6 +50,7 @@ const Response=preload("res://src/reaction_motion.gd")
 const Reactions=preload("res://src/companions.gd")
 var resting=[]
 class Trooper:
+	var decision=Orders.Decision.new()
 	var action=ShotPose.new()
 	var bypass=null
 	var vault=null
@@ -347,6 +349,7 @@ class Trooper:
 		return evade>=Reflex.DUCK
 
 class Unit:
+	var orders=Orders.new()
 	var link=Coordination.Link.new()
 	var mission=null
 	var relay=Relay.new()
@@ -584,6 +587,7 @@ func spawn(team,kind,p,lane,amount=0):
 		m.old_heading=m.face
 		m.stamina = rng.randf_range(.87,1.15)
 		m.nerve = rng.randf_range(.72,1.32)
+		m.decision.character(m,Roster)
 		u.people.append(m)
 	units.append(u)
 	return u
@@ -629,6 +633,7 @@ func route(u,p,order,force=false):
 	behavior.reset_unit(u,tick,u.auto and order not in ["撤回","重整"])
 
 func clear_objective(u):
+	u.orders.clear(u)
 	if u.mission==null:return
 	u.mission=null
 	if not u.medwork and u.retreat<=0.:
@@ -731,10 +736,14 @@ func march(u):
 	if u.gather==tick+13:Pose.signal_stop(u,tick)
 	var braking=behavior.allow_space(self,u)
 	behavior.reconsider(self,u)
+	if u.kind==Roster.INF:u.orders.plan(self,u)
 	u.spread.begin(self,u)
 	if tick<u.spread.until:tempo*=.19
 	else:tempo*=Default.pace(self,u)
 	u.relay.update(self,u,braking)
+	u.orders.handoff(self,u)
+	for m in u.people:
+		if m.decision.squad==u.id:m.decision.assess(self,u,m)
 	if not u.path.is_empty() and u.medwork==0 and not braking:
 		var speed = 3.6 * tempo * (1.22 if u.order=="撤回" else (.65 if u.aiming>0 else (.86 if u.contact else 1.)))
 		u.pos = u.pos.move_toward(u.path[0],u.relay.allowance(STEP*speed))
@@ -849,6 +858,7 @@ func follow(u,m,index):
 		m.speed=0.
 		return
 	var evading=m.evade>=Reflex.DUCK
+	var hold_step=m.decision.hold_step(self,u,m)
 	var spreading=u.spread.moving(self,u,m)
 	var q = formation_point(u,m,index)
 	# The aid team anchor stays at its pre-rescue position. An idle partner
@@ -873,13 +883,17 @@ func follow(u,m,index):
 		q=m.at if tick<m.spread_at else m.spread_goal
 	elif m.relay_role!=Relay.FREE:
 		q=Relay.point(self,m)
+	elif hold_step:
+		q=m.at
+		m.on_route=false
+		m.tracking_step=false
 	else:q=m.at if farewell else behavior.adjust(self,u,m,q,index)
 	if u.contact_hold and not m.escape:
 		var extra=(q-u.pos).dot(u.line_dir)-3.5
 		if extra>0. and m.seat<0:q-=u.line_dir*extra
 	var stressed=m.hesitate>tick or m.stagger_until>tick
 	m.brace=move_toward(m.brace,1. if stressed else 0.,.38 if stressed else .24)
-	if not spreading and m.relay_role==Relay.FREE and not evading:q=Stride.adjust(self,u,m,q,index)
+	if not hold_step and not spreading and m.relay_role==Relay.FREE and not evading:q=Stride.adjust(self,u,m,q,index)
 	q=behavior.corner.pose(self,u,m,index,q)
 	behavior.corner.low_pose(self,u,m,index)
 	var watching_position=m.relay_role in [Relay.SUPPORT,Relay.SETTLE] and m.aim_at.is_finite()
@@ -911,7 +925,7 @@ func follow(u,m,index):
 		if attending or carrying:m.face=m.job_face
 		planted=false
 		if attending or carrying:m.detour.clear()
-	elif stressed or (tick<m.start_at and not u.path.is_empty()):
+	elif stressed or (tick<m.start_at and not u.path.is_empty() and not evading and not spreading and not Default.seeking(m)):
 		q=m.at
 		if not u.mission:m.detour.clear()
 		planted=false
@@ -1035,6 +1049,8 @@ func follow(u,m,index):
 			m.face=(m.aim_at-m.at).angle()
 		elif m.settled and m.seat>=0:
 			m.face=m.at.angle_to_point(m.aim_at) if m.aim_at.is_finite() else behavior.Corner.rest_direction(self,u,m)
+		elif m.decision.action==Orders.Action.OBSERVE and m.decision.squad==u.id:
+			m.face=(u.look if u.contact or u.alert>tick else u.facing)+m.decision.sector
 		elif u.contact or u.shock>tick:m.face=u.look+.11*sin(m.gait+index*5.)
 		elif u.alert>tick:m.face=u.look+.21*sin(m.gait+index*4.3)
 		else:m.face=Response.observe(u,m,index,tick)

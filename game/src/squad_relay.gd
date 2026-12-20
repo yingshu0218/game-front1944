@@ -125,9 +125,12 @@ func select_movers(s,u,group:Array,swap:bool)->Array:
 		var chosen=null
 		var best=-INF
 		for m in candidates:
+			var protected_path=options.has(m.identity) and not used.has(options[m.identity])
+			if not m.decision.willing(s,m,protected_path):continue
 			var lag=clampf((u.pos-m.at).dot(front),-6.,8.)
 			var score=.42*lag+1.2*m.energy-.79*fire_value(s,m)-.91*m.strain
-			if options.has(m.identity) and not used.has(options[m.identity]):score+=8.
+			score+=m.decision.bid(m)
+			if protected_path:score+=8.
 			elif m.settled:score-=2.4
 			if movers.size()>0:
 				var gap=m.at.distance_to(movers[0].at)
@@ -221,7 +224,7 @@ func start_step(s,u,swap:bool):
 	started=true
 	next_place(u)
 	reserve_bound(s,u)
-	var rank=0
+	var departures=[]
 	for i in u.people.size():
 		var m=u.people[i]
 		if m.relay_side<0:continue
@@ -241,9 +244,14 @@ func start_step(s,u,swap:bool):
 		if m.seat>=0 and (m.settled or (s.behavior.spots[m.seat]-m.at).dot(front)<.5):
 			s.behavior.release(m)
 		m.relay_start=m.at
-		m.relay_depart=s.tick+1+mini(rank*2,8)+(u.id+steps)%2
+		m.relay_depart=m.decision.depart(s,m)
+		# Only stagger neighbours sharing a route. Opposite flanks need
+		# not wait for each other or for an arbitrary roster number.
+		for peer in departures:
+			if m.at.distance_squared_to(peer.at)<8. and abs(m.relay_depart-peer.relay_depart)<2:
+				m.relay_depart=peer.relay_depart+2
 		if m.cue_role==Partner.ACK:m.relay_depart=maxi(m.relay_depart,m.cue_start+7)
-		rank+=1
+		departures.append(m)
 		# Limit formation corrections across corners. Preserve the requested
 		# route, formation and the original grid collision solver.
 		var slot=s.formation_point(u,m,i)
@@ -321,6 +329,7 @@ func link_up(s,u,enter:bool):
 			if anchors.size()==1 and m==anchors[0]:continue
 			var score=-m.at.distance_to(task.center) if enter else (u.pos-m.at).dot(front)
 			score-=fire_value(s,m)*.94+2.*m.strain
+			score+=m.decision.bid(m)
 			if score>best:
 				best=score
 				chosen=m
@@ -350,7 +359,7 @@ func link_up(s,u,enter:bool):
 		m.field_offset=(at-u.pos).limit_length(8.6)
 		m.relay_point=at
 		m.relay_role=TRAVEL
-		m.relay_depart=t+1+count*3
+		m.relay_depart=maxi(m.decision.depart(s,m),t+1+count*2)
 		anchors.erase(m)
 		count+=1
 	if count==0:
