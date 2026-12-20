@@ -17,7 +17,7 @@ static func begin(s,u,m,index:int):
 	m.angular_rate=0.
 	if m.down>0.:return
 	var code=absi(index*37+u.id*19+maxi(0,m.hit_tick)*13+int(100.*m.nerve))
-	var stride=clampf(maxf(m.walking.y,m.speed*.207),.0,1.)
+	var stride=clampf(maxf(m.impact_momentum,m.speed*.207),.0,1.)
 	var pose=m.action.pose(m,1.)
 	var prone=pose.y
 	var bent=pose.x
@@ -106,6 +106,11 @@ static func observe(u,m,index:int,tick:int) -> float:
 	return u.facing+angle
 
 static func sample(s,u,m,index:int,pace:float,dead:bool):
+	# Momentum at a hit also determines the clearance of the body on
+	# the ground. Keep it independent of the visual walk/run blend.
+	m.impact_momentum=move_toward(m.impact_momentum,smoothstep(1.56,3.92,pace),.201)
+	if dead and (m.lost or m.wounded>0.):
+		m.impact_momentum=move_toward(m.impact_momentum,0.,.31*smoothstep(.13,.42,m.down))
 	m.was_protect=m.protect
 	m.was_check=m.check_side
 	var pain=.0

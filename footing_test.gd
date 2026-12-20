@@ -46,7 +46,44 @@ func step(distance,turn,sideways=.0):
 				worst=maxf(worst,error)
 				assert(error<.005)
 				locked+=1
+# Use the visible stride for cadence. One cycle is two ground contacts.
+# Test both the open sprint and a low dash while keeping root motion fixed.
+func cadence():
+	setup()
+	var feet={}
+	for defenders in s.groups[1].slice(0,3):
+		for m in defenders.people:
+			assert(m.wall_step.y==Feet.leading_side(m.step_cycle))
+			feet[m.wall_step.y]=true
+	assert(feet.size()==2)
+	var results=[]
+	for posture in [Pose.TALL,Pose.LOW]:
+		u.stance=posture
+		for speed in [1.45,3.8,5.47]:
+			var distance=speed*Match.STEP
+			for frame in 10:step(distance,0.)
+			assert(person.preference==posture and is_equal_approx(person.motion.z,1. if posture==Pose.LOW else 0.))
+			var pos=person.at
+			var clock=person.visible_stride(.5)
+			for frame in 30:step(distance,0.)
+			var steps_per_second=(person.visible_stride(.5)-clock)/(PI*30.*Match.STEP)
+			var duration=Feet.contact_fraction(person.walking.y)
+			assert(absf(person.at.distance_to(pos)-30.*distance)<.001)
+			if speed<2.:
+				assert(duration>.5 and steps_per_second<2.4)
+			else:
+				assert(duration<.5 and steps_per_second>2.8 and steps_per_second<3.8)
+			if speed>5.:
+				assert(person.impact_momentum>.99)
+				assert(person.impact_momentum>person.walking.y)
+			results.append(snappedf(steps_per_second,.01))
+	assert(results[2]>results[1] and results[5]>results[4])
+	assert(results[5]>results[2] and results[4]>results[1])
+	print("Standing and low gait, steps per second at 1.45, 3.8 and 5.47 ",results," PASS")
+
 func _initialize():
+	cadence()
+	locked=0
 	setup()
 	step(.39,0.)
 	assert(person.load_pose.x>.3)

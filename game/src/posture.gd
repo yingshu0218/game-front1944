@@ -153,7 +153,10 @@ static func sample(s,u,m,i):
 	if dead:stride=0.
 	elif not moving and absf(turn)>.08:stride=minf(.61,absf(turn)*1.32)
 	var blend=move_toward(m.walking.x,stride,.43 if moving else .328)
-	var run=move_toward(m.walking.y,smoothstep(1.56,3.92,pace),.201)
+	# Preserve differences in stride above a jog. React to the first
+	# accelerating step before the distance-driven clock can race ahead.
+	var target_run=clampf((pace-1.54)/4.12,.0,1.)
+	var run=move_toward(m.walking.y,target_run,.345 if target_run>m.walking.y else .255)
 	var sidestep=0.
 	if dist>.021 and not dead and m.hand!=2:
 		sidestep=clampf(Vector2.from_angle(m.heading).cross(movement.normalized()),-1.,1.)
@@ -199,7 +202,7 @@ static func sample(s,u,m,i):
 	m.walking=Vector3(blend,run,lerpf(m.walking.z,sidestep,.67))
 	# A foot stays planted during its support window. Local contact distance
 	# uses the character's model scale. A tight pivot advances the feet, too.
-	var span=lerpf(1.29,2.26,run)*(1.-.12*stoop)
+	var span=Footing.stride_span(run,stoop)
 	span=lerpf(Footing.compact_span(m,span),.887,prone)
 	if not dead:
 		m.step_cycle+=minf(4.28,TAU*(dist+absf(turn)*(.125 if not moving else .02)*(1.-prone))/(1.14*span))

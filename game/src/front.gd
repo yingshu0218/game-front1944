@@ -290,9 +290,13 @@ func portrait_height(pose,member):
 	var speed=walk.x
 	var seated=smoothstep(.092,.91,pose.x)
 	var low=pose.z*(1.-pose.y)
-	var rise=.909-(.023+.027*walk.y)*speed-.396*seated-.126*low*(1.-seated)
+	# Follow the mean chest height rather than the individual foot strikes.
+	var travel=speed*(1.-seated*.93)
+	var running=walk.y*travel
+	var rise=.909-(.018+.015*walk.y)*speed-.396*seated-.126*low*(1.-seated)*(1.-.58*running)
 	rise-=.068*leverage.y+.041*leverage.x+.033*lag.w+.034*sin(PI*seated)
-	var bending=.052+(.209*walk.y+.085)*speed*(1.-seated*.93)+.139*leverage.x-.079*leverage.y+.065*lag.x+.161*seated+.288*low*(1.-.86*seated)+.13*sin(PI*seated)
+	var bending=.052+(.129*walk.y+.065)*travel+.102*leverage.x-.079*leverage.y+.048*lag.x+.161*seated
+	bending+=.288*low*(1.-.86*seated)*(1.-.60*running)+.13*sin(PI*seated)
 	bending+=member.brace*.26+.24*member.work_pose
 	var shape=member.action.old_high.lerp(member.action.high,saved_alpha)
 	var alt=member.action.old_low.lerp(member.action.low,saved_alpha)

@@ -9,6 +9,15 @@ const WIDTH=1.14
 static func gather(m) -> float:
 	return smoothstep(.137,.956,m.lift)*(1.-m.motion.y)*(1.-m.down)*(1.-m.work_pose)
 
+# Full distance between two landings of the same boot. A faster
+# runner lengthens the flight, not the reach of the planted leg.
+# Match gait_span / gait_support in locomotion.gdshaderinc.
+static func stride_span(run:float,low:float)->float:
+	return lerpf(1.29,3.,run)*(1.-(.12-.048*run)*low)
+
+static func contact_fraction(run:float)->float:
+	return .615/(1.+1.08*run)
+
 static func compact_span(m,span:float) -> float:
 	var cross_weight=absf(m.walking.z)
 	var rear=maxf(.0,-m.load_pose.w)
@@ -46,7 +55,7 @@ static func update(m,pace:float,turn:float,movement:Vector2,span:float,active:bo
 	if active and pace>.10:
 		var travel=movement.normalized()
 		forward=travel.dot(Vector2.from_angle(m.heading))
-		var support=lerpf(.615,.372,m.walking.y)
+		var support=contact_fraction(m.walking.y)
 		m.right_plant=landing(m,1,span,support,m.heading,travel)
 		m.left_plant=landing(m,-1,span,support,m.heading,travel)
 	elif not active or m.walking.x<.05:
@@ -59,11 +68,11 @@ static func update(m,pace:float,turn:float,movement:Vector2,span:float,active:bo
 static func anchor(plant:Vector4,phase:float,side:int,run:float,at:Vector2,yaw:float,width:float):
 	if plant.w<0.:return Vector4.ZERO
 	var r=phase/TAU+(.5 if side<0 else 0.)-plant.w
-	var support=lerpf(.615,.372,run)
+	var support=contact_fraction(run)
 	if r<-.10 or r>support+.14:return Vector4.ZERO
 	var toe=(Vector2(plant.x,plant.y)-at).rotated(-yaw)/width
 	var twist=angle_difference(yaw,plant.z)
-	var w=smoothstep(-.088,.0,r)*(1.-smoothstep(support,support+.128,r))
+	var w=smoothstep(-.088,.0,r)*(1.-smoothstep(support,support+.128-.045*run,r))
 	w*=1.-smoothstep(.48,.65,toe.length())
 	w*=1.-smoothstep(.39,.94,absf(twist))
 	return Vector4(clampf(toe.x,-.74,.74),clampf(toe.y,-.74,.74),clampf(twist,-1.,1.),w)
@@ -71,6 +80,9 @@ static func anchor(plant:Vector4,phase:float,side:int,run:float,at:Vector2,yaw:f
 # Catch the last stride with the boot already coming forward. Keep its
 # heading through sight adjustments. On a large turn, the unloaded foot
 # catches up first. Leave both anchors alone on a dip or a shot.
+static func leading_side(phase:float) -> float:
+	return 1. if cos(phase-.52)>=0. else -1.
+
 static func brake(m,at_wall:bool):
 	m.was_wall_step=m.wall_step
 	var base:Vector4=m.wall_step
@@ -78,7 +90,7 @@ static func brake(m,at_wall:bool):
 		m.wall_step.x=move_toward(base.x,.0,.32)
 		return
 	if base.x<=.0:
-		base.y=1. if cos(m.step_cycle-.52)>=.0 else -1.
+		base.y=leading_side(m.step_cycle)
 		base.z=m.heading
 		base.w=m.heading
 	base.x=move_toward(base.x,1.,.185)

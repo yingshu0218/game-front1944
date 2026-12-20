@@ -253,6 +253,7 @@ class Trooper:
 	# Capture the incoming pose once. Never infer it again from the moving
 	# camera or the fading locomotion state.
 	var impact_pose := Vector4.ZERO
+	var impact_momentum := 0.
 	var impact_lift := 0.
 	var impact_fatal := false
 	var fall_start := -1

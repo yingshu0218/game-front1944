@@ -1,4 +1,5 @@
 extends Node3D
+const Footing=preload("res://src/footing.gd")
 const Field=preload("res://src/fieldworks.gd")
 ## Short-lived cosmetic tracks around the camera. No scene nodes per boot.
 ## The pressure texture repeats every 32 m; only one 30 m circle is written.
@@ -142,7 +143,7 @@ func person(m,p:Vector2,angle:float,width:float,pose:Vector4,move:Vector3,stride
 		var plant=m.right_plant if i==0 else m.left_plant
 		var cycle=stride/TAU+i*.5
 		var progress=fposmod(cycle,1.)
-		var contact=lerpf(.615,.372,move.y)
+		var contact=Footing.contact_fraction(move.y)
 		var weight=1.-smoothstep(contact,contact+.18,progress)*(1.-smoothstep(.86,1.,progress))*walk
 		var angle0=angle+.096*side
 		var q=p+Vector2(-.085*side,side*.138).rotated(angle)*width

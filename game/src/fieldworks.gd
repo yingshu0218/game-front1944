@@ -2,6 +2,7 @@ extends RefCounted
 ## West of Saint-Mi. Each section describes the position of its parapet,
 ## its north/south length and the depth of the fighting bay behind it.
 ## The same data drives terrain, collision, cover slots and deployment.
+const Footing=preload("res://src/footing.gd")
 const SECTIONS=[
 	Vector4(-32,-17,7.8,.52),Vector4(-30,-10.3,5.7,0),Vector4(-28,-22.25,6.4,.52),
 	Vector4(-8,-3.8,5.7,0),Vector4(-8,3.8,5.7,0),Vector4(-2,0,7.4,.52),
@@ -83,7 +84,7 @@ static func deploy(s,u):
 		m.previous_pose=m.motion
 		m.shelter_pose.x=1.
 		m.was_shelter=m.shelter_pose
-		m.wall_step=Vector4(1.,1.,m.heading,m.heading)
+		m.wall_step=Vector4(1.,Footing.leading_side(m.step_cycle),m.heading,m.heading)
 		m.was_wall_step=m.wall_step
 		s.behavior.taken[id]=true
 		s.behavior.corner.reserve(id,1)
