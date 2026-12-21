@@ -96,7 +96,7 @@ func admit(s,u,m):
 	if m.avoiding() and m.motion.y>.25:m.free_step=0.
 	if m.relay_role in [Relay.SUPPORT,Relay.WAIT,Relay.SETTLE] and m.relay_stop>0:m.free_step=0.
 	if v.length_squared()>.64:m.free_step=0.
-	m.gap=.39 if m.motion.y<.46 else .53
+	m.gap=m.collision_radius()
 	# Walking squads leave room for staggered starts. Keep the smaller
 	# existing body radius for helpers, casualties and transfer jobs.
 	if u.mission and u.auto and u.link.gap>=16. and m.job==0 and m.wounded<=0. and m.down<.1 and not m.yielding:
@@ -107,6 +107,13 @@ func admit(s,u,m):
 	if u.spread.deployed(s,u) and not m.job and not m.hand and not m.yielding and m.wounded<=0. and m.down<.1 and u.link.gap>=16.:
 		m.gap=1.03 if m.seat>=0 else (1.23 if m.motion.y<.46 else 1.34)
 		if m.settled or v.length_squared()<.0004:m.free_step=.0
+	# Only contract the marching buffer on the final approach to a
+	# reserved footprint. Preserve the full interval out in the field.
+	if m.cover_radius>.0 and m.seat>=0 and not m.bypass and not m.vault:
+		var distance=m.at.distance_to(s.behavior.spots[m.seat])
+		var radius=maxf(m.cover_radius,m.collision_radius())
+		m.gap=lerpf(radius,m.gap,smoothstep(.72,2.52,distance))
+		if distance<s.behavior.Front.ARRIVAL and m.settled:m.free_step=.0
 	var cell=Vector2i((m.at/CELL).floor())
 	if m.free_step>.95 and not bodies.is_empty():step_aside(s,m,v,cell)
 	for delta in NEIGHBORS:
@@ -166,7 +173,9 @@ func solve(s):
 		# A neighbour slightly left or right of the destination can
 		# otherwise reverse anticipatory steering on every step. Actual
 		# body separation is still solved below.
-		if m.seat>=0 and not m.bypass and not m.avoiding() and m.edge==0 and s.tick-m.reversed_at<=5:
+		if m.cover_radius>.0 and m.seat>=0 and not m.bypass:
+			travel*=smoothstep(.16,1.96,m.at.distance_squared_to(s.behavior.spots[m.seat]))
+		elif m.seat>=0 and not m.bypass and not m.avoiding() and m.edge==0 and s.tick-m.reversed_at<=5:
 			travel*=smoothstep(.81,3.24,m.at.distance_squared_to(s.behavior.spots[m.seat]))
 		shift(s,m,travel)
 	# Relax remaining short distances symmetrically. Stop pairs exchanging

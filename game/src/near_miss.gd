@@ -189,7 +189,7 @@ func prepare(s,u):
 				s.behavior.release(m)
 				m.evade=CLEAR
 				m.evade_next=t+8
-			elif m.at.distance_squared_to(s.behavior.spots[m.seat])<.16:
+			elif m.at.distance_squared_to(s.behavior.spots[m.seat])<m.arrival_sq(.16):
 				m.settled=true
 				s.behavior.count_arrived+=1
 				start(m,HIDE,t,6+(u.id+i)%5)

@@ -3,6 +3,11 @@ const Reflex=preload("res://src/near_miss.gd")
 ## Small, local decisions. Shared scene slots are indexed once and occupied by
 ## individual actors. No simulation object retains a reference to its owner.
 const BIN=8.
+const Front=preload("res://src/cover_front.gd")
+var windows={}
+class Offer:
+	var point=Vector2.INF
+
 const Corner=preload("res://src/cover_corner.gd")
 var corner=Corner.new()
 var bins={}
@@ -20,10 +25,12 @@ var count_arrived=0
 var count_waits=0
 var count_ducks=0
 var count_reforms=0
-func add(s,p:Vector2,label:String,unique,normal=Vector2.ZERO,boundary=Rect2(),building=false):
+func add(s,p:Vector2,label:String,unique,normal=Vector2.ZERO,boundary=Rect2(),building=false,window=null):
 	if not s.valid(p) or not s.walls.room_for_feet(p):return
 	var key=Vector2i((p/1.36).round())
-	if unique.has(key):return
+	if window!=null:
+		windows[spots.size()]=window
+	elif unique.has(key):return
 	unique[key]=true
 	var b=Vector2i((p/BIN).floor())
 	if not bins.has(b):bins[b]=[]
@@ -36,6 +43,34 @@ func add(s,p:Vector2,label:String,unique,normal=Vector2.ZERO,boundary=Rect2(),bu
 	normals.append(normal)
 	source.append(label)
 
+# Register the usable span on each side. The AI projects a soldier's
+# approach onto it only when a reservation is requested.
+func add_front(s,p:Vector2,normal:Vector2,label:String,boundary:Rect2,unique,initial=false,building=false):
+	var yaw=s.sight.angle(boundary) if building else .0
+	var local=normal.rotated(-yaw).round()
+	var axis=Vector2(absf(local.y),absf(local.x))
+	var tangent=axis.rotated(yaw)
+	var length=boundary.size.dot(axis)
+	var depth=(p-boundary.get_center()).dot(normal)-boundary.size.dot(local.abs())*.5
+	var face=Front.new(p,tangent,length,normal,depth)
+	var n=ceili(length/Front.WINDOW)
+	var posts={}
+	if initial:
+		# Three defenders are ordered to this work at the opening. The
+		# order does not cap subsequent claims or define their positions.
+		for i in 3:
+			var offset=(i-1)*length/3.
+			posts[floori((offset+face.half)*n/length)]=offset
+	for j in n:
+		var lo=length*j/n-face.half
+		var hi=length*(j+1)/n-face.half
+		var center=p+tangent*posts.get(j,(lo+hi)*.5)
+		var id=spots.size()
+		add(s,center,label,unique,normal,boundary,building,Front.Interval.new(face,lo,hi,center))
+		if posts.has(j):
+			assert(spots.size()==id+1,"Invalid village post at "+str(center))
+			garrison.append(id)
+
 func index_scene(s):
 	var unique={}
 	s.Works.seats(s,self,unique)
@@ -45,28 +80,24 @@ func index_scene(s):
 		var mid=r.get_center()
 		var yaw=s.sight.angle(r)
 		for sign0 in [-1,1]:
-			for i in maxi(1,int(r.size.x/2.1)):
-				var offset=Vector2(1.15+2.1*i-r.size.x*.5,sign0*(r.size.y*.5+1.89))
-				add(s,mid+offset.rotated(yaw),"建筑旁",unique,Vector2(0.,sign0).rotated(yaw),r,true)
-			for i in maxi(1,int(r.size.y/2.1)):
-				var offset=Vector2(sign0*(r.size.x*.5+1.89),1.15+2.1*i-r.size.y*.5)
-				add(s,mid+offset.rotated(yaw),"建筑旁",unique,Vector2(sign0,0.).rotated(yaw),r,true)
+			for axis in [Vector2.RIGHT,Vector2.DOWN]:
+				var normal=(axis*sign0).rotated(yaw)
+				var p=mid+normal*(r.size.dot(axis)*.5+1.89)
+				add_front(s,p,normal,"建筑旁",r,unique,false,true)
 	for piece in s.land.shelter:
 		var center=Vector2(piece[0],piece[1])
 		var length=maxf(piece[2],piece[3])
 		var hedge=minf(piece[2],piece[3])>1.
 		var dir=Vector2.RIGHT if piece[2]>piece[3] else Vector2.DOWN
-		var amount=maxi(1,int(length/2.12))
 		var boundary=Rect2(center-Vector2(piece[2],piece[3])*.5,Vector2(piece[2],piece[3]))
-		for i in amount:
-			for side in [-1,1]:
-				var p=center+dir*((i+.5)*length/amount-length*.5)+dir.orthogonal()*side*(1.9 if hedge else 1.24)
-				add(s,p,"树篱边" if hedge else "矮墙旁",unique,dir.orthogonal()*side,boundary)
+		for side in [-1,1]:
+			var normal=dir.orthogonal()*side
+			add_front(s,center+normal*(1.9 if hedge else 1.24),normal,"树篱边" if hedge else "矮墙旁",boundary,unique)
 		# A long wall parallel to the view offers no protection along
 		# its flank. Its actual end may still screen one person.
 		for side in [-1.,1.]:
 			var p=center+dir*side*(length*.5+1.09)
-			add(s,p,"树篱边" if hedge else "矮墙旁",unique,dir*side,boundary)
+			add_front(s,p,dir*side,"树篱边" if hedge else "矮墙旁",boundary,unique)
 	for t in s.land.trees:
 		var p=Vector2(t[0],t[1])
 		for k in 8:
@@ -105,6 +136,31 @@ func faces(m,focus:Vector2)->bool:
 	var p=spots[m.seat] if not m.settled or corner.exits.has(m.seat) else m.at
 	return screens(m.seat,p,focus)
 
+func occupy(m,id:int,p:Vector2,going_prone:bool=false):
+	m.seat=id
+	if windows.has(id):
+		var face=windows[id].front
+		m.cover_radius=m.collision_radius(going_prone)
+		face.hold(id,p,m.cover_radius)
+		spots[id]=p
+	taken[id]=true
+	corner.reserve(id,1)
+
+# Reserve elbow room before dropping prone. A tight bay still lets its
+# occupant duck, without pushing either neighbour off a firing position.
+func fit_posture(s,m,ground:bool)->bool:
+	var radius=m.collision_radius(ground)
+	if radius==m.cover_radius:return true
+	var window=windows[m.seat]
+	var face=window.front
+	if radius>m.cover_radius:
+		var span=face.span(window,radius,m.shelter_focus,m.seat)
+		var current=face.occupied[m.seat].x
+		if current<span.x or current>span.y or not s.walls.room_for_feet(spots[m.seat],radius):return false
+	face.hold(m.seat,spots[m.seat],radius)
+	m.cover_radius=radius
+	return true
+
 func release(m):
 	m.exposed_since=-1
 	Corner.clear(m)
@@ -115,6 +171,11 @@ func release(m):
 	if m.seat>=0:
 		corner.reserve(m.seat,-1)
 		taken.erase(m.seat)
+		if windows.has(m.seat):
+			var window=windows[m.seat]
+			window.front.occupied.erase(m.seat)
+			spots[m.seat]=window.anchor
+		m.cover_radius=.0
 		m.seat=-1
 	m.settled=false
 	m.best_gap=INF
@@ -234,7 +295,12 @@ static func reach_limit(s,u)->float:
 	return 15.*15. if s.Default.attacking(u) else 91.
 
 # Check offers without releasing a seat or claiming one during selection.
-func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false,intent=NORMAL):
+func preview(s,u,m,q:Vector2,arrival=false,spreading=false)->Vector2:
+	var offer=Offer.new()
+	find_cover(s,u,m,q,arrival,Vector2.INF,spreading,NORMAL,offer)
+	return offer.point
+
+func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false,intent=NORMAL,offer=null):
 	var relief=intent==REJOIN
 	var marching=intent==MARCH
 	var deployed=u.spread.deployed(s,u)
@@ -243,8 +309,9 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 	if from_point.is_finite():reach=8. if deployed and not m.pressure.pinned else 5.
 	if intent==OVERWATCH:reach=minf(reach,9. if u.aiming>=2 else 4.5)
 	var radius=COVER_REACH if deployed else (MARCH_REACH if marching else sqrt(89.))
-	var first=Vector2i(((m.at-Vector2.ONE*reach)/BIN).floor())
-	var last=Vector2i(((m.at+Vector2.ONE*reach)/BIN).floor())
+	var extent=Vector2.ONE*(reach+Front.WINDOW)
+	var first=Vector2i(((m.at-extent)/BIN).floor())
+	var last=Vector2i(((m.at+extent)/BIN).floor())
 	var best=INF
 	var focus=from_point if from_point.is_finite() else cover_focus(s,u,m)
 	# Before contact use the route ahead, never a hidden opponent. This
@@ -263,6 +330,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 	var supported=bound and intent==COVER_BOUND
 	var buffer=s.Coordination.COVER_BUFFER if supported else s.Coordination.BUFFER
 	var selected=-1
+	var body_radius=m.collision_radius(m.preference==s.Pose.GROUND)
 	for x in range(first.x,last.x+1):
 		for y in range(first.y,last.y+1):
 			var cell=Vector2i(x,y)
@@ -271,6 +339,18 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 				if taken.has(i) or corner.reserved.has(i):continue
 				if i==m.blocked_slot and s.tick<m.retry_slot and not from_point.is_finite():continue
 				var p=spots[i]
+				var window=windows.get(i)
+				var packing=.0
+				if window!=null:
+					var face=window.front
+					if intent==OVERWATCH and windows.has(m.seat) and windows[m.seat].front==face:continue
+					if m.at.distance_squared_to(p)>(minf(reach,best+.4)+Front.WINDOW)**2:continue
+					if focus.is_finite() and normals[i].dot(focus-p)>=.0:continue
+					var placement=face.fit(window,(m.at-face.center).dot(face.along),body_radius,focus)
+					if not placement.is_finite():continue
+					p=face.center+face.along*placement.x
+					packing=placement.y
+					if not s.valid(p) or not s.walls.room_for_feet(p,body_radius):continue
 				if limited and not u.mission.contains(p):continue
 				# Do not send a following rifleman back to the wall his
 				# group just left. Incoming rounds override this preference.
@@ -308,7 +388,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 				# Rank usable positions by the soldier's run, not distance
 				# to a formation marker. Break near ties by firing angle,
 				# spacing and the direction of the next bound.
-				var score=sqrt(d)
+				var score=sqrt(d)+packing
 				if selected>=0 and score>best+.4:continue
 				# A blank building wall can shield a man in a sudden contact,
 				# but cannot serve as a firing position. A usable corner has
@@ -321,11 +401,17 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 				if spreading:
 					var flank=(p-u.pos).cross(direction)
 					if flank*(m.at-u.pos).cross(direction)<-2.:score+=.35
-				if deployed or marching:
+				if window!=null:
+					var room=s.spacing.room(u.team,m.identity,p,separate,body_radius)
+					if room<.0:continue
+					# Prefer dispersed firing positions. A tight but physically
+					# viable gap still beats standing out in the open.
+					score+=maxf(.0,2.6-sqrt(room))*(2.5+.6*m.decision.spacing)
+				elif deployed or marching:
 					var room=s.spacing.room(u.team,m.identity,p,separate)
 					if room<4.:continue
 					score+=maxf(.0,12.-room)*(.03+.045*m.decision.spacing)
-				if organized and not from_point.is_finite():
+				if window==null and organized and not from_point.is_finite():
 					# Reserved places count before actors arrive, also across squads.
 					var crowded=false
 					for j in taken:
@@ -346,21 +432,24 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 				if not s.valid(m.at.lerp(p,.5)):continue
 				if organized and (not s.valid(m.at.lerp(p,.25)) or not s.valid(m.at.lerp(p,.75))):continue
 				if score>=best or not s.sight.clear(m.at,p):continue
-				if s.occupied.has(Vector2i((p/.97).round())) and d>1.:continue
+				if window==null and s.occupied.has(Vector2i((p/.97).round())) and d>1.:continue
 				if organized:
 					var busy=false
 					for peer in u.people:
 						if peer==m or peer.lost or peer.wounded>0.:continue
-						if peer.at.distance_squared_to(p)<2.25 and peer.relay_role!=s.Relay.TRAVEL:
+						var gap=body_radius+peer.collision_radius()+.035 if window!=null else 1.5
+						if peer.at.distance_squared_to(p)<gap*gap and peer.relay_role!=s.Relay.TRAVEL:
 							busy=true
 							break
 					if busy:continue
 				selected=i
+				if offer!=null:offer.point=p
 				best=score
 	return selected
 
 func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false,intent=NORMAL):
-	var selected=find_cover(s,u,m,q,arrival,from_point,spreading,intent)
+	var offer=Offer.new()
+	var selected=find_cover(s,u,m,q,arrival,from_point,spreading,intent,offer)
 	if selected>=0:
 		var focus=from_point if from_point.is_finite() else cover_focus(s,u,m)
 		var deployed=u.spread.deployed(s,u)
@@ -370,12 +459,10 @@ func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false
 			m.shelter_focus=focus
 			m.shelter_until=s.tick+23
 		m.exposed_since=-1
-		m.seat=selected
+		occupy(m,selected,offer.point,m.preference==s.Pose.GROUND)
 		m.approach_step=Vector2.ZERO
 		m.reversed_at=-100
-		if deployed or intent==MARCH:s.spacing.claim(u.team,m.identity,spots[selected])
-		taken[selected]=true
-		corner.reserve(selected,1)
+		if deployed or intent==MARCH or m.cover_radius>.0:s.spacing.claim(u.team,m.identity,spots[selected])
 		m.seat_until=s.tick+maxi(34+int(m.nerve*12.),ceili(m.at.distance_to(spots[selected])*3.5)+10)
 		m.best_gap=INF
 		m.stalled=s.tick+16
@@ -488,7 +575,7 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 			m.recheck=s.tick+3+index%4
 			return q
 		if m.edge!=Corner.FREE:return p
-		if not m.settled and gap<.19:
+		if not m.settled and gap<m.arrival_sq(.19):
 			m.settled=true
 			count_arrived+=1
 		if gap>1.17:

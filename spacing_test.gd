@@ -27,6 +27,13 @@ func route_progress():
 	assert(s.spacing.room(0,ally.identity,free)>16.)
 	print("Shared destination, claim expiry and route progress PASS")
 
+# Only exempt neighbours who have actually reached distinct, non-overlapping
+# positions on one face. Running toward the same wall still counts as crowding.
+func posted_face(b,m):
+	if not m.settled or not b.windows.has(m.seat):return null
+	if m.at.distance_squared_to(b.spots[m.seat])>m.arrival_sq(.0):return null
+	return b.windows[m.seat].front
+
 # Measure the feet after avoidance, including neighbours in other squads.
 # The opening and the ongoing fight must both work with no new orders.
 func match_spacing():
@@ -37,6 +44,7 @@ func match_spacing():
 	var renewed={}
 	var samples=[0,0]
 	var crowded=[0,0]
+	var lined_up=[0,0]
 	var covered=[0,0]
 	var shared=[0,0]
 	for step in 2400:
@@ -60,18 +68,25 @@ func match_spacing():
 						covered[phase]+=1
 						arrived[u.id]=true
 				var close=0
+				var adjacent=0
+				var face=posted_face(s.behavior,m)
 				var other_squad=false
 				for ally in s.groups[u.team]:
 					if ally.kind!=s.Roster.INF or ally.aboard:continue
 					for peer in ally.people:
 						if peer==m or not s.Coordination.standing(peer):continue
 						var d=m.at.distance_squared_to(peer.at)
-						if d<6.25:close+=1
+						if d<6.25:
+							if face!=null and face==posted_face(s.behavior,peer):
+								assert(peer.seat!=m.seat and sqrt(d)>=peer.collision_radius()+m.collision_radius()-.001)
+								adjacent+=1
+							else:close+=1
 						if d<9. and ally!=u:other_squad=true
 				if close>=2:crowded[phase]+=1
+				elif close+adjacent>=2:lined_up[phase]+=1
 				if other_squad:shared[phase]+=1
 		if s.winner>=0:break
-	print("Opening and later sampling. Total ",samples," two neighbours within 2.5 ",crowded," other squad within 3 ",shared," arrived in cover ",covered)
+	print("Opening and later sampling. Total ",samples," two neighbours within 2.5 ",crowded," lined up in cover ",lined_up," other squad within 3 ",shared," arrived in cover ",covered)
 	assert(s.winner>=0 and met.size()==6 and arrived.size()==6 and renewed.size()>=4)
 	for phase in 2:
 		assert(samples[phase]>100 and crowded[phase]*4<samples[phase])

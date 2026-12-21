@@ -34,9 +34,8 @@ static func seats(s,b,unique):
 		var point=Vector2(site.x,site.y)
 		var r=Rect2(point-SIZE*.5,SIZE)
 		for side in [-1.,1.]:
-			for offset in [-1.16,1.16]:
-				var p=point+Vector2(1.38*side,offset)
-				b.add(s,p,"柴垛旁" if site.z else "石墙旁",unique,Vector2.RIGHT*side,r)
+			var normal=Vector2.RIGHT*side
+			b.add_front(s,point+normal*1.38,normal,"柴垛旁" if site.z else "石墙旁",r,unique)
 
 # Bake the scenery in one vertex-coloured surface. No per-object draws.
 static func piece(tool,box,p:Vector3,size:Vector3,tint:Color,yaw=.0):

@@ -94,12 +94,12 @@ func bind_slots(s,centers):
 		if p.distance_squared_to(p.round())<.000001:p=p.round()
 		if centers.has(p):by_slot[i]=centers[p]
 
-func room_for_feet(p:Vector2)->bool:
+func room_for_feet(p:Vector2,radius:float=RADIUS)->bool:
 	var local=nearby.get(Vector2i((p/CELL).floor()))
 	if local!=null:
 		for w in local:
 			var d=p-w.at
-			if absf(d.dot(w.normal))<w.width+RADIUS+.025 and absf(d.dot(w.along))<w.half+END_MARGIN+.025:return false
+			if absf(d.dot(w.normal))<w.width+radius+.025 and absf(d.dot(w.along))<w.half+END_MARGIN+radius-RADIUS+.025:return false
 	return true
 
 # Evaluate the projection against the actual finite wall, including

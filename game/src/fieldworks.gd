@@ -51,16 +51,8 @@ static func seats(s,b,unique):
 	for r in SECTIONS:
 		var boundary=wall(r)
 		var label=TRENCH if r.w>0. else BAGS
-		for i in 3:
-			var point=Vector2(r.x+STAND,r.y+(i-1)*r.z/3.)
-			var id=b.spots.size()
-			b.add(s,point,label,unique,Vector2.RIGHT,boundary)
-			assert(b.spots.size()==id+1,"Invalid village post at "+str(point))
-			b.garrison.append(id)
-	# The outside of a parapet also works for a unit that has passed it.
-	for r in SECTIONS:
-		for i in 3:
-			b.add(s,Vector2(r.x-STAND,r.y+(i-1)*r.z/3.),BAGS,unique,Vector2.LEFT,wall(r))
+		b.add_front(s,Vector2(r.x+STAND,r.y),Vector2.RIGHT,label,boundary,unique,true)
+		b.add_front(s,Vector2(r.x-STAND,r.y),Vector2.LEFT,BAGS,boundary,unique)
 
 static func deploy(s,u):
 	s.set_objective([u],SECTORS[u.lane],u.team,false,true)
@@ -72,7 +64,7 @@ static func deploy(s,u):
 		assert(u.mission.contains(p) and not s.behavior.taken.has(id))
 		m.at=p
 		m.prev=p
-		m.seat=id
+		s.behavior.occupy(m,id,p)
 		m.settled=true
 		m.barrier=1
 		m.cover=true
@@ -86,7 +78,5 @@ static func deploy(s,u):
 		m.was_shelter=m.shelter_pose
 		m.wall_step=Vector4(1.,Footing.leading_side(m.step_cycle),m.heading,m.heading)
 		m.was_wall_step=m.wall_step
-		s.behavior.taken[id]=true
-		s.behavior.corner.reserve(id,1)
 	u.mission.observe(s,u)
 	u.state=u.mission.stage

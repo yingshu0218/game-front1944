@@ -48,6 +48,9 @@ func index_slots(b):
 					var a=b.spots[j]
 					if a.distance_squared_to(p)>56.25:continue
 					var z=exits.get(j,a)
+					# On one continuous face, the two actual footprints decide
+					# clearance. Keep the full peek lane clear at corners.
+					if b.windows.has(i) and b.windows.has(j) and b.windows[i].front==b.windows[j].front:continue
 					var same_tree=b.source[i]=="树旁" and b.source[j]=="树旁" and b.bounds.has(i) and b.bounds[i]==b.bounds.get(j)
 					if same_tree or segment_gap(p,q,a,z)<3.29:
 						conflicts[i].append(j)

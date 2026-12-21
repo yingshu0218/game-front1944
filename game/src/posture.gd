@@ -144,6 +144,14 @@ static func sample(s,u,m,i):
 		sit=.13
 	if m.cue_role==Partner.ACK and m.cue.w>.05 and not moving and free and not reacting:
 		sit=maxf(sit,.54*m.cue.w)
+	if not on_task and m.cover_radius>.0 and not s.behavior.fit_posture(s,m,ground):
+		if m.preference==GROUND:
+			# A direct order wins. Stop claiming the narrower standing spot.
+			s.behavior.release(m)
+		else:
+			ground=false
+			low=true
+			sit=1.
 	if ground or m.motion.y>.08:sit=1.
 	if dead:sit=0.
 	# Keep the swing leg in motion across a single short path correction.

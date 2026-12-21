@@ -336,7 +336,10 @@ class Trooper:
 	var bias := Vector2.ZERO
 	var avoidance := Vector2.ZERO
 	var free_step := 0.
-	var gap := .39
+	const Front=preload("res://src/cover_front.gd")
+	var gap := Front.RADIUS
+	var cover_radius := .0
+	var body_scale := 1.
 	var passing := 0.
 	var old_passing := 0.
 	var lean := 0.
@@ -353,6 +356,12 @@ class Trooper:
 	var release := Vector4.ZERO
 	var pivot := 0
 	var planted := 1
+
+	func collision_radius(going_prone:bool=false)->float:
+		return body_scale*(Front.LOW_RADIUS if going_prone or motion.y>=.46 else Front.RADIUS)
+
+	func arrival_sq(fallback:float)->float:
+		return Front.ARRIVAL*Front.ARRIVAL if cover_radius>.0 else fallback
 
 	func avoiding()->bool:
 		return evade>=Reflex.DUCK
@@ -574,6 +583,9 @@ func spawn(team,kind,p,lane,amount=0):
 		m.home=lane
 		m.number=i
 		m.identity=u.id*Roster.BLOCK+i
+		# Use the same width variation as the rendered uniform.
+		var profile=(u.id*29+i*17+11)%97
+		m.body_scale=(1.14+float(profile%11-5)*.009)/1.14
 		Gear.equip(m,Roster.outfit(team,kind,i,lane))
 		m.grenades=Grenades.STOCK if kind==Roster.INF else 0
 		m.duty=Roster.role_of(team,kind,i,lane)
@@ -975,7 +987,7 @@ func follow(u,m,index):
 	# Once the feet have settled keep a small tolerance around the slot.
 	# Never lock a sidestep, a withdrawal, an evasive move or a new order.
 	if u.auto and m.settled and m.seat>=0 and not m.edge and not evading and not m.job and not m.yielding and not spreading and m.relay_role!=Relay.TRAVEL:
-		if q==behavior.spots[m.seat] and m.at.distance_squared_to(q)<.0625:
+		if q==behavior.spots[m.seat] and m.at.distance_squared_to(q)<m.arrival_sq(.0625):
 			q=m.at
 			m.detour.clear()
 	if not valid(q):q=nearest(q)
@@ -1012,7 +1024,7 @@ func follow(u,m,index):
 			speed*=1.-.54*m.motion.x
 			if m.motion.y>.32:speed=0.
 		elif to_goal>.0 and not Default.seeking(m):speed=minf(speed,1.95)
-	if to_goal<.027 and not carrying and (evading or not m.slot.is_zero_approx()):
+	if to_goal<m.arrival_sq(.027) and not carrying and (evading or not m.slot.is_zero_approx()):
 		q=m.at
 		m.speed=0.
 	else:

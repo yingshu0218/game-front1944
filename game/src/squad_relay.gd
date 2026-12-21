@@ -117,10 +117,10 @@ func select_movers(s,u,group:Array,swap:bool)->Array:
 	var options={}
 	var used={}
 	for m in candidates:
-		var at=m.seat if m.seat>=0 and not m.settled else -1
-		if at<0 and u.mission and not u.mission.direct and not u.mission.defending:
-			at=s.behavior.find_cover(s,u,m,m.at+front*4.,true)
-		if at>=0 and (s.behavior.spots[at]-m.at).dot(front)>.5:options[m.identity]=at
+		var at=s.behavior.spots[m.seat] if m.seat>=0 and not m.settled else Vector2.INF
+		if not at.is_finite() and u.mission and not u.mission.direct and not u.mission.defending:
+			at=s.behavior.preview(s,u,m,m.at+front*4.,true)
+		if at.is_finite() and (at-m.at).dot(front)>.5:options[m.identity]=at
 	while movers.size()<size and not candidates.is_empty():
 		var chosen=null
 		var best=-INF
@@ -197,8 +197,8 @@ func reserve_bound(s,u):
 			reserved[m.identity]=true
 			continue
 		var goal=m.at+front*maxf(3.,remaining)
-		var i=s.behavior.find_cover(s,u,m,goal,true)
-		if i>=0:candidates.append([m.at.distance_squared_to(s.behavior.spots[i]),m,goal])
+		var p=s.behavior.preview(s,u,m,goal,true)
+		if p.is_finite():candidates.append([m.at.distance_squared_to(p),m,goal])
 		# If the next patch really is bare, expose just one volunteer.
 		# Prefer someone already in the open to a posted gun.
 		var value=fire_value(s,m)+(8. if m.settled else .0)-m.decision.bid(m)
@@ -309,7 +309,7 @@ func link_up(s,u,enter:bool):
 				clear_member(m)
 				continue
 			if m.relay_role==TRAVEL:
-				if m.at.distance_squared_to(m.relay_point)<(.19 if m.seat>=0 else .46):
+				if m.at.distance_squared_to(m.relay_point)<(m.arrival_sq(.19) if m.seat>=0 else .46):
 					m.relay_role=SETTLE
 					if m.seat>=0 and not m.settled:
 						m.settled=true
@@ -449,7 +449,7 @@ func update(s,u,blocked:bool):
 		var still=m.at.distance_squared_to(m.prev)<.0016 and m.stride<.15
 		m.relay_stop=mini(m.relay_stop+1,10) if still else 0
 		if m.relay_role==SUPPORT:
-			if m.seat>=0 and not m.settled and m.at.distance_squared_to(m.relay_point)<.13:
+			if m.seat>=0 and not m.settled and m.at.distance_squared_to(m.relay_point)<m.arrival_sq(.13):
 				m.settled=true
 				s.behavior.count_arrived+=1
 			waiting+=1
@@ -461,10 +461,10 @@ func update(s,u,blocked:bool):
 			var gap=m.at.distance_squared_to(m.relay_point)
 			# A waiting soldier stops at his feet. Only the travel
 			# destination is the actual reserved place.
-			if m.relay_role==TRAVEL and m.seat>=0 and not m.settled and gap<.19:
+			if m.relay_role==TRAVEL and m.seat>=0 and not m.settled and gap<m.arrival_sq(.19):
 				m.settled=true
 				s.behavior.count_arrived+=1
-			if m.relay_role==TRAVEL and t>=m.relay_depart and gap<(.19 if m.seat>=0 else .62):
+			if m.relay_role==TRAVEL and t>=m.relay_depart and gap<(m.arrival_sq(.19) if m.seat>=0 else .62):
 				m.relay_role=SETTLE
 				m.next_scan=mini(t+1,m.next_scan)
 			if m.relay_role==SETTLE and m.relay_stop>=2 and gap<(.23 if m.seat>=0 else .62):

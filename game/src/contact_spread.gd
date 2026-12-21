@@ -13,8 +13,10 @@ class Space:
 	var feet=[{},{}]
 	var goals=[{},{}]
 	var squad={}
+	var radii={}
 	func prepare(s):
 		squad.clear()
+		radii.clear()
 		for side in 2:
 			feet[side].clear()
 			goals[side].clear()
@@ -23,6 +25,7 @@ class Space:
 			for m in u.people:
 				if not s.Coordination.standing(m):continue
 				squad[m.identity]=u.id
+				radii[m.identity]=maxf(m.cover_radius,m.collision_radius())
 				feet[u.team][m.identity]=m.at
 				if m.seat>=0:claim(u.team,m.identity,s.behavior.spots[m.seat])
 				elif m.escape:claim(u.team,m.identity,m.escape.goal)
@@ -32,7 +35,7 @@ class Space:
 		goals[team][id]=p
 	# Give the edge of a neighbouring squad extra room, including the
 	# place it is heading to. Emergency reactions can still use the gap.
-	func room(team:int,id:int,p:Vector2,separate=false)->float:
+	func room(team:int,id:int,p:Vector2,separate=false,radius=.0)->float:
 		var best=25.
 		var here=feet[team]
 		var next=goals[team]
@@ -41,6 +44,9 @@ class Space:
 			if other==id:continue
 			var d=p.distance_squared_to(here[other])
 			if next.has(other):d=minf(d,p.distance_squared_to(next[other]))
+			if radius>.0:
+				var minimum=radius+radii[other]+.035
+				if d<minimum*minimum:return -1.
 			if separate and own!=squad[other]:d*=.28
 			best=minf(best,d)
 		for other in next:
@@ -138,8 +144,8 @@ func begin(s,u):
 		if fresh and s.Default.attacking(u):
 			# Give the nearest runner first refusal. A soldier further back
 			# must not run across his path just because he is first on the roster.
-			var i=s.behavior.find_cover(s,u,m,m.at,false,Vector2.INF,true)
-			var cost=m.at.distance_squared_to(s.behavior.spots[i]) if i>=0 else INF
+			var p=s.behavior.preview(s,u,m,m.at,false,true)
+			var cost=m.at.distance_squared_to(p) if p.is_finite() else INF
 			options.append([cost,m])
 		elif dispatch(s,u,m,fresh):count+=1
 	if not options.is_empty():
@@ -158,7 +164,7 @@ func moving(s,u,m):
 	if not deployed(s,u) or m.job or m.hand or m.avoiding() or m.down>.01 or m.yielding or m.hesitate>s.tick or m.stagger_until>s.tick:
 		m.spread_until=-1
 		return false
-	if m.at.distance_squared_to(m.spread_goal)<.18:
+	if m.at.distance_squared_to(m.spread_goal)<m.arrival_sq(.18):
 		if m.seat>=0 and not m.settled:
 			m.settled=true
 			s.behavior.count_arrived+=1
