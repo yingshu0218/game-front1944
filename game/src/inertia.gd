@@ -7,7 +7,11 @@ extends RefCounted
 static func sample(s,u,m,pace:float,turn:float,dead:bool):
 	var delta:Vector2=m.at-m.prev
 	m.old_travel=m.travel_sample
-	if dead and m.fall_travel!=Vector2.ZERO and m.old_pose.w<1. and not m.on_bed and not m.dragged:
+	if dead and m.body!=null:
+		# The physical pose has its own substeps. Finish only the last
+		# pre-impact movement sample, never delay the root a second time.
+		m.travel_sample=Vector4.ZERO
+	elif dead and m.fall_travel!=Vector2.ZERO and m.old_pose.w<1. and not m.on_bed and not m.dragged:
 		# Keep the same interpolation on both sides of the impact.
 		m.travel_sample=Vector4(delta.x,delta.y,m.step_cycle-m.previous_step,turn)
 	elif dead and m.down>0. and m.old_pose.w<.001 and not m.on_bed:

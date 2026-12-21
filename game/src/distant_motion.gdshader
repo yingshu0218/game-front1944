@@ -6,6 +6,7 @@ render_mode cull_disabled, specular_disabled;
 #include "res://src/locomotion.gdshaderinc"
 #include "res://src/handling.gdshaderinc"
 #include "res://src/neck.gdshaderinc"
+#include "res://src/ragdoll.gdshaderinc"
 // Only used when even the full projected character is a few pixels high.
 // This shares the exact meshes, instance indices and pose clock of the
 // detailed view. Reconstruct the silhouette from endpoints, skipping the
@@ -315,6 +316,7 @@ void vertex(){
 			}
 		}
 	}
+	if(hand.z>.0)physical_pose(p,n,row,part,side,round(UV2.x),VERTEX,NORMAL,pain,texelFetch(pose_palette,ivec2(12,row),0).x,hurt_side);
 	VERTEX=p;
 	NORMAL=n;
 }

@@ -165,6 +165,9 @@ static func last_step(m,previous:float)->float:
 # A drop carries a fixed location, not a live reference to a casualty.
 # The original mark stays put if a medic subsequently moves the patient.
 static func ground_contact(m,landing:Vector2)->Dictionary:
+	if m.body!=null and not m.dragged and not m.on_bed:
+		return {"mark":m.body.wound(),"angle":m.body.bearing(),"strength":1.-.67*m.impact_pose.y,
+			"fatal":m.impact_fatal,"speed":m.impact_pose.z}
 	var dir=1. if m.impact_pose.w>.75 else -1.
 	var angle=m.heading+ground_pose(m,1.).z
 	var offset=Vector2([.24,.36,-.42,.48][m.wound_zone]*dir,m.wound_side*[.14,.37,.18,.24][m.wound_zone])
@@ -174,6 +177,8 @@ static func ground_contact(m,landing:Vector2)->Dictionary:
 # Project the hip slide and the long axis of the resting body onto the
 # snow. Keep the feet at the original position until the load transfers.
 static func ground_pose(m,phase:float)->Vector3:
+	if m.body!=null and not m.dragged and not m.on_bed:
+		return Vector3(.0,.0,angle_difference(m.heading,m.body.bearing()))
 	var roll=m.impact_pose.w==.5
 	var forward=1. if m.impact_pose.w>.75 else -1.
 	var travel=m.impact_pose.z

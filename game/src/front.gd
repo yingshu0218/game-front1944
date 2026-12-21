@@ -394,6 +394,14 @@ func set_view(dt):
 				focus=focus.lerp(at,1.-exp(-dt*17.))
 			follow_height+=Model.Works.ground(actor.visible_at(saved_alpha))
 			follow_height+=lerpf(actor.was_arc.y,actor.arc.y,saved_alpha)*.77
+			if actor.body!=null:
+				var physical=actor.body
+				var blend=physical.weight(model.tick-1.+saved_alpha+model.aftermath,actor)
+				var face=physical.at(Model.Ragdoll.HEAD,saved_alpha)
+				var ribs=physical.at(Model.Ragdoll.CHEST,saved_alpha)
+				var track=ribs.lerp(face,.81 if lens==1 else .21)
+				follow_height=lerpf(follow_height,track.y+.105,blend)
+				focus=focus.lerp(Vector2(track.x,track.z),blend*speed)
 		elif track_patient!=null:
 			focus=focus.lerp(track_patient.at,1.-exp(-dt*11.))
 		elif track_unit!=null:

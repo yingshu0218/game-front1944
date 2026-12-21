@@ -2,6 +2,11 @@ extends Node3D
 ## Two mesh densities per uniform share a single procedural pose layout.
 const Gear=preload("res://src/gear.gd")
 const ROW_BYTES=112
+const Body=preload("res://src/ragdoll.gd")
+const BODY_STRIDE=Body.COUNT*4
+var bones=PackedFloat32Array()
+var bodies=Image.new()
+var body_palette=ImageTexture.new()
 const ThrowMesh=preload("res://src/grenade_mesh.gd")
 const Response=preload("res://src/reaction_motion.gd")
 const Reactions=preload("res://src/companions.gd")
@@ -51,6 +56,10 @@ func _ready():
 	mat.set_shader_parameter("pose_palette",palette)
 	distant.shader=preload("res://src/distant_motion.gdshader")
 	distant.set_shader_parameter("pose_palette",palette)
+	bones.resize(580*BODY_STRIDE)
+	bodies.set_data(Body.COUNT,580,false,Image.FORMAT_RGBAF,bones.to_byte_array())
+	body_palette.set_image(bodies)
+	for material in [mat,distant]:material.set_shader_parameter("body_palette",body_palette)
 	for i in 12:
 		var inst=MultiMeshInstance3D.new()
 		var mm=MultiMesh.new()
@@ -243,6 +252,24 @@ static func wrist_phase(m,tick,alpha):
 	if age<1.6 or age>=12.6:return 0.
 	return (age-1.6)/11.
 
+# Only physical casualties need a palette row. No readback, bone nodes
+# or simulation step on the GPU. The rifle copies the same instance row.
+func write_body(index:int,m,at:Vector2,angle:float,base:float,width:float,height:float,alpha:float,t:float,pull:Vector3):
+	var body:Body=m.body
+	var w=index*BODY_STRIDE
+	var weight=body.weight(t,m)*(1.-clampf(pull.x+pull.y,.0,1.))
+	bones[w+3]=weight
+	if weight<=.0:return
+	var scale0=Vector3(1./width,1./height,1./width)
+	var inverse=Basis(Vector3.UP,angle)
+	var origin=Vector3(at.x,base,at.y)
+	for j in Body.COUNT:
+		var local=(inverse*(body.at(j,alpha)-origin))*scale0
+		bones[w]=local.x
+		bones[w+1]=local.y
+		bones[w+2]=local.z
+		w+=4
+
 func occludes_subject(origin:Vector2):
 	var rel=origin-subject_at
 	return rel.dot(towards)>-1.37 and absf(rel.cross(towards))<2.83
@@ -253,6 +280,7 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 	var counts=[0,0,0,0,0,0,0,0,0,0,0,0]
 	var equipped=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
 	var shade=0
+	var body_changed=false
 	var vapours=0
 	if mist_on:vapour_mat.set_shader_parameter("elapsed",maxf(0.,sim.age-(1.-alpha)*.1))
 	var visible_groups=sim.units if sim.resting.is_empty() else sim.units+sim.resting
@@ -414,6 +442,12 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 			sim.Injury.write_strike(pixels,w,m,pose_time,down)
 			sim.Injury.write_wound(pixels,w,m,pose_time)
 			Response.write(pixels,w,m,alpha)
+			if m.body!=null:
+				write_body(shade,m,p,angle,data[j+7],width,data[j+5],alpha,pose_time,pull)
+				body_changed=true
+			elif bones[shade*BODY_STRIDE+3]!=.0:
+				bones[shade*BODY_STRIDE+3]=.0
+				body_changed=true
 			if idx>=6 and (move.x>.02 or rest>.0) and pose.y<.34:
 				var right=Footing.anchor(m.right_plant,stride,1,move.y,p,angle,width)
 				var left=Footing.anchor(m.left_plant,stride,-1,move.y,p,angle,width)
@@ -464,5 +498,8 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 		contacts.buffer=pads
 		poses.set_data(ROW_BYTES/4,580,false,Image.FORMAT_RGBA8,pixels)
 		palette.update(poses)
+	if body_changed:
+		bodies.set_data(Body.COUNT,580,false,Image.FORMAT_RGBAF,bones.to_byte_array())
+		body_palette.update(bodies)
 	contacts.visible_instance_count=shade
 	vapour.visible_instance_count=vapours

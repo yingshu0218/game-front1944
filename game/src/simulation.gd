@@ -8,6 +8,7 @@ var coordination=[Coordination.new(),Coordination.new()]
 const AreaOrder=preload("res://src/area_order.gd")
 const Works=preload("res://src/fieldworks.gd")
 const Walls=preload("res://src/low_wall.gd")
+const Ragdoll=preload("res://src/ragdoll.gd")
 const ShotPose=preload("res://src/shot_pose.gd")
 const Injury=preload("res://src/injury.gd")
 const Default=preload("res://src/default_behavior.gd")
@@ -258,6 +259,7 @@ class Trooper:
 	var impact_fatal := false
 	# Frozen on impact. The body moves in map coordinates, so the
 	# camera, medic and ground contact use the same landing position.
+	var body:Ragdoll
 	var fall_origin := Vector2.ZERO
 	var fall_travel := Vector2.ZERO
 	var fall_stride := .0
@@ -838,6 +840,10 @@ func follow(u,m,index):
 		m.move_style=0
 		m.rise_tick=-1
 		m.farewell_until=-1
+		if m.body!=null and m.body.sleeping:
+			if m.on_bed or m.dragged:
+				if m.body.pickup_tick<0:m.body.pickup_tick=tick
+			if m.body.pickup_tick>=0 and tick>=m.body.pickup_tick+3:m.body=null
 		if m.on_bed or m.dragged:
 			m.at=m.job_spot
 			m.heading=rotate_toward(m.heading,m.job_face,.47)
@@ -847,9 +853,7 @@ func follow(u,m,index):
 		m.speed=0.
 		m.brace=0.
 		if tick>m.fall_start:
-			m.down=move_toward(m.down,1.,1./m.fall_ticks)
-			if m.down>.9999:m.down=1.
-			Response.carry(m)
+			advance_fall(m,STEP)
 		publish_contact(m,m.old_pose.w,tick)
 		m.stride=move_toward(m.stride,0.,.48)
 		m.work_pose=0.
@@ -861,6 +865,7 @@ func follow(u,m,index):
 	m.fall_travel=Vector2.ZERO
 	if m.down>.0 and m.rise_tick<0:m.rise_tick=tick
 	m.down=move_toward(m.down,0.,.154)
+	if m.down==.0:m.body=null
 	if m.job!=0 or u.waiting or u.retreat>0 or u.entrench>0. or not u.path.is_empty() or m.hit_tick>=m.look_at_tick:
 		m.farewell_until=-1
 	var farewell=m.farewell_until>tick
@@ -1180,8 +1185,16 @@ func apply_pressure(other,person,points,force,strain=.47,heavy_stagger=false,clo
 	if person.hp<=0:
 		# Preserve the contact pose before releasing the cover slot, target
 		# or vault. A grenade can arrive before follow(), a bullet after it.
+		var physical=flight!=null and flight.surface==Contact.Landing.ACTOR and not blast and not person.on_bed
+		person.body=null
+		var pose=person.action.pose(person,1.)
 		Response.begin(self,other,person,other.people.find(person))
+		if physical:
+			# Capture pose, angle, stride and vault height before releasing the post.
+			person.body=Ragdoll.new()
+			person.body.start(self,person,pose,Response.strike_offset(person))
 		walls.cancel(person)
+		if physical:person.at=person.body.origin
 		Reflex.cancel(behavior,person)
 		Relay.clear_member(person)
 		behavior.release(person)
@@ -1200,10 +1213,36 @@ func apply_pressure(other,person,points,force,strain=.47,heavy_stagger=false,clo
 		Response.resolve_support(person)
 		if flight!=null and person.fall_travel!=Vector2.ZERO:
 			flight.visual_offset=Response.strike_offset(person)
-		if person.lost:person.fall=tick+person.fall_ticks+2
+		if person.lost:
+			var duration=ceili((Ragdoll.DT*Ragdoll.LIMIT+person.body.flight)/STEP) if physical else person.fall_ticks
+			person.fall=tick+duration+2
 		Reactions.event(self,other,person,person.lost)
 
+func advance_fall(m,seconds:float):
+	if m.body==null:
+		m.down=move_toward(m.down,1.,seconds/(STEP*m.fall_ticks))
+		if m.down>.9999:m.down=1.
+		Response.carry(m)
+		return
+	var body:Ragdoll=m.body
+	if body.sleeping:
+		if body.samples.size()>1:body.samples=[body.x]
+		return
+	body.advance(m,seconds)
+	m.down=minf(.95,body.elapsed/(STEP*m.fall_ticks))
+	if body.sleeping:
+		m.down=1.
+		if m.lost:m.fall=tick+2
+		if m.blackout_end>=0:m.blackout_end+=tick-m.fall_start-m.fall_ticks
+
 func publish_contact(m,previous:float,stamp:float):
+	if m.body!=null:
+		if not m.body.landing_pending:return
+		m.body.landing_pending=false
+		var touch:Vector3=m.body.landing_point
+		var where=Vector2(touch.x,touch.z)
+		events.append(["drop",where,m.identity,stamp,m.number%2,Response.ground_contact(m,where)])
+		return
 	if m.hit_tick<0 or not Response.touched_ground(m,previous):return
 	var ground=Response.ground_pose(m,m.down)
 	var landing=m.at+Vector2(ground.x,ground.y).rotated(m.heading)*1.14
@@ -1219,8 +1258,7 @@ func finish_falls(seconds:float)->bool:
 			if m.fall_start<0 or m.down>=1. or not (m.lost or m.wounded>0.):continue
 			var previous=m.down
 			m.prev=m.at
-			m.down=minf(1.,m.down+seconds/(STEP*m.fall_ticks))
-			Response.carry(m)
+			advance_fall(m,seconds)
 			m.step_cycle+=Response.last_step(m,previous)
 			m.old_travel=Vector4.ZERO
 			m.travel_sample=Vector4.ZERO

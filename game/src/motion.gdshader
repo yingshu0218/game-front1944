@@ -6,6 +6,7 @@ render_mode cull_disabled, specular_schlick_ggx;
 #include "res://src/locomotion.gdshaderinc"
 #include "res://src/handling.gdshaderinc"
 #include "res://src/neck.gdshaderinc"
+#include "res://src/ragdoll.gdshaderinc"
 uniform float winter=0.;
 uniform vec3 weather=vec3(1.,0.,0.);
 uniform float elapsed=0.;
@@ -1198,6 +1199,7 @@ void vertex(){
 		n=chest*n;
 	}
 	if(limb<8.5)p.y=max(.005,p.y);
+	if(fall>.0)physical_pose(p,n,row,limb,side,round(UV2.x),VERTEX,NORMAL,pain,texelFetch(pose_palette,ivec2(12,row),0).x,hurt_side);
 	identity=seed;
 	damp=effort;
 	grime=fract(id*.421)*.57+.29*stress+.38*prone;
