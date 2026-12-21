@@ -84,8 +84,8 @@ static func open_place(s,u,m,center:Vector2,goal:Vector2,advance:bool,commit=tru
 		if p.distance_squared_to(center)>114. or p.distance_squared_to(m.at)>86.:continue
 		if limited and not u.mission.contains(p):continue
 		if u.link.blocked and not u.link.breach and (p-u.pos).dot(u.line_dir)>3.4:continue
-		if m.rival_pos.is_finite() and not u.link.breach and p.distance_squared_to(m.rival_pos)<minf(s.Coordination.BUFFER**2,m.at.distance_squared_to(m.rival_pos)):continue
-		if advance and (p-m.at).dot(center-u.pos)<.0:continue
+		if m.rival_pos.is_finite() and not u.link.breach and p.distance_squared_to(m.rival_pos)<minf(s.Assault.buffer(u,s.Coordination.BUFFER)**2,m.at.distance_squared_to(m.rival_pos)):continue
+		if advance and ((p-m.at).dot(center-u.pos)<.0 or not s.Assault.corridor(u,p)):continue
 		if not s.valid(p) or not s.walls.room_for_feet(p):continue
 		var room=s.spacing.room(u.team,m.identity,p,not limited)
 		if advance and room<5.29:continue

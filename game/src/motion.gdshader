@@ -1155,7 +1155,8 @@ void vertex(){
 			float busy=brace?0.:smoothstep(.085,.77,work);
 			mat3 slung=chest*twist(-.58)*pitch(1.19);
 
-			mat3 fallen_frame=twist(mix(-.12+.48*seed+sprawl*.37,.035*falling_side,trail_body))*roll(1.49);
+			float drop_yaw=(seed-.5)*2.35+sprawl*.59+.41*curve;
+			mat3 fallen_frame=twist(mix(drop_yaw,.035*falling_side,trail_body))*roll(falling_side*(1.46+.18*seed));
 			// Keep the item rigid as the fingers release. Its centre has a
 			// separate short slide and settles before the trailing sleeve.
 			float release=smoothstep(.171-.063*fatal-.048*limp_run,.73-.132*fatal-.108*already_low-.084*limp_run,fall);

@@ -41,6 +41,7 @@ class Cast:
 
 var live:Array[Flight]=[]
 var tiles={}
+var soil
 var squad_after={}
 var thrown=[0,0]
 var bursts=0
@@ -59,6 +60,7 @@ func add(r:Rect2,height:float,kind:int,house=null):
 			tiles[k].append([box,kind,house])
 
 func index_scene(s):
+	if s.scenario==s.RIDGE:soil=s.site
 	for r in s.blockers:add(r,2.85 if s.scenario==s.RIDGE else 11.,HOUSE,s.sight.turned.get(r))
 	for site in s.roadside:
 		add(Rect2(Vector2(site.x,site.y)-Road.SIZE*.5,Road.SIZE),1.198 if site.z==0 else 1.074,STONE if site.z==0 else TIMBER)
@@ -111,6 +113,9 @@ func obstruction(a:Vector3,b:Vector3):
 					normal=house.world.basis*normal
 				end=hit
 				first=[end,normal,item[1]]
+	if soil and minf(a.y,end.y)<soil.RIM:
+		var hit=soil.earth_hit(a,end)
+		if hit!=null:return [hit[0],hit[1],EARTH]
 	return first
 
 func launch(s,u,m,aim:Vector2)->Flight:

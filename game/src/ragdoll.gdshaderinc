@@ -56,7 +56,11 @@ void physical_pose(inout vec3 pos,inout vec3 norm,int row_id,float section,float
 		}else if(section>6.5){
 			vec3 stock=joint_at(row_id,18);
 			vec3 tip=joint_at(row_id,19);
-			mat3 weapon=along_frame(tip-stock,vec3(.0,1.,.0));
+			float spin0=texelFetch(body_palette,ivec2(18,row_id),0).w;
+			float sine=sin(spin0);
+			float cosine=cos(spin0);
+			mat3 bank=mat3(vec3(1.,.0,.0),vec3(.0,cosine,sine),vec3(.0,-sine,cosine));
+			mat3 weapon=along_frame(tip-stock,vec3(.0,.0,1.))*bank;
 			out_pos=mix(stock,tip,.438)+weapon*source;
 			if(material_id==24.)out_pos=tip;
 			out_normal=weapon*original;

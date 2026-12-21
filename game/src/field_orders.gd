@@ -172,6 +172,10 @@ func issue(s,u,officer,next:int):
 	if kind==CONTACT and u.mission and u.mission.defending:spoken="注意来敌，守住！"
 	if kind==ADVANCE and u.mission and u.mission.post>=0:spoken="向"+s.site.TARGET+"推进！"
 	if kind==ENTER and u.link.breach:spoken="跟我突入！"
+	if s.Assault.applies(s,u):
+		if kind in [ADVANCE,BOUND] and s.Assault.wing(u):
+			spoken="从北侧迂回！" if u.mission.wing<0 else "从南侧迂回！"
+		if kind==COVER and s.Assault.providing(s,u):spoken="机枪压制，掩护！"
 	if relief:spoken="我接替，"+spoken
 	if kind in [BOUND,RELIEVE]:last_bound=u.relay.steps
 	for m in u.people:

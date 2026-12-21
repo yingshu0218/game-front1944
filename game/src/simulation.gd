@@ -36,6 +36,7 @@ var sight=preload("res://src/sight.gd").new()
 const STEP=.1
 const HALF=Vector2(144,108)
 const POSTS=[Vector2.ZERO]
+const Assault=preload("res://src/ridge_assault.gd")
 const Ridge=preload("res://src/ridgeline.gd")
 const Road=preload("res://src/roadside.gd")
 enum { VILLAGE, RIDGE }
@@ -248,6 +249,7 @@ class Trooper:
 	var next_scan := 0
 	var ready := 0
 	var until := 0
+	var pressing:=false
 	var fired := -100
 	var rest := 0
 	var lift := 0.
@@ -761,6 +763,11 @@ func march(u):
 			u.dug=true
 			events.append(["earth",u.pos,u.team])
 	var tempo=behavior.pace(self,u)*Pose.group_speed(u)
+	if Assault.wing(u):
+		# Match the marker to the real element through the turn. An anchor
+		# still shooting at the previous bend must not freeze the other men.
+		var lead=(u.pos-u.link.center).dot(Assault.direction(u))
+		tempo*=lerpf(1.,.19,smoothstep(7.,13.,lead))
 	# A manually assembled party follows the current lead. Give a lagging
 	# commander time to rejoin without holding up urgent care or a retreat.
 	if u.detachment and u.lead>=0 and u.alive>1 and u.retreat<=0.:
@@ -822,7 +829,9 @@ func formation_point(u,m,index) -> Vector2:
 		# Retain the lane chosen on contact. Retire stale depth once the
 		# squad has left that wall and a new movement has been ordered.
 		if u.mission and not u.mission.direct and not u.mission.defending and not u.mission.entered:
-			var axis=u.pos.direction_to(u.mission.center)
+			var axis=Assault.direction(u) if Assault.wing(u) else u.pos.direction_to(u.mission.center)
+			if Assault.wing(u) and not Assault.corridor(u,point):
+				point.y=u.pos.y-4.*u.mission.wing
 			var behind=-m.field_offset.dot(axis)
 			if behind>3.5:point+=axis*(behind-3.5)
 		if u.mission and (u.mission.direct or u.mission.defending) and u.mission.contains(u.pos):
@@ -1358,7 +1367,9 @@ func step():
 			follow(u,member,j)
 			traffic.admit(self,u,member)
 	traffic.solve(self)
-	for m in traffic.people:walls.constrain(self,m)
+	for m in traffic.people:
+		walls.constrain(self,m)
+		if m.edge:behavior.corner.limit_lean(self,m)
 	for u in units:
 		if u.aboard:continue
 		for j in u.people.size():

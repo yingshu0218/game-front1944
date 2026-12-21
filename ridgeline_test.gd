@@ -75,8 +75,11 @@ func encounter():
 	for rect in s.blockers:
 		var c=rect.get_center()
 		assert(not s.valid(c))
-		var a=Vector3(c.x-6.,1.,c.y)
-		assert(s.grenades.obstruction(a,a+Vector3.RIGHT*12.)!=null)
+		# Start outside even the widest rotated shelter.
+		var half=rect.size.length()*.5+1.
+		var a=Vector3(c.x-half,1.,c.y)
+		var hit=s.grenades.obstruction(a,Vector3(c.x,1.,c.y))
+		assert(hit!=null and hit[2]==s.Grenades.HOUSE)
 	var squads={}
 	var hits=0
 	for j in 85:

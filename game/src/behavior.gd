@@ -5,6 +5,11 @@ const Reflex=preload("res://src/near_miss.gd")
 const BIN=8.
 const Front=preload("res://src/cover_front.gd")
 var windows={}
+var pits={}
+
+func low_cover(id:int)->bool:
+	return bounds.has(id) or pits.has(id)
+
 class Offer:
 	var point=Vector2.INF
 
@@ -104,6 +109,7 @@ func index_scene(s):
 			var normal=Vector2.from_angle(k*PI*.25)
 			add(s,p+normal*1.12,"树旁",unique,normal,Rect2(p-Vector2.ONE*.4,Vector2.ONE*.8))
 
+	if s.scenario==s.RIDGE:s.site.seats(s,self)
 	corner.index_slots(self)
 
 # Project from the position being considered, not the actor's old
@@ -111,10 +117,23 @@ func index_scene(s):
 # even when the map cell is marked as being close to scenery.
 const FRONT=.46
 func screens(i:int,p:Vector2,focus:Vector2)->bool:
-	if i<0 or not focus.is_finite() or normals[i].dot(p.direction_to(focus))>-FRONT:return false
+	if i<0 or not focus.is_finite():return false
+	if pits.has(i):
+		var row=pits[i]
+		var c=Vector2(row.x,row.y)
+		# A second occupant of the same basin is on this side of its lip.
+		return p.distance_squared_to(c)<.31*row.z*row.z and focus.distance_squared_to(c)>row.z*row.z
+	if normals[i].dot(p.direction_to(focus))>-FRONT:return false
 	if not footprint.has(i):return false
 	var box=footprint[i]
 	var eye=Vector3(p.x,0.,p.y)
+	if corner.exits.has(i):
+		# Both shoulders must disappear in the tucked pose, including
+		# on rotated walls seen from an oblique direction.
+		var side=spots[i].direction_to(corner.exits[i])*.57
+		for sign0 in [-1.,1.]:
+			var shoulder=eye+Vector3(side.x,.0,side.y)*sign0
+			if box.intersects_segment(shoulder,Vector3(focus.x,.0,focus.y))==null:return false
 	return not box.has_point(eye) and box.intersects_segment(eye,Vector3(focus.x,0.,focus.y))!=null
 
 # Only use observed game positions. A recent nearby event also supplies
@@ -239,7 +258,7 @@ func pace(s,u):
 		for m in u.people:
 			if m.lost or m.wounded>0. or m.job!=0:continue
 			healthy+=1
-			if m.at.distance_squared_to(u.pos)>58. and (u.pos-m.at).dot(u.pos.direction_to(u.dest))>5.:behind+=1
+			if m.at.distance_squared_to(u.pos)>58. and (u.pos-m.at).dot(s.Assault.direction(u))>5.:behind+=1
 			speed+=m.energy
 		u.drift=float(behind)/maxi(1,healthy)
 		u.vigor=speed/maxi(1,healthy)
@@ -316,10 +335,10 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 	var focus=from_point if from_point.is_finite() else cover_focus(s,u,m)
 	# Before contact use the route ahead, never a hidden opponent. This
 	# direction only tests geometry, it does not create a contact report.
-	if marching:focus=u.dest
+	if marching:focus=u.pos+s.Assault.direction(u)*35. if s.Assault.wing(u) else u.dest
 	var direction=m.at.direction_to(focus) if focus.is_finite() else Vector2.from_angle(u.look)
 	var organized=u.kind==0 and u.auto
-	var forward=m.at.direction_to(q) if relief else (u.dest-u.pos).normalized()
+	var forward=m.at.direction_to(q) if relief else s.Assault.direction(u)
 	# Assess a handoff relative to where this step ends.
 	var anchor=u.relay.destination if arrival and u.relay.active and u.relay.started else u.pos
 	var limited=u.mission and u.mission.restrict_position(u,m)
@@ -329,6 +348,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 	# A closer move requires an actual covering element in the relay.
 	var supported=bound and intent==COVER_BOUND
 	var buffer=s.Coordination.COVER_BUFFER if supported else s.Coordination.BUFFER
+	buffer=s.Assault.buffer(u,buffer)
 	var selected=-1
 	var body_radius=m.collision_radius(m.preference==s.Pose.GROUND)
 	for x in range(first.x,last.x+1):
@@ -355,6 +375,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 				# Do not send a following rifleman back to the wall his
 				# group just left. Incoming rounds override this preference.
 				if bound:
+					if not s.Assault.corridor(u,p):continue
 					var depth=(p-anchor).dot(forward)
 					if depth< -6.8:continue
 					# A long diagonal run can reach a flank. Do not let a
@@ -380,7 +401,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 					if gain<.85 or gain>m.at.distance_to(u.dest):continue
 					if absf((p-m.at).cross(forward))>6.5:continue
 				if supported:
-					if gain<2. or (not edge and not bounds.has(i)):continue
+					if gain<2. or (not edge and not low_cover(i)):continue
 					if absf((p-m.at).cross(forward))>gain+2.:continue
 				if relief and (gain<1.4 or offset>80. or d>132.25):continue
 				if arrival and (d<.8 or gain<(.85 if bound and forward!=Vector2.ZERO else .0)):continue
@@ -393,7 +414,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 				# A blank building wall can shield a man in a sudden contact,
 				# but cannot serve as a firing position. A usable corner has
 				# a separate protected spot and a checked path to lean out.
-				if not edge and not bounds.has(i):
+				if not edge and not low_cover(i):
 					if intent==OVERWATCH:continue
 					if arrival:score+=reach
 				if arrival or marching:score+=minf(.38,sqrt(offset)*.045)
@@ -425,12 +446,17 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 				# Among close alternatives a gunner values a usable rest.
 				if m.decision.gun and bounds.has(i) and not edge:score-=.17
 				if edge:score-=.14
+				elif pits.has(i):score-=.3
 				elif bounds.has(i):score-=.09
 				score+=normals[i].dot(front)*.14
 				if selected>=0 and score>=best:continue
 				# Do not reserve an apparently close slot behind a map corner.
 				if not s.valid(m.at.lerp(p,.5)):continue
 				if organized and (not s.valid(m.at.lerp(p,.25)) or not s.valid(m.at.lerp(p,.75))):continue
+				if m.decision.gun and focus.is_finite() and s.Assault.applies(s,u) and not edge and not from_point.is_finite():
+					# Stay in cover, but prefer a gun position with a clear
+					# channel to the observed contact over a blind bay.
+					if not s.sight.clear(p,focus):score+=5.5
 				if score>=best or not s.sight.clear(m.at,p):continue
 				if window==null and s.occupied.has(Vector2i((p/.97).round())) and d>1.:continue
 				if organized:
@@ -547,7 +573,7 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 	if m.seat>=0:
 		var p=spots[m.seat]
 		var gap=m.at.distance_squared_to(p)
-		if marching and not u.link.hold and m.settled and (p-u.pos).dot(u.pos.direction_to(u.dest))<=1.:
+		if marching and not u.link.hold and m.settled and (p-u.pos).dot(s.Assault.direction(u))<=1. and not s.Assault.posted(s,u,m):
 			# The team has caught up. Continue along the original order.
 			release(m)
 			m.recheck=s.tick+2
@@ -566,11 +592,12 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 				return spots[m.seat]
 		var stale=not m.settled and (s.tick>=m.stalled or s.tick>=m.seat_until)
 		var outside=u.mission and (u.mission.direct or u.mission.defending) and u.mission.restrict_position(u,m) and not u.mission.contains(p)
-		var lagging=waiting and m.settled and (u.pos-p).dot((u.dest-u.pos).normalized())>7.5
+		var behind_lane=not s.Assault.corridor(u,p) and (p-u.pos).length_squared()>100.
+		var lagging=waiting and m.settled and (u.pos-p).dot(s.Assault.direction(u))>7.5 and not s.Assault.posted(s,u,m)
 		# A reservation timeout is for a failed approach. A posted shooter
 		# can wait for a real handoff while still within the formation.
 		var posted=m.settled and s.Default.attacking(u) and u.spread.deployed(s,u)
-		if p.distance_squared_to(u.pos)>reach_limit(s,u) or (waiting and not posted and s.tick>=m.seat_until) or stale or lagging or outside:
+		if p.distance_squared_to(u.pos)>reach_limit(s,u) or (waiting and not posted and s.tick>=m.seat_until) or stale or lagging or outside or (waiting and behind_lane and not s.Relay.in_burst(s,m)):
 			release(m)
 			m.recheck=s.tick+3+index%4
 			return q

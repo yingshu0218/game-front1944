@@ -99,7 +99,7 @@ static func fire_value(s,m)->float:
 func select_movers(s,u,group:Array,swap:bool)->Array:
 	var candidates=[]
 	var movers=[]
-	var front=u.pos.direction_to(u.dest)
+	var front=s.Assault.direction(u)
 	var anchor=null
 	var strongest=-INF
 	for m in group:
@@ -108,6 +108,7 @@ func select_movers(s,u,group:Array,swap:bool)->Array:
 			strongest=value
 			anchor=m
 		if swap and m.relay_role!=SUPPORT:continue
+		if s.Assault.posted(s,u,m):continue
 		if not m.cast and not m.refill_left and not in_burst(s,m):candidates.append(m)
 	var size=mini(3,ceili(group.size()*.32))
 	if group.size()<=3:size=1
@@ -186,7 +187,7 @@ func next_place(u):
 # depart, unless the whole element needs to cross a gap in the cover.
 func reserve_bound(s,u):
 	if not u.spread.deployed(s,u) or not u.mission or u.mission.direct or u.mission.defending:return
-	var front=u.pos.direction_to(u.dest)
+	var front=s.Assault.direction(u)
 	var candidates=[]
 	var reserved={}
 	var fallback=null
@@ -253,7 +254,7 @@ func start_step(s,u,swap:bool):
 				if m.seat>=0:m.relay_point=s.behavior.spots[m.seat]
 			continue
 		m.relay_stop=0
-		var front=u.pos.direction_to(u.dest)
+		var front=s.Assault.direction(u)
 		if m.seat>=0 and (m.settled or (s.behavior.spots[m.seat]-m.at).dot(front)<.5):
 			s.behavior.release(m)
 		m.relay_start=m.at
@@ -335,7 +336,7 @@ func link_up(s,u,enter:bool):
 		if enter:
 			if task.contains(m.at) or m.at.distance_to(task.center)>task.radius+10.:continue
 		else:
-			if m.cover_for>=0 or not m.decision.willing(s,m,true):continue
+			if m.cover_for>=0 or s.Assault.posted(s,u,m) or not m.decision.willing(s,m,true):continue
 			if not pressing and (u.pos-m.at).dot(front)<5.8:continue
 		candidates.append(m)
 	if candidates.is_empty() or anchors.is_empty():return
@@ -473,7 +474,7 @@ func update(s,u,blocked:bool):
 	if reserve:
 		for m in u.people:
 			if m.relay_role!=FREE or not available(m,t) or m.at.distance_squared_to(u.pos)>64.:continue
-			if waiting<=inbound*2 or started or in_burst(s,m) or m.cast or m.refill_left:
+			if waiting<=inbound*2 or started or in_burst(s,m) or m.cast or m.refill_left or s.Assault.posted(s,u,m):
 				join(s,m,1-moving_side)
 				waiting+=1
 			else:
@@ -483,6 +484,11 @@ func update(s,u,blocked:bool):
 		# Rebuild the two groups from the available members next tick.
 		reset(u,t,1)
 		return
+	if not started and s.Assault.applies(s,u) and t-since<13:
+		# Give an available automatic weapon the first chance to cover.
+		# Never turn a reload or a casualty into a platoon-wide wait.
+		for m in u.people:
+			if m.relay_role==SUPPORT and s.Assault.gun(s,m) and m.aim_at.is_finite() and m.ammo>0 and not m.refill_left and t-m.fired>12:return
 	if not started and safe>0 and (engaged>0 or (t-since>=15 and u.last_shot+23>=t) or t-since>=22):
 		start_step(s,u,false)
 	elif started and remaining<.025 and willing>0 and stationary*2>=inbound:
@@ -490,7 +496,7 @@ func update(s,u,blocked:bool):
 		# delay a short tail, never a new burst or a direct movement order.
 		if t-since<53:
 			for m in u.people:
-				if m.relay_role==SUPPORT and in_burst(s,m) and m.sequence_left<=3 and t-m.fired<=2:return
+				if m.relay_role==SUPPORT and in_burst(s,m) and m.sequence_left<=3 and t-m.fired<=2 and not s.Assault.posted(s,u,m):return
 		start_step(s,u,true)
 	elif t-since>=(58 if started else 26):
 		# A blocked destination must not manufacture a successful handoff.

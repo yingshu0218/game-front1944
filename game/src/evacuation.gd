@@ -50,8 +50,8 @@ static func protection(s,p:Vector2,source:Vector2,height=.39)->int:
 	if not s.sight.clear(p,source):return SOLID
 	# A tree or a low wall on the wrong side of the patient gives no cover.
 	# Distant props near the shooter cannot shelter a patient in the road.
-	var start=Vector3(p.x,height,p.y)
-	var hit=s.grenades.obstruction(start,Vector3(source.x,1.32,source.y))
+	var start=Vector3(p.x,height+s.site.ground(p),p.y)
+	var hit=s.grenades.obstruction(start,Vector3(source.x,1.32+s.site.ground(source),source.y))
 	if hit==null or hit[0].distance_squared_to(start)>25.:return FREE
 	return SOFT if hit[2]==s.Grenades.LEAVES else SOLID
 
@@ -177,7 +177,7 @@ func site(s,j,helper,end:Vector2,seat=-1):
 	if not sheltered(s,end,threat) or not free_place(s,j,helper,end):return
 	var old=score
 	consider(s,j,helper,end,PackedVector2Array(),seat)
-	if score<old or seat<0:return
+	if score<old or seat<0 or s.behavior.pits.has(seat):return
 	var b=s.behavior
 	var shape=b.footprint[seat]
 	var yaw=.0 if shape is AABB else shape.angle

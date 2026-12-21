@@ -152,6 +152,9 @@ func assess(s,u):
 	# let the ordinary scheduler allocate another step toward the zone.
 	var settling=c.blocked and (s.tick-c.blocked_at<38 or c.breach or u.mission.entered)
 	var blocked=moving and toward and c.gap<=(RELEASE if settling else HOLD)
+	if moving and s.Assault.passing(u) and not c.breach:
+		var advancing=s.Assault.direction(u).dot(u.pos.direction_to(c.other)) if c.other.is_finite() else .0
+		blocked=advancing>.52 and c.gap<=(18. if c.guns else 21.)
 	# One forward scout at the stop line must not strand everyone else
 	# behind him. Once a firing line is established ahead of the marker,
 	# let the same scheduler bring the rear element up to it.
@@ -265,7 +268,7 @@ static func provides_fire(s,u,m)->bool:
 static func regroup(s,u)->bool:
 	var c=u.link
 	if u.mission.direct or u.mission.defending or u.mission.entered or u.mission.catch_up or u.alive<3 or not u.contact:return false
-	var ahead=(u.pos-c.center).dot(u.pos.direction_to(u.dest))
+	var ahead=(u.pos-c.center).dot(s.Assault.direction(u))
 	if ahead<2.7:c.regroup_until=0
 	if ahead>5.4 and s.tick>=c.regroup_after and c.guns:
 		c.regroup_until=s.tick+33
@@ -337,7 +340,7 @@ func schedule(s,peers):
 		mobile.append(u)
 		if c.permitted:
 			var elapsed=s.tick-c.changed
-			var gain=c.origin.distance_to(u.dest)-c.center.distance_to(u.dest)
+			var gain=c.origin.distance_to(c.center) if s.Assault.wing(u) else c.origin.distance_to(u.dest)-c.center.distance_to(u.dest)
 			if gain>=4. or elapsed>=42:ready=true
 			moving+=1
 			if first==null or c.changed<first.link.changed:first=u
@@ -367,6 +370,9 @@ func schedule(s,peers):
 			# Prefer a free lane. A squad with several guns already firing
 			# is more useful in place, but accrued waiting time wins out.
 			value-=minf(5.,1.4*c.guns)
+			if s.Assault.applies(s,u):
+				if s.Assault.wing(u):value+=12.
+				if s.Assault.providing(s,u):value-=3.
 			for other in mobile:
 				if not other.link.permitted:continue
 				var axis=u.pos.direction_to(u.mission.center)
@@ -429,12 +435,13 @@ static func limit_step(s,u,m,p:Vector2)->Vector2:
 	var other=m.friend_pos if aid else m.rival_pos
 	if not other.is_finite():return p
 	var buffer=AID_BUFFER if aid else (ENTRY_BUFFER if u.link.breach else BUFFER)
+	if not aid and not u.link.breach:buffer=s.Assault.buffer(u,buffer)
 	if not aid and not u.link.breach and m.seat>=0 and s.Default.attacking(u):
 		# A hold stops the formation, not a runner with a real reservation.
 		# Ease into the protected spot, never use it to cross open ground.
 		var point=s.behavior.spots[m.seat]
 		if not m.settled and s.behavior.taken.has(m.seat) and (p-m.at).dot(point-m.at)>0.:
-			buffer=clampf(point.distance_to(other)-1.,COVER_BUFFER,BUFFER)
+			buffer=minf(buffer,clampf(point.distance_to(other)-1.,COVER_BUFFER,BUFFER))
 	var away=m.at-other
 	var gap=away.length()
 	if gap>buffer+2. or gap<.001:return p

@@ -308,7 +308,9 @@ void vertex(){
 				vec3 pos=mix(holder+orient*p,hip+chest*vec3(-.29,.095,-.23)+lean(1.19)*p,work);
 				vec3 sling=mix(vec3(drift,.074,.55*lie),vec3(-.12*heading,.141+.071*shoulder_up,.37*sign(lie)),trail_body);
 				sling=mix(sling,vec3(.86,.074,.46),elbow_loss*(1.-trail_body));
-				p=mix(pos,sling+spin(tilt*(1.-trail_body))*p,mix(fall,smoothstep(.06,.514,hand.z),limp_run));
+				float drift_yaw=tilt+2.35*(fract(float(row)*.618034)-.5);
+				mat3 released=spin(drift_yaw*(1.-trail_body))*cant_gun(1.52*sign(lie));
+				p=mix(pos,sling+released*p,mix(fall,smoothstep(.06,.514,hand.z),limp_run));
 				n=orient*n;
 			}else{
 				float show_item=part>8.5?1.-step(.5,action):step(.5,action)*(1.-step(1.5,action));

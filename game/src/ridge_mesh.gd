@@ -97,27 +97,16 @@ func shelter(s,index:int):
 func crater(row:Vector3):
 	var p=Vector2(row.x,row.y)
 	brush(p,p,row.z*1.38,Color(.67,.51,.84,1.))
-	var center=Vector3(p.x,0.,p.y)
-	# Broken rims with a low profile. The interior is traversable.
-	var last=[]
-	for i in 23:
-		var a=TAU*i/22.
-		var dir=Vector3(cos(a),0.,sin(a))
-		var r=row.z*(.78+.10*sin(a*3.+p.x)+.087*cos(a*7.+p.y))
-		var edge=center+dir*r
-		var ring=[center+dir*r*.76-Vector3.UP*.024,edge+Vector3.UP*(.108+.093*cos(a*5.+r)),center+dir*r*1.36-Vector3.UP*.028]
-		if i>0:
-			for j in 2:
-				var col=Color("60452f")*rng.randf_range(.52,1.07)
-				triangle(last[j],ring[j],last[j+1],col)
-				triangle(last[j+1],ring[j],ring[j+1],col*.9)
-		last=ring
-		for j in 5:
-			var d=Vector3(rng.randf_range(.045,.24),rng.randf_range(.035,.139),rng.randf_range(.079,.30))
-			piece(edge+dir*rng.randf_range(-.4,1.27),d,Color("413328")*rng.randf_range(.52,1.31),rng.randf()*PI)
+	# The continuous terrain forms both the bowl and the rim. Lay clods
+	# on that surface, leaving the centre open to the camera and soldiers.
+	for i in 29:
+		var dir=Vector2.from_angle(TAU*i/29.)
+		var edge=p+dir*row.z*rng.randf_range(.75,1.21)
+		var size=Vector3(rng.randf_range(.09,.29),rng.randf_range(.043,.124),rng.randf_range(.08,.28))
+		piece(Vector3(edge.x,Map.ground(edge),edge.y),size,Color("5d422e")*rng.randf_range(.48,1.19),rng.randf()*PI)
 
 func trunk(p:Vector2,forest:bool):
-	var foot=Vector3(p.x,0.,p.y)
+	var foot=Vector3(p.x,Map.ground(p),p.y)
 	var height=rng.randf_range(6.,15.) if forest else rng.randf_range(3.9,5.)
 	var bark=Color("45382c")*rng.randf_range(.71,1.22)
 	var top=foot+Vector3(rng.randf_range(-.36,.36),height,rng.randf_range(-.32,.32))
@@ -167,7 +156,7 @@ func build(s):
 	for side in [-1.,1.]:
 		for i in 180:
 			var x=rng.randf_range(-126.,104.)
-			trunk(Vector2(x,side*(rng.randf_range(44.,81.)+sin(x*.099)*6.)),true)
+			trunk(Vector2(x,side*(rng.randf_range(55.,81.)+sin(x*.099)*6.)),true)
 		for i in 86:
 			trunk(Vector2(rng.randf_range(-141.,-100.) if side<0. else rng.randf_range(38.,94.),rng.randf_range(-50.,49.)),true)
 	soil.generate_mipmaps()

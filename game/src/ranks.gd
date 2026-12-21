@@ -259,6 +259,7 @@ func write_body(index:int,m,at:Vector2,angle:float,base:float,width:float,height
 	var w=index*BODY_STRIDE
 	var weight=body.weight(t,m)*(1.-clampf(pull.x+pull.y,.0,1.))
 	bones[w+3]=weight
+	bones[w+4*Body.STOCK+3]=body.weapon_roll(alpha)
 	if weight<=.0:return
 	var scale0=Vector3(1./width,1./height,1./width)
 	var inverse=Basis(Vector3.UP,angle)

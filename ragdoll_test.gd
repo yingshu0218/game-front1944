@@ -167,8 +167,36 @@ func rotated():
 	assert(box.push(house.world*Vector3(-2.,.8,.88),.16)==Vector3.ZERO)
 	print("Turned building collision PASS")
 
+func weapons():
+	s=Sim.new()
+	s.start()
+	s.tick=40
+	u=s.groups[0][0]
+	var low=INF
+	var high=-INF
+	var rolls={}
+	for i in 8:
+		var velocity=Vector2(3.4,.0) if i<4 else Vector2.ZERO
+		var m=hit(i,P,velocity,Vector2(.0 if i<4 else .7,.0),i%4)
+		var b=m.body
+		var span=b.x[Body.BARREL].distance_to(b.x[Body.STOCK])
+		settle(m)
+		var axis=b.x[Body.BARREL]-b.x[Body.STOCK]
+		var angle=atan2(axis.z,axis.x)
+		low=minf(low,angle)
+		high=maxf(high,angle)
+		rolls[signf(sin(b.weapon_roll(1.)))]=true
+		assert(is_equal_approx(b.weapon_roll(1.),b.roll))
+		assert(absf(axis.length()-span)<.03)
+		assert(b.x[Body.STOCK].y>=Body.RADIUS[Body.STOCK]-.001)
+		assert(b.x[Body.BARREL].y>=Body.RADIUS[Body.BARREL]-.001)
+	print("Weapon yaw range ",low," to ",high," roll sides ",rolls)
+	assert(high-low>.55 and rolls.size()==2)
+	print("Independent weapon spin, stable two-point contact and sleep PASS")
+
 func _initialize():
 	rotated()
 	field()
 	pickup()
+	weapons()
 	quit()

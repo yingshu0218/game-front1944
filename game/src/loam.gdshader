@@ -55,7 +55,7 @@ void fragment(){
 		vec3 grass=mix(vec3(.289,.313,.205),vec3(.482,.412,.261),dry);
 		vec3 clay=mix(vec3(.269,.198,.144),vec3(.539,.414,.28),.68+clump+.51*chips);
 		base=mix(grass,clay,smoothstep(.06,.96,road+.39*detail+.19*chips));
-		// Craters are flat enough to walk over. Irregular wet earth
+		// The lower floor collects water. Irregular wet earth
 		// at their centres and broken edges pick up the low sun.
 		road=max(road,scar);
 		base*=1.-smoothstep(.53,.99,scar)*.24;
@@ -138,6 +138,7 @@ void fragment(){
 	// Freshly cut banks and approaches to the timber floor.
 	float bank=smoothstep(.0,.17,-world.y+(.077*detail+.066*chips)*smoothstep(.0,.04,-world.y));
 	base=mix(base,vec3(.332,.259,.19)*(.83+.48*chips+.42*detail+.31*clump),bank);
+	if(on_ridge)base*=1.-.19*smoothstep(.52,.88,-world.y);
 	snow_light*=1.-bank;
 	ALBEDO=base;
 	EMISSION=snow_light+vec3(.174,.215,.265)*(pools*.53+waves*edge*rain*min(1.,pools+.153))+vec3(1.,.32,.081)*lamp*.64;

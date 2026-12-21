@@ -279,7 +279,7 @@ func overview():
 		west=minf(west,x-9.)
 		east=maxf(east,x+9.)
 	f.focus=Vector2((west+east)*.5,1.)
-	f.zoom=maxf(78.,(east-west)/viewport.aspect())
+	f.zoom=maxf(98. if s.scenario==Match.RIDGE else 78.,(east-west)/viewport.aspect())
 	f.target_zoom=f.zoom
 	f.target_yaw=.0
 	f.yaw=.0

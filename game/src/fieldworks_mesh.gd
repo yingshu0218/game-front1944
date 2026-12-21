@@ -20,6 +20,12 @@ static func terrain(site=Site):
 			if not xs.has(x):xs.append(x)
 		for z in [rect.position.y,rect.position.y+Site.END,rect.end.y-Site.END,rect.end.y]:
 			if not zs.has(z):zs.append(z)
+	if site==preload("res://src/ridgeline.gd"):
+		# Include exact trench vertices as well as samples across each lip.
+		for i in range(-162,45):
+			if not xs.has(i*.5):xs.append(i*.5)
+		for i in range(-98,99):
+			if not zs.has(i*.5):zs.append(i*.5)
 	xs.sort()
 	zs.sort()
 	var st=SurfaceTool.new()

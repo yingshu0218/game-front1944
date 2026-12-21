@@ -4,6 +4,11 @@ extends RefCounted
 enum { FREE, TUCKED, OUT, LOOK, BACK }
 const LABEL=["","贴墙隐蔽","墙角探身","探身观察","收身隐蔽"]
 const EYE_SHIFT=.31
+# Both feet stop inside the facade. The animated shoulder, sight and
+# muzzle move past the edge together; the support foot stays tucked.
+const INSET=1.23
+const TOE=.064
+const PEEK_TOLERANCE=.092
 var exits={}
 var conflicts=[]
 var reserved={}
@@ -20,8 +25,8 @@ func add_edges(s,b,rect:Rect2,unique):
 				var wall=face.rotated(yaw)
 				var slide=(Vector2(sx,sy)-face).rotated(yaw)
 				for offset in [1.25,1.65,2.05,2.45]:
-					var root=edge+wall*offset-slide*1.05
-					var tip=edge+wall*offset+slide*1.52
+					var root=edge+wall*offset-slide*INSET
+					var tip=edge+wall*offset-slide*TOE
 					if not s.valid(root) or not s.valid(tip) or not s.valid(root.lerp(tip,.5)):continue
 					if not s.walls.room_for_feet(tip) or not s.walls.room_for_feet(root.lerp(tip,.5)):continue
 					if not s.sight.clear(root,tip+slide*EYE_SHIFT):continue
@@ -109,7 +114,7 @@ func usable(s,b,i,direction:Vector2):
 	if b.normals[i].dot(direction)>-.32:return false
 	var root=b.spots[i]
 	var exit=exits[i]
-	var outside=exit+root.direction_to(exit)*EYE_SHIFT
+	var outside=exit+root.direction_to(exit)*(EYE_SHIFT*.90-PEEK_TOLERANCE)
 	return not s.sight.clear(root,root+direction*9.) and s.sight.clear(outside,outside+direction*6.)
 
 # The weapon clock only controls when another shot can occur. Exposure
@@ -167,7 +172,7 @@ func pose(s,u,m,index,q:Vector2)->Vector2:
 			m.edge_deadline=t+23
 			m.detour.clear()
 		if m.edge==OUT:
-			if m.at.distance_squared_to(tip)<.07:
+			if m.at.distance_squared_to(tip)<PEEK_TOLERANCE*PEEK_TOLERANCE:
 				m.edge=LOOK
 				m.edge_tick=t
 				m.edge_deadline=t+23+(u.id+index*3)%8
@@ -181,11 +186,11 @@ func pose(s,u,m,index,q:Vector2)->Vector2:
 			if m.aim_at.is_finite() or t<m.shoulder_until:
 				m.edge_deadline=maxi(m.edge_deadline,t+12)
 				m.seat_until=maxi(m.seat_until,m.edge_deadline+10)
-			if t>=m.edge_deadline or m.at.distance_squared_to(tip)>.52:
+			if t>=m.edge_deadline or m.at.distance_squared_to(tip)>.035:
 				m.edge=BACK
 				m.edge_deadline=t+24
 		if m.edge==BACK:
-			if m.at.distance_squared_to(rest)<.1:
+			if m.at.distance_squared_to(rest)<.033:
 				m.edge=TUCKED
 				m.edge_tick=t+6+(index+u.id)%7
 				returns+=1
@@ -194,13 +199,27 @@ func pose(s,u,m,index,q:Vector2)->Vector2:
 				m.recheck=t+9
 				m.peek=move_toward(m.peek,.0,.32)
 				return m.at
-		if not m.avoiding():q=tip if m.edge in [OUT,LOOK] else rest
+		# A short step along an already tested edge must not be
+		# diverted to the next two-metre navigation cell.
+		if not m.avoiding():
+			q=tip if m.edge in [OUT,LOOK] else rest
+			if s.sight.clear(m.at,q):m.detour.clear()
 		if m.edge==LOOK or (m.edge==OUT and m.at.distance_squared_to(tip)<.7):
 			# Use the side of the corner. Turning the head must not swap
 			# shoulders or make the actor disappear behind the same wall.
 			target=m.edge_view.cross(m.edge_axis)*.94
 	m.peek=move_toward(m.peek,target,.26 if target!=.0 else .35)
 	return q
+
+# The movement solver may nudge a shooter to make room for a passer.
+# Never let this carry a planted hip around the corner or through stone.
+func limit_lean(s,m):
+	if m.edge==FREE or not m.settled or not exits.has(m.seat) or m.avoiding() or m.job or m.vault:return
+	var tip=exits[m.seat]
+	var over=(m.at-tip).dot(m.edge_axis)
+	if over<=.0 or over>.54:return
+	var p=m.at-m.edge_axis*over
+	if s.valid(p) and s.sight.clear(m.at,p):m.at=p
 
 # The camera reads this interpolated lean, while contact tests use the same
 # offset at the current tick. Never move an origin through a wall.
@@ -216,7 +235,7 @@ static func low_pose(s,u,m,_index):
 	m.was_rise=m.rise
 	var b=s.behavior
 	var t=s.tick
-	if not m.settled or not b.bounds.has(m.seat) or u.kind!=0 or not u.auto or m.job or m.yielding or m.preference!=s.Pose.FREE:
+	if not m.settled or not b.low_cover(m.seat) or u.kind!=0 or not u.auto or m.job or m.yielding or m.preference!=s.Pose.FREE:
 		m.barrier=0
 		m.rise=move_toward(m.rise,.0,.25)
 		return
@@ -247,5 +266,8 @@ static func screened(s,m,from:Vector2):
 	if m.job and (m.hand==3 or (m.hand==1 and m.work_pose>.5)):
 		var h=1.04 if m.hand==3 else .85
 		if s.Relief.Evac.protection(s,m.at,from,h)==s.Relief.Evac.SOLID:return true
+	if m.edge==TUCKED and m.settled and m.seat>=0:
+		return s.behavior.screens(m.seat,m.at,from)
 	if not m.barrier or m.rise>.53 or not m.settled or m.seat<0:return false
+	if s.behavior.pits.has(m.seat):return s.behavior.faces(m,from)
 	return s.behavior.bounds[m.seat].intersects_segment(Vector3(m.at.x,0.,m.at.y),Vector3(from.x,0.,from.y))!=null

@@ -33,13 +33,18 @@ const TIMBER=[
 const CRATERS=[
 	Vector3(-76,-11,2.6),Vector3(-65,-31,2.5),Vector3(-62,-20,3.8),
 	Vector3(-57,-9,1.8),Vector3(-54,-1,2.6),Vector3(-54,-23,2.2),
-	Vector3(-49,10,3.3),Vector3(-43,-14,2.6),Vector3(-42,27,2.1),
-	Vector3(-39,0,1.9),Vector3(-39,-12,1.1),Vector3(-35,14,1.7),
+	Vector3(-47,9,3.1),Vector3(-42.5,-14.5,2.45),Vector3(-42,27,2.1),
+	Vector3(-39,0,1.9),Vector3(-38,-10,1.65),Vector3(-34,14,1.75),
 	Vector3(-27,-26,3.7),Vector3(-23,-22,1.6),Vector3(-18,-3,2.7),
 	Vector3(-17,9,2.2),Vector3(-29,13,2.4),Vector3(-20,23,1.6),
-	Vector3(-14,29,2.8),Vector3(-66,21,2.2),Vector3(-71,11,2.8),
+	Vector3(-10,25,2.8),Vector3(-66,21,2.2),Vector3(-71,11,2.8),
 	Vector3(-5,20,2.1),Vector3(14,-18,3.1),Vector3(10,23,1.8),
-	Vector3(3,-10,2.1),Vector3(-17,-31,1.8),Vector3(-3,-18,2.9)
+	Vector3(3,-10,2.1),Vector3(-22,-30,1.95),Vector3(-7,-14,2.35),
+	# Shell holes on the two exposed approaches past the end works.
+	Vector3(-54,-36,3.2),Vector3(-40,-41,3.4),Vector3(-26,-42,3.3),Vector3(-13,-44,3.2),
+	Vector3(-56,36,3.1),Vector3(-43,41,3.3),Vector3(-28,44,3.35),Vector3(-15,41,3.2),
+	Vector3(-66,-36,2.9),Vector3(-69,35,3.2),Vector3(1,-44,2.9),Vector3(3,44,3.3),
+	Vector3(12,-39,3.2),Vector3(14,37,3.3),Vector3(16,-26,2.8),Vector3(17,26,3.2)
 ]
 const STUMPS=[
 	[-79,-30],[-72,-14],[-64,-22],[-61,2],[-60,11],[-59,18],[-42,21],[-44,-30],
@@ -53,12 +58,86 @@ const PATHS=[
 	[[26,8],[12,4],[2,0],[4,-13],[1,-20],[-3,-25]],
 	[[12,4],[10,13],[5,17],[1,20]]
 ]
+# The terrain, stationary feet and projectile sweeps all use this profile.
+# Only immutable map geometry is shared between games. Occupancy is local.
+const RIM=.19
+const CELL=6.
+static var pits=build_pits()
+static func build_pits()->Dictionary:
+	var index={}
+	for row in CRATERS:
+		var c=Vector2(row.x,row.y)
+		var extent=Vector2.ONE*row.z*1.14
+		var lo=Vector2i(((c-extent)/CELL).floor())
+		var hi=Vector2i(((c+extent)/CELL).floor())
+		for i in range(lo.x,hi.x+1):
+			for j in range(lo.y,hi.y+1):
+				var key=Vector2i(i,j)
+				if not index.has(key):index[key]=[]
+				index[key].append(row)
+	return index
+
 static func ground(p:Vector2)->float:
-	if p.x< -8. or p.x>14.1 or absf(p.y)>37.:return .0
-	return Works.height_at(p,SECTIONS)
+	if p.x< -81. or p.x>22. or absf(p.y)>49.:return .0
+	if p.x>=-8. and p.x<=14.1:
+		var trench=Works.height_at(p,SECTIONS)
+		if trench<.0:return trench
+	var local=pits.get(Vector2i((p/CELL).floor()))
+	if local==null:return .0
+	for row in local:
+		var d=p.distance_squared_to(Vector2(row.x,row.y))
+		if d>=1.14*1.14*row.z*row.z:continue
+		var u=sqrt(d)/row.z
+		var depth=clampf(.61+.079*row.z,.74,.91)
+		return lerpf(-depth,RIM,smoothstep(.39,.86,u))*(1.-smoothstep(.86,1.14,u))
+	return .0
+
+# Clip to the low part of a segment before walking it. A bullet passing
+# above the lip has zero work here. Refine the very first soil contact.
+static func earth_hit(a:Vector3,b:Vector3):
+	var start=.0
+	var finish=1.
+	if a.y>RIM:start=(a.y-RIM)/(a.y-b.y)
+	if b.y>RIM:finish=(RIM-a.y)/(b.y-a.y)
+	var count=maxi(1,ceili(a.distance_to(b)*(finish-start)/.24))
+	var left=start
+	for i in range(count+1):
+		var t=lerpf(start,finish,float(i)/count)
+		var p=a.lerp(b,t)
+		if p.y>=ground(Vector2(p.x,p.z))-.002:
+			left=t
+			continue
+		for j in 5:
+			var mid=(left+t)*.5
+			p=a.lerp(b,mid)
+			if p.y<ground(Vector2(p.x,p.z)):t=mid
+			else:left=mid
+		p=a.lerp(b,t)
+		var at=Vector2(p.x,p.z)
+		var dx=ground(at+Vector2.LEFT*.07)-ground(at+Vector2.RIGHT*.07)
+		var dz=ground(at+Vector2.UP*.07)-ground(at+Vector2.DOWN*.07)
+		return [p,Vector3(dx,.14,dz).normalized()]
+	return null
+
+static func seats(s,b):
+	for row in CRATERS:
+		var c=Vector2(row.x,row.y)
+		s.cover_tiles[s.cell(c)]=true
+		# A single small depression or several separated arcs. The common
+		# reservation index rejects close neighbours even across squads.
+		var n=8 if row.z>=2.5 else 1
+		for j in n:
+			var offset=Vector2.from_angle(TAU*j/n)*row.z*.355 if n>1 else Vector2.ZERO
+			var p=c+offset
+			if ground(p)>-.66:continue
+			var id=b.spots.size()
+			b.add(s,p,"弹坑",{},offset.normalized())
+			if id<b.spots.size():b.pits[id]=row
 
 # Earth-roofed log shelters. They interrupt lines of sight into the
 # approach and force decisions between the openings on either side.
 const SHELTERS=[[-48,-18,5.2,9.2],[-33,1,5.1,7.7],[-48,21,5.2,9.6],
-	[-24,-8,4.6,6.7],[-27,21,5.1,5.6],[-13,-17,5.3,8.4],[-10,15,5.0,9.8]]
-const TURNS={"0":-.22,"1":.19,"2":-.28,"3":.31,"4":-.29,"5":.13,"6":-.19}
+	[-24,-8,4.6,6.7],[-27,21,5.1,5.6],[-13,-17,5.3,8.4],[-10,15,5.0,9.8],
+	[-33,-33,9.6,5.2],[-34,33,9.1,5.3],[-15,-31,7.5,4.6],[-16,31,7.5,4.6],
+	[-3,-37,12.6,4.2],[-2,36.6,11.4,4.5],[-45,-30.5,6.7,7.8],[-47,32,5.3,8.4]]
+const TURNS={"0":-.22,"1":.19,"2":-.28,"3":.31,"4":-.29,"5":.13,"6":-.19,"7":.11,"8":-.17,"9":-.25,"10":.18,"11":.055,"12":-.064,"13":.21,"14":-.14}

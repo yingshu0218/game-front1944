@@ -100,7 +100,7 @@ func start(m,kind:int,t:int,span:int):
 # postpone the next look without replaying the initial flinch.
 static func under_cover(s,u,m)->bool:
 	if not u.auto or not m.settled or m.seat<0 or m.avoiding() or m.preference!=s.Pose.FREE:return false
-	if not (s.behavior.bounds.has(m.seat) or s.behavior.corner.exits.has(m.seat)):return false
+	if not (s.behavior.low_cover(m.seat) or s.behavior.corner.exits.has(m.seat)):return false
 	if not s.behavior.faces(m,m.near_from):return false
 	var t=s.tick
 	var hidden=t<m.hide_until

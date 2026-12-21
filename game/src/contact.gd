@@ -183,6 +183,7 @@ static func infantry_quality(d:float,reach:float)->float:
 	return (1.-.49*f*f)*(1.-.54*edge)
 
 func release(m,t:int):
+	m.pressing=false
 	m.sight_ticks=0
 	m.mark=NONE
 	m.watching=NONE
@@ -210,6 +211,14 @@ func update_focus(s,u,m,i,allow,reach):
 	if tag==NONE:return
 	var p=point(s,u.team,tag,Corner.origin(s,m))
 	var steady=m.tracking_step or (m.stride<.15 and m.at.distance_squared_to(m.prev)<.005) or (m.lift>.8 and m.action.keep_line(s,u,m))
+	# Finish only the burst that was already under way when the opponent
+	# ducked. Keep the last visible point fixed, never the hidden actor.
+	m.pressing=false
+	if not p.is_finite() and allow and steady and Relay.in_burst(s,m) and s.Assault.gun(s,m) and s.Assault.applies(s,u):
+		var target=actors.get(tag)
+		if target and s.Coordination.standing(target) and s.tick-m.fired<=3 and m.aim_at.is_finite() and m.at.distance_squared_to(m.prev)<.0016:
+			p=m.aim_at
+			m.pressing=true
 	var valid=allow and p.is_finite() and legal(s,Corner.origin(s,m),p,reach)
 	if not valid or (resting and not steady):
 		if not resting and s.tick<m.until and m.sequence_left>0:interrupted+=1
@@ -339,6 +348,9 @@ func advance(s,u):
 			var salt=s.rng.randi_range(0,39)
 			var pick=m.rival if nearby else m.cover_mark
 			if m.cover_mark!=NONE and m.at.distance_squared_to(m.rival_pos)>=15.*15.:pick=m.cover_mark
+			if m.cover_mark==NONE and s.Assault.gun(s,m) and s.Assault.applies(s,u) and (not nearby or origin.distance_squared_to(m.rival_pos)>18.*18.):
+				var report=s.Assault.threat(s,u,m,origin,reach)
+				if report>=0:pick=report
 			# One idle shooter can take the report during a normal scan.
 			# Do not redirect an existing burst, watch or local threat.
 			if pick==NONE and u.link.assigned<0 and u.link.reported>=0 and m.at.distance_squared_to(m.prev)<.003:
@@ -433,6 +445,7 @@ func advance(s,u):
 		# tracking, but needs to plant both feet before releasing a shot.
 		if dist>Gear.FIELD and velocity>.0016:continue
 		if velocity>.0016:
+			if s.Assault.gun(s,m) and s.Assault.applies(s,u):continue
 			if u.relay.active and (not m.tracking_step or velocity>.026):continue
 			if u.alive>1 and velocity>.0676:continue
 			if u.relay.rolling_until>=s.tick and u.relay.rolling_id!=i:continue
@@ -444,11 +457,13 @@ func advance(s,u):
 		var pose=lerpf(m.motion.x,2.58,m.motion.y)
 		var tip=Landing.muzzle(s,m,origin,dist,pose)
 		var target=actors[m.mark]
-		var height=target_height(m.mark)
-		var cap=s.walls.support(target)
+		var height=1.04 if m.pressing else target_height(m.mark)
+		var cap=.0 if m.pressing else s.walls.support(target)
 		if cap>.0:height=maxf(height,cap+.16-s.site.ground(target.at))
 		var level=height
-		if dist<=Landing.DIRECT:
+		if m.pressing:
+			if Landing.masked(s,tip,m.aim_at,origin):level=-1.
+		elif dist<=Landing.DIRECT:
 			level=Landing.visible_level(s,origin,tip,m.aim_at,height,target.motion.y)
 		elif Landing.masked(s,tip,m.aim_at,origin):
 			level=-1.
@@ -501,6 +516,16 @@ func fire_round(s,u,m,origin,pose,tip,dist,reach,height,level):
 	m.exchanges+=1
 	rounds[u.team]+=1
 	actions[u.team][m.kit]+=1
+	if m.pressing:
+		# The round uses the same ammunition, collision sweep, tracer, audio
+		# and near-miss pressure as any other miss. No hidden damage roll.
+		var offset=origin.direction_to(m.aim_at).orthogonal()*s.rng.randf_range(-.84,.84)
+		var p=m.aim_at+offset
+		var strike=Vector4(p.x,.045,p.y,Landing.FLOOR)
+		var flight=Landing.flight(s,m,tip,strike)
+		strike=Vector4(flight.end.x,flight.end.y,flight.end.z,flight.surface)
+		s.events.append(["shot",origin,m.aim_at,u.team,pose,false,s.tick,m.kit,m.series_step,m.identity,NONE,strike,flight,m.ammo==0])
+		return
 	var quality=infantry_quality(dist,reach)
 	var bias=(.56+.0044*u.morale)*quality
 	var score=hit_score(m.kit,bias,dist)

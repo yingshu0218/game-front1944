@@ -25,6 +25,7 @@ var reroutes=0
 var previous_slot=Vector2.INF
 var last_notice=-100
 var catch_up=false
+var wing=0
 
 static func at_post(s,p:Vector2) -> int:
 	for i in s.POSTS.size():
@@ -79,6 +80,8 @@ func choose_slot(s,u) -> Vector2:
 	var back=(s.HOMES[u.team]-center).normalized() if post>=0 else (u.pos-center).normalized()
 	var side=Vector2.DOWN if post>=0 else back.orthogonal()
 	var desired=center+back*radius*(.84 if u.lane==1 else .67)+side*(u.lane-1)*radius*.56
+	if s.Assault.applies(s,u) and u.lane!=1:
+		desired=center+Vector2(.3,signi(u.lane-1)*.8)*radius
 	for j in 193:
 		var r=.0 if j==0 else radius*(.9-.16*int((j-1)/48))
 		var p=center+Vector2.from_angle(float(j%48)*TAU/48.)*r
@@ -113,6 +116,8 @@ func approach(s,u,q,path):
 # the opposing side see the original grid immediately after this query.
 func corridor(s,u,q,path):
 	if direct or defending or path.size()<5:return path
+	if s.Assault.applies(s,u) and u.lane!=1:
+		return s.Assault.route(s,u,q,path)
 	var ordinary=approach(s,u,q,path)
 	var cost={}
 	for ally in s.groups[u.team]:
@@ -267,9 +272,10 @@ func observe(s,u):
 	elif secured:stage="防守交火" if u.contact or opposed else "守卫中"
 	elif entered:stage="争夺中" if opposed else "占领中"
 	elif u.relay.linking:stage="分批进入" if u.relay.closing else "接应后队"
-	elif u.link.hold:stage=u.link.role
+	elif u.link.hold:stage="机枪压制" if s.Assault.applies(s,u) and s.Assault.providing(s,u) else u.link.role
 	elif catch_up:stage="进入区域"
 	elif u.contact_hold:stage="隐蔽观察"
+	elif wing!=0:stage="北侧迂回" if wing<0 else "南侧迂回"
 	elif u.link.role!="":stage=u.link.role
 	elif u.relay.active:stage="交替前进" if u.relay.started else "掩护就位"
 	elif u.contact:stage="接敌中"

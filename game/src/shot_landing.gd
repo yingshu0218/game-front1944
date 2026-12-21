@@ -102,7 +102,12 @@ static func sample(s,origin:Vector2,focus:Vector2,score:float,draw:float,key:int
 static func shield(s,target,tip:Vector3):
 	var level=lerpf(lerpf(.83,.57,target.motion.x),.23,target.motion.y)
 	var p=Vector3(target.at.x,level+s.site.ground(target.at),target.at.y)
-	return s.grenades.obstruction(p,p.move_toward(tip,2.42))
+	# A crouched soldier on the far side of a basin may be more than
+	# a wall clearance away from the lip facing the shooter.
+	var reach=2.42
+	if s.behavior.pits.has(target.seat):
+		reach=maxf(reach,s.behavior.pits[target.seat].z*1.6)
+	return s.grenades.obstruction(p,p.move_toward(tip,reach))
 
 static func exposure(target,material:int)->float:
 	if material==Scenery.LEAVES:return .86

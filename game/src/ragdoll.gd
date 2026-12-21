@@ -50,6 +50,10 @@ var forward=Vector3.RIGHT
 var side_axis=Vector3.BACK
 var pickup_tick=-1
 var gun=true
+var spin=.0
+var roll=.0
+var roll_samples=PackedFloat32Array()
+var gun_contact=false
 var first_touch=-1
 var posture=Vector4.ZERO
 var incoming=Vector3.ZERO
@@ -123,7 +127,7 @@ func cache_geometry(s):
 				seen[item[0]]=true
 				var box=Collider.new(item)
 				if box.bounds.grow(9.).has_point(x[PELVIS]):boxes.append(box)
-	low_ground=origin.x>=-41. and origin.x<20. and absf(origin.y)<47.
+	low_ground=origin.x>=-90. and origin.x<28. and absf(origin.y)<54.
 	find_near()
 
 func find_near():
@@ -183,7 +187,8 @@ func seed_pose(m,phase:float):
 		for k in [CHEST,HEAD,PACK]:x[k].y+=lift*m.action.low.x
 		stock.y+=lift*m.action.low.x
 	stock+=Vector3(.058,-.223,.0)*(1.-aim)*(1.-prone)*(1.-m.action.low.x)
-	var bore=Vector3(1.,-.29*(1.-aim)*(1.-prone)*(1.-m.action.low.x),-.054).normalized()
+	var swing=sin(phase)*walk*(1.-aim)
+	var bore=Vector3(1.,-.29*(1.-aim)*(1.-prone)*(1.-m.action.low.x)+.093*swing,-.054+.22*swing+.095*m.peek).normalized()
 	x[STOCK]=stock
 	x[BARREL]=stock+bore*.995
 	for i in 2:
@@ -303,8 +308,47 @@ func start(s,m,pose:Vector4,offset:Vector3):
 		if i==struck:
 			v+=kick+Vector3.DOWN*(1.56 if m.wound_zone==Injury.LEG else .86)+side_axis*.55*sign0
 		prev[i]=x[i]-v*DT
-	samples.append(x.duplicate())
+	if gun:release_weapon(s,m,phase,rate,sign0)
+	save_pose()
 	support=0
+
+# The butt leaves the shoulder and the fore-end leaves the supporting
+# hand with different velocities. Calculate both around a common grip.
+# The two endpoints remain linked by the existing weapon constraint.
+func release_weapon(s,m,phase:float,rate:float,side:float):
+	var bore=x[STOCK].direction_to(x[BARREL])
+	var carried=1.-clampf(m.lift,.0,1.)
+	var swing=clampf(cos(phase)*rate*.075*m.walking.x,-1.,1.)
+	var turn=clampf(angle_difference(m.old_heading,m.heading)/s.STEP,-2.1,2.1)
+	var lift=clampf((m.lift-m.old_lift)/s.STEP,-2.,2.)
+	var heavy=m.kit==s.Roster.US_SUPPORT or m.kit==s.Roster.SUPPORT
+	var agility=.62 if heavy else (.83 if m.kit==s.Roster.AUTO else 1.)
+	var arm=m.wound_zone in [Injury.ARM,Injury.SHOULDER]
+	var lateral=incoming.dot(side_axis)*m.hit_weight
+	# Phase and the hand that lets go first vary with the hit, not with
+	# render frame rate, and consume none of the combat random sequence.
+	var grip=float((hash(Vector3i(m.identity,m.hit_tick,m.wound_zone))>>10)&1023)/511.5-1.
+	var twist=side*(1.16 if arm else .54)+1.98*grip+.68*lateral+.85*swing
+	var yaw_rate=turn+twist*agility
+	var tip_rate=(.46*lift-.89*side+.74*swing-1.18*carried)*agility
+	var delta=side_axis*yaw_rate+Vector3.UP*tip_rate
+	delta-=bore*delta.dot(bore)
+	var release=speed+side_axis*(.52*twist+.23*turn)+incoming*(.15*m.hit_weight)
+	release+=Vector3.UP*(.28*lift-.44+.38*swing)+facing*(.28*carried)
+	prev[STOCK]=x[STOCK]-(release-.43*delta)*DT
+	prev[BARREL]=x[BARREL]-(release+.57*delta)*DT
+	spin=clampf(2.17*twist+.61*swing,-6.,6.)*agility
+	roll=.13*m.peek+.085*swing
+
+func save_pose():
+	samples.append(x.duplicate())
+	roll_samples.append(roll)
+
+func weapon_roll(alpha:float)->float:
+	var t=clampf(alpha,.0,1.)*(roll_samples.size()-1)
+	var k=int(t)
+	return lerpf(roll_samples[k],roll_samples[mini(k+1,roll_samples.size()-1)],t-k)
+
 
 func constrain(a:int,b:int,span:float,stiffness:float):
 	var d=x[b]-x[a]
@@ -410,6 +454,7 @@ func contact(i:int,correction:Vector3,initial:bool,wall:bool):
 	x[i]+=correction
 	if initial:
 		return
+	if i>=STOCK:gun_contact=true
 	if wall:
 		obstacle_contacts+=1
 		obstacle_mask|=1<<i
@@ -469,6 +514,7 @@ func cushion():
 		prev[i]=x[i]-damped
 
 func substep():
+	gun_contact=false
 	steps+=1
 	support=0
 	if steps%5==1:find_near()
@@ -480,6 +526,15 @@ func substep():
 	for iteration in ITERATIONS:
 		articulate()
 		collide(false)
+	if gun:
+		roll+=spin*DT
+		spin*=.988
+		if gun_contact:
+			# A weapon touching the floor tips onto the nearer flat side.
+			# The wrist roll is independent of the muzzle's deflection.
+			var rest=PI*.5+PI*floorf(roll/PI)
+			roll=lerpf(roll,rest,.26)
+			spin*=.58
 	if braced>0 or support>0:
 		braced=maxi(0,braced-1)
 		cushion()
@@ -509,11 +564,12 @@ func advance(m,seconds:float):
 		return
 	residual+=live-before
 	samples.clear()
-	samples.append(x.duplicate())
+	roll_samples.clear()
+	save_pose()
 	while residual+.000001>=DT and not sleeping:
 		substep()
 		residual-=DT
-		samples.append(x.duplicate())
+		save_pose()
 	m.at=Vector2(x[PELVIS].x,x[PELVIS].z)
 
 func at(i:int,alpha:float)->Vector3:

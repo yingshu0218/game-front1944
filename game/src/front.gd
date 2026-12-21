@@ -140,8 +140,8 @@ func _ready():
 	field.material=paint("80804d")
 	season.margin=field.material
 	border.mesh=field
-	# Keep the distant snow plane below the lowest part of the trenches.
-	border.position.y=-.85
+	# Keep the distant snow plane below the trenches and the deepest crater floor.
+	border.position.y=-1.35
 	add_child(border)
 	env.background_mode=Environment.BG_COLOR
 	env.background_color=Color("c7c6af")
