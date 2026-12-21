@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode specular_disabled;
 uniform float winter=0.;
+uniform bool on_ridge=false;
 uniform sampler2D winter_data:filter_linear_mipmap,repeat_disable;
 uniform sampler2D earth: source_color,filter_linear_mipmap_anisotropic;
 uniform sampler2D ground_data:filter_linear_mipmap,repeat_disable;
@@ -42,9 +43,26 @@ void fragment(){
 	float chips=texture(grit,grain*.215).r-.5;
 	float drift=texture(grit,p*.00081+vec2(.0013,-.00068)*t).r;
 	float cloud=smoothstep(.22,.74,drift+.145*sin(.065*p.x+.045*p.y+t*.19));
+	if(on_ridge){
+		// Disturb the map-space contours at soil scale. Keep village
+		// paving, house shadows and the snow mask out of this field.
+		vec2 bend=vec2(clump+.58*detail,detail+.45*chips);
+		fields=texture(ground_data,UV+.0023*bend);
+		road=fields.r;
+		dark=fields.g;
+		scar=smoothstep(.045,.99,fields.a+detail*.31+chips*.147);
+		float dry=smoothstep(.055,.82,.46+1.04*clump+.49*detail+.09*sin(dot(p,vec2(.41,1.22))));
+		vec3 grass=mix(vec3(.289,.313,.205),vec3(.482,.412,.261),dry);
+		vec3 clay=mix(vec3(.269,.198,.144),vec3(.539,.414,.28),.68+clump+.51*chips);
+		base=mix(grass,clay,smoothstep(.06,.96,road+.39*detail+.19*chips));
+		// Craters are flat enough to walk over. Irregular wet earth
+		// at their centres and broken edges pick up the low sun.
+		road=max(road,scar);
+		base*=1.-smoothstep(.53,.99,scar)*.24;
+	}
 	float sun=(.742+.345*cloud)*skies.x+(.938+.124*cloud)*haze+.955*rain;
 	// Thin wet ruts follow the roads; darker earth and small worn cobbles in town.
-	float street=(1.-smoothstep(19.,33.,length(p*vec2(.86,1.56))))*road;
+	float street=on_ridge?0.:(1.-smoothstep(19.,33.,length(p*vec2(.86,1.56))))*road;
 	vec2 setts=vec2(p.x*2.39,p.y*3.93)+clump*.21+chips*.103;
 	setts.x+=mod(floor(setts.y),2.)*.5;
 	float stone=hash(floor(setts));
@@ -74,6 +92,7 @@ void fragment(){
 	float glint=clamp(.94-.696*sky+.13*shimmer+.18*detail,.0,1.1);
 	vec3 mirror=mix(vec3(.641,.76,.841),vec3(.97,.883,.704),haze)*glint;
 	base=mix(base,mirror,clamp(pools*(.31+.46*edge+.225*shimmer),.0,.925));
+	if(on_ridge)dark*=.69;
 	base*=1.-dark*mix(.255,.461,skies.x);
 	base*=mix(vec3(.913,.971,1.02),vec3(.99,1.,.945),skies.x)*sun;
 	vec3 cover_info=texture(winter_data,UV).rgb;
@@ -111,7 +130,7 @@ void fragment(){
 		pools=0.;
 	}else{
 		// The same contact field grounds walls and roots in summer.
-		base*=1.-.219*cover_info.b;
+		if(!on_ridge)base*=1.-.219*cover_info.b;
 		base*=mix(vec3(1.),vec3(.848,.915,1.084),dark*skies.x);
 		base=mix(base,vec3(.805,.697,.529),.063*road);
 	}
@@ -126,6 +145,6 @@ void fragment(){
     vec3 loc=world;
     float near_fire=min(min(distance(loc,vec3(-8.1,1.65,-10.65)),distance(loc,vec3(15.7,1.37,11.38))),min(distance(loc,vec3(-35.,2.1,-66.1)),distance(loc,vec3(6.6,1.37,73.))));
     float wick=time_field*11.+loc.y*.43;
-    float flame=(1.-smoothstep(.27,5.9,near_fire))*(.77+.13*sin(wick)+.092*sin(wick*1.683))*(1.-skies.y*.286);
+    float flame=on_ridge?0.:(1.-smoothstep(.27,5.9,near_fire))*(.77+.13*sin(wick)+.092*sin(wick*1.683))*(1.-skies.y*.286);
     EMISSION+=vec3(.784,.226,.041)*flame*flame;
 }

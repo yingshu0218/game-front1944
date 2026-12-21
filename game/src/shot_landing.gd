@@ -1,7 +1,6 @@
 extends RefCounted
 ## Event[2] is the aim, [11] the one resolved impact and [12] its flight.
 ## No retained actors, extra combat draws or camera-dependent outcomes.
-const Works=preload("res://src/fieldworks.gd")
 const Gear=preload("res://src/gear.gd")
 const Scenery=preload("res://src/grenades.gd")
 const Roster=preload("res://src/roster.gd")
@@ -102,7 +101,7 @@ static func sample(s,origin:Vector2,focus:Vector2,score:float,draw:float,key:int
 # This also covers someone without a reserved slot, e.g. a moving medic.
 static func shield(s,target,tip:Vector3):
 	var level=lerpf(lerpf(.83,.57,target.motion.x),.23,target.motion.y)
-	var p=Vector3(target.at.x,level+Works.ground(target.at),target.at.y)
+	var p=Vector3(target.at.x,level+s.site.ground(target.at),target.at.y)
 	return s.grenades.obstruction(p,p.move_toward(tip,2.42))
 
 static func exposure(target,material:int)->float:
@@ -128,14 +127,14 @@ static func muzzle(s,m,origin:Vector2,dist:float,pose:float)->Vector3:
 	var lead=1.48+[-.05,.069,-.26,-.434,.027,.156,-.35,.116,.0][m.kit]
 	var tip=origin+dir*minf(lead,dist*.54)-dir.orthogonal()*.13
 	var cap=s.walls.support(m)
-	return Vector3(tip.x,cap+.11 if cap>.0 else 1.72-.48*pose+Works.ground(m.at),tip.y)
+	return Vector3(tip.x,cap+.11 if cap>.0 else 1.72-.48*pose+s.site.ground(m.at),tip.y)
 
 # Find a visible point on the exposed figure. A low wall can hide
 # the chest while leaving the shoulders clear. Never raise the aim
 # arbitrarily to clear a wall or shoot past a covered muzzle.
 static func visible_level(s,origin:Vector2,tip:Vector3,aim:Vector2,level:float,prone:float)->float:
 	if s.grenades.obstruction(Vector3(origin.x,tip.y,origin.y),tip)!=null:return -1.
-	var center=Vector3(aim.x,level+Works.ground(aim),aim.y)
+	var center=Vector3(aim.x,level+s.site.ground(aim),aim.y)
 	if s.grenades.obstruction(tip,center)==null:return level
 	var above=lerpf(.21,.075,prone)
 	center.y+=above
@@ -163,9 +162,9 @@ static func carry_miss(s,f,aim:Vector2,level:float):
 			span=minf(span,(signf(travel[i])*s.HALF[i]-pass_by[i])/travel[i])
 	if span<=.1:return
 	var behind=pass_by+travel*span
-	var height=level+Works.ground(aim)+float((f.seed_value>>5)&255)*.0018-.21
-	f.shoulder=Vector3(pass_by.x,maxf(height,Works.ground(pass_by)+.12),pass_by.y)
-	f.end=Vector3(behind.x,.045+Works.ground(behind),behind.y)
+	var height=level+s.site.ground(aim)+float((f.seed_value>>5)&255)*.0018-.21
+	f.shoulder=Vector3(pass_by.x,maxf(height,s.site.ground(pass_by)+.12),pass_by.y)
+	f.end=Vector3(behind.x,.045+s.site.ground(behind),behind.y)
 
 # Sweep the actual path through the scene's 3D cover index. A solid
 # strike terminates even a shot initially on target.
@@ -178,7 +177,7 @@ static func flight(s,m,tip:Vector3,hit:Vector4,level:float=-1.)->Flight:
 	f.surface=int(hit.w)
 	f.muzzle=tip
 	f.end=Vector3(hit.x,hit.y,hit.z)
-	if hit.w!=WALL:f.end.y+=Works.ground(Vector2(hit.x,hit.z))
+	if hit.w!=WALL:f.end.y+=s.site.ground(Vector2(hit.x,hit.z))
 	var d=f.muzzle.distance_to(f.end)
 	var last=minf(d*.5,3.6+float((f.seed_value>>6)&255)*.031)
 	f.shoulder=f.muzzle.lerp(f.end,1.-last/maxf(.001,d))
@@ -209,7 +208,7 @@ static func flight(s,m,tip:Vector3,hit:Vector4,level:float=-1.)->Flight:
 		f.normal=(f.muzzle-f.end).normalized()
 		f.material=Scenery.HOUSE
 	elif hit.w==FLOOR:
-		f.end.y=.026+Works.ground(Vector2(f.end.x,f.end.z))
+		f.end.y=.026+s.site.ground(Vector2(f.end.x,f.end.z))
 	var up=f.muzzle.distance_to(f.rise)
 	var first=up+f.rise.distance_to(f.shoulder)
 	var total=first+f.shoulder.distance_to(f.end)

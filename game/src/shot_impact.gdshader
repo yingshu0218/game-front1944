@@ -84,12 +84,14 @@ void fragment(){
 	}else if(cue.x>4.5){
 		// Fine mist breaks apart in the air. Age is normalized separately
 		// for each of the overlapping lobes, not driven by wall time.
-		float turbulence=texture(grain,UV*.091+drift.yx+vec2(.042,-.022)*age).r-.5;
-		float r=length(p+vec2(n,f)*.29)+.54*turbulence+.24*n+.19*f;
-		float density=1.-smoothstep(.02,.947,r+.23*age);
-		float fade=smoothstep(.0,.071,age)*(1.-smoothstep(.086,1.,age));
-		ALBEDO=mix(vec3(.223,.016,.018),vec3(.53,.063,.046),clamp(.46+n+.65*turbulence,0.,1.));
-		ALPHA=density*fade*(.81-.098*(cue.x-5.))*clamp(.79+.49*f+.74*turbulence,.18,1.);
+		float turbulence=texture(grain,UV*.107+drift.yx+vec2(.047,-.029)*age).r-.5;
+		vec2 vapour=p+vec2(n,f)*(.16+.22*age);
+		float r=length(vapour)+.32*turbulence+.11*n+.12*f;
+		float density=1.-smoothstep(.03,.98,r+.116*age);
+		float fade=smoothstep(.0,.072,age)*(1.-smoothstep(.12,1.,age));
+		float gaps=smoothstep(-.53,.19,f*.56+n*.39+turbulence*.94+.18-age*.32);
+		ALBEDO=mix(vec3(.285,.029,.028),vec3(.63,.128,.086),clamp(.46+n+.67*turbulence,0.,1.));
+		ALPHA=density*fade*(.57-.075*(cue.x-5.))*mix(.31,1.,gaps);
 	}else{
 		float billow=texture(grain,UV*.047+drift.yx+vec2(.016,-.031)*age).r-.5;
 		float plume=cue.x<1.5?1.:0.;

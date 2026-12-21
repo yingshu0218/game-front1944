@@ -1,5 +1,5 @@
 extends Node3D
-const Field=preload("res://src/fieldworks.gd")
+var site=preload("res://src/fieldworks.gd")
 ## A finite number of real shot events, fixed draw batches. The same
 ## simulation clock drives travel, sound, debris, pause and single-step.
 const Landing=preload("res://src/shot_landing.gd")
@@ -60,7 +60,7 @@ func _ready():
 	var quad=QuadMesh.new()
 	quad.size=Vector2.ONE
 	traces=batch(quad,light,LIMIT)
-	clouds=batch(quad,dust,LIMIT*2)
+	clouds=batch(quad,dust,LIMIT*5)
 	chips=batch(BoxMesh.new(),grit,LIMIT*3,true)
 	scars=batch(quad,dust,LIMIT*2)
 	marks=batch(quad,dust,256)
@@ -115,7 +115,7 @@ func pool(who:int,at:Vector2,angle:float,stamp:float,anchor:Vector2,fallen:bool,
 	var axis=Vector2.from_angle(angle+(key-.5)*1.12)
 	var width=(2.54+.44*key) if fallen else (.74+.23*key)
 	var base=Basis(Vector3(axis.x,0.,axis.y)*width,Vector3(axis.y,0.,-axis.x)*width*.76,Vector3.UP)
-	marks.set_instance_transform(k,Transform3D(base,Vector3(at.x,Field.ground(at)+.021+.002*key,at.y)))
+	marks.set_instance_transform(k,Transform3D(base,Vector3(at.x,site.ground(at)+.021+.002*key,at.y)))
 	var p=Pool.new()
 	p.slot=k
 	p.start=stamp
@@ -137,7 +137,7 @@ func ground_mark(event):
 func fleck(at:Vector2,axis:Vector2,span:float,stamp:float,key:float):
 	var k=next_drop%drops.instance_count
 	var base=Basis(Vector3(axis.x,0.,axis.y)*span,Vector3(axis.y,0.,-axis.x)*span*.6,Vector3.UP)
-	drops.set_instance_transform(k,Transform3D(base,Vector3(at.x,Field.ground(at)+.025,at.y)))
+	drops.set_instance_transform(k,Transform3D(base,Vector3(at.x,site.ground(at)+.025,at.y)))
 	drops.set_instance_custom_data(k,Color(-2.,stamp,key,.93))
 	next_drop+=1
 	drops.visible_instance_count=mini(next_drop,drops.instance_count)
@@ -297,26 +297,31 @@ func fabric(path:Landing.Flight,age:float,seed0:float,lite:bool):
 		chips.set_instance_color(n,Color("554c3e") if i%2 else Color("aea692"))
 		chips.visible_instance_count=n+1
 
-# Short, directional mist. Each lobe expands and loses opacity as it
-# moves. Small heavy drops fall out of the cloud on ballistic paths.
-func mist(path:Landing.Flight,age:float,key:float,lite:bool):
-	if age>=.308 or path.surface!=Landing.ACTOR or path.hit_weight<=.0:return
+# The red haze starts at the actual wound when the projectile arrives.
+# At squad scale keep a small visible silhouette without magnifying drops.
+const MIST_TIME=.405
+func mist(path:Landing.Flight,age:float,key:float,lite:bool,zoom:float=8.):
+	if age<.0 or age>=MIST_TIME or path.surface!=Landing.ACTOR or path.hit_weight<=.0:return
 	var axis=path.muzzle.direction_to(path.end)
 	var side=axis.cross(Vector3.UP).normalized()
-	var energy=.50+.5*path.hit_weight
-	var origin=path.end+path.visual_offset-axis*.16+Vector3.UP*.047
+	var energy=.62+.38*path.hit_weight
+	var far=smoothstep(11.,76.,zoom)
+	var origin=path.end+path.visual_offset
 	for i in (2 if lite else 3):
-		var dt=age-.024*i
+		var dt=age-.019*i
 		if dt<.0:continue
-		var life=dt/(.231+.009*i+.009*key)
+		var life=dt/(.239+.014*i+.012*key+.109*far)
 		if life>=1.:continue
-		var offset=axis*(-.11 if i==0 else .115*i)
-		var jet=axis*(-.52 if i==0 else 1.02+.65*i)
-		jet+=side*(.64*key-.29+sin(i*3.75)*.61)+Vector3.UP*(.48+.25*i)
-		var p=origin+offset+jet*energy*dt*(1.-.51*life)-Vector3.UP*dt*dt*1.56
-		var size=energy*(.19+sqrt(life)*(.69+.22*key+.16*i))
-		cloud(path,p,size*1.19,size*.86,5+i,life,key+.31*i)
-	if lite or age>.296:return
+		# A puff on the entry side, a longer wisp carried by the shot
+		# and a fine fringe. Drag arrests them before the vapour disperses.
+		var travel=1.-exp(-7.4*dt)
+		var offset=[-.21,.18,.11][i]
+		var drift=axis*[-.27,.59,.38][i]+side*(.35*key-.17+.22*sin(3.84*i))
+		var pos=origin+axis*offset+drift*energy*travel
+		pos.y+=.07+.115*travel+(.31+.33*i)*dt-1.53*dt*dt
+		var size=(.27+sqrt(life)*(.94+.21*key+.15*i))*energy*(1.+.94*far)
+		cloud(path,pos,size*1.22,size*.94,5+i,life,key+.31*i)
+	if lite or age>.263:return
 	for i in 7:
 		var n=chips.visible_instance_count
 		if n>=chips.instance_count:return
@@ -324,9 +329,9 @@ func mist(path:Landing.Flight,age:float,key:float,lite:bool):
 		var spread=(bits&255)/127.5-1.
 		var up=((bits>>8)&255)/255.
 		var v=(axis*(.82+up*1.92)+side*spread*1.89+Vector3.UP*(1.44*up-.28))*energy
-		var p=path.end+age*(v-Vector3.UP*age*4.91)
-		if p.y<.028:continue
-		var r=.018*(1.-age/.30)
+		var p=origin+age*(v-Vector3.UP*age*4.91)
+		if p.y<site.ground(Vector2(p.x,p.z))+.028:continue
+		var r=.011*(1.-age/.264)
 		var basis=Basis(side*r,Vector3.UP*r,(v-Vector3.UP*age*9.82).normalized()*r*2.25)
 		chips.set_instance_transform(n,Transform3D(basis,p))
 		chips.set_instance_color(n,Color("78241e"))
@@ -438,5 +443,5 @@ func sync(view,clock:float):
 		if r.hit:
 			if view.zoom<31.:
 				fabric(path,elapsed,seed0,view.lite)
-				mist(path,elapsed,seed0,view.lite or view.zoom>17.)
+			mist(path,elapsed,seed0,view.lite or view.zoom>17.,view.zoom)
 		else:impact(view,path,elapsed,seed0)

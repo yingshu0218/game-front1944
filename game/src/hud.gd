@@ -151,22 +151,31 @@ func start_screen():
 	tx("WESTERN   FRONT",x+61,y-227,24,GOLD,TALL)
 	tx("西线",x-5,y-126,94,IV,BOLD)
 	tx("1944",x+199,y-123,136,GOLD,TALL)
-	var d=y-29
-	tx("圣弥村",x,d,32,IV,BOLD)
-	line(Vector2(x+118,d-12),Vector2(x+118,d+13),Color("d5dac784"),2.)
-	tx("村庄攻防战",x+140,d,25,IV)
-	tx("美军夺取村口并守住 20 秒，德军坚守 4 分钟",x,d+65,18,WEAK)
+	# The menu remains a single step. Switching maps previews real deployable troops.
 	for i in 2:
-		var a=x+193*i
-		draw_circle(Vector2(a+5,d+108),5,SIDES[i],true,-1.,true)
-		tx("%s  %d 人"%[("美军进攻" if i==0 else "德军防守"),app.s.initial[i]],a+20,d+108,18,SIDES[i],BOLD)
-	var r=Rect2(x,y+151,357,69)
+		var r=Rect2(x+220*i,y-48,210,78)
+		var hot=hit(["village","ridge"][i],r)
+		var chosen=app.scenario==i
+		var ink=GOLD if chosen else (IV if hot else WEAK)
+		box(r,Color("20302ef5") if chosen else (HOT if hot else DEEP),GOLD if chosen else Color("a5beb869"),2 if chosen else 1)
+		var a=r.position
+		if chosen:box(Rect2(a.x,a.y,5,78),GOLD)
+		tx(["圣弥村","灰岭"][i],a.x+19,a.y+24,24,ink,BOLD)
+		tx(["村庄攻防","阵地攻防"][i],a.x+20,a.y+54,16,IV if chosen else WEAK)
+		box(Rect2(a.x+164,a.y+15,28,26),Color.TRANSPARENT,Color(ink,.45))
+		mid(str(i+1),a.x+178,a.y+28,17,ink,TALL)
+	tx("美军占领%s并守住 20 秒，德军坚守 4 分钟"%app.s.site.TARGET,x,y+68,18,IV)
+	for i in 2:
+		var a=x+220*i
+		draw_circle(Vector2(a+5,y+109),5,SIDES[i],true,-1.,true)
+		tx("%s  %d 人"%[("美军进攻" if i==0 else "德军防守"),app.s.initial[i]],a+20,y+109,18,SIDES[i],BOLD)
+	var r=Rect2(x,y+153,430,68)
 	var hot=hit("play",r)
 	box(r,PALE if hot else GOLD)
-	poly([0,-9,14,0,0,9],INK,Vector2(x+29,y+185))
-	tx("开始攻防战",x+64,y+185,24,INK,BOLD)
-	box(Rect2(x+267,y+172,68,27),Color.TRANSPARENT,Color("22281877"),1.)
-	mid("ENTER",x+301,y+185,18,INK,TALL)
+	poly([0,-9,14,0,0,9],INK,Vector2(x+27,y+187))
+	tx("开始攻防战",x+62,y+187,24,INK,BOLD)
+	box(Rect2(x+337,y+173,68,28),Color.TRANSPARENT,Color("22281877"),1.)
+	mid("ENTER",x+371,y+187,18,INK,TALL)
 	tx("单机    /    "+str(ProjectSettings.get_setting("application/config/version")),x,h-43,15,Color("d6d8caac"),BOLD)
 
 func objective():
@@ -185,7 +194,7 @@ func objective():
 	b.y-=40.
 	if b.y>108 and b.y<h-145:
 		box(Rect2(b.x-37,b.y-16,74,29),DEEP,col)
-		mid("村口",b.x,b.y-1,15,col)
+		mid(s.site.TARGET,b.x,b.y-1,15,col)
 	var u=app.unit()
 	if u.mission and u.mission.post<0:
 		var target=f.project(u.mission.center)
@@ -311,12 +320,12 @@ func header():
 		var a=x+18 if t==0 else x+382
 		tx(NAMES[t]+("进攻" if t==0 else "防守"),a,37,16,col,BOLD)
 		tx("%d 人"%s.troops[t],a+72,37,16,IV,BOLD)
-		right(("%d/%d秒"%[int(points),int(Model.HOLD_TIME)]) if t==0 else "村口%d人"%s.heads[t][0],a+174,37,13,WEAK)
+		right(("%d/%d秒"%[int(points),int(Model.HOLD_TIME)]) if t==0 else "%s%d人"%[s.site.TARGET,s.heads[t][0]],a+174,37,13,WEAK)
 		box(Rect2(a,58,170,4),Color("3c4b4a"))
 		box(Rect2(a,58,170*clampf(points/(Model.HOLD_TIME if t==0 else Model.FIGHT_TIME),0.,1.),4),col)
 	mid(clock_text(ceilf(maxf(.0,Model.FIGHT_TIME-s.age))),center,35,24,IV,TALL)
 	var contested=s.heads[0][0]>0 and s.heads[1][0]>0
-	mid("争夺村口" if contested or owner<0 else ["美军占领","德军驻守"][owner],center,60,14,GOLD if contested or owner<0 else SIDES[owner])
+	mid("争夺"+s.site.TARGET if contested or owner<0 else ["美军占领","德军驻守"][owner],center,60,14,GOLD if contested or owner<0 else SIDES[owner])
 	tab("speed",app.SPEED_TEXT[app.speed],Rect2(w-282,22,76,42))
 	tab("step","单步",Rect2(w-200,22,68,42))
 	tab("pause","继续" if app.paused else "暂停",Rect2(w-126,22,103,42),app.paused)
@@ -398,7 +407,7 @@ func roster():
 		box(rect,HOT if selected or hot else DEEP,GOLD if selected else LINE)
 		mid(labels[i],rect.get_center().x,y+22,17,PALE if selected else IV)
 		mid(hints[i],rect.get_center().x,y+46,14,WEAK,REG)
-	var help="1–4 选队    Tab 换阵营    右键指定目标    Shift + 右键防守    N 取消目标    B 返回村口    Z 看射姿    C 看战术    T 变速"
+	var help="1–4 选队    Tab 换阵营    右键指定目标    Shift + 右键防守    N 取消目标    B 返回"+app.s.site.TARGET+"    Z 看射姿    C 看战术    T 变速"
 	if app.individual and app.squad!=3:help="[   ] 切换队员      右键单独派出      Shift + 右键防守      N 取消目标      Z 看射姿      C 看战术      回车切换镜头      空格暂停"
 	if app.panel.opened:help="点选士兵或勾选名单     右键派出所选人员     Shift + 右键防守     N 取消目标     Home 全景     空格暂停     Esc 取消选择"
 	mid(help,w*.5,h-20,15,IV,REG)

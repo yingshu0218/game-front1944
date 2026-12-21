@@ -23,14 +23,14 @@ const SECTIONS=[
 const SIZE=Vector2(1.08,4.15)
 
 static func index_scene(s):
-	for site in SECTIONS:
+	for site in s.roadside:
 		var point=Vector2(site.x,site.y)
 		var r=Rect2(point-SIZE*.5,SIZE)
 		s._mark(r.grow(1.63),false)
 		s._mark(r.grow(.25),true)
 
 static func seats(s,b,unique):
-	for site in SECTIONS:
+	for site in s.roadside:
 		var point=Vector2(site.x,site.y)
 		var r=Rect2(point-SIZE*.5,SIZE)
 		for side in [-1.,1.]:
@@ -45,13 +45,13 @@ static func piece(tool,box,p:Vector3,size:Vector3,tint:Color,yaw=.0):
 		tool.set_normal(basis*box[Mesh.ARRAY_NORMAL][i])
 		tool.add_vertex(p+basis*(box[Mesh.ARRAY_VERTEX][i]*size))
 
-static func build():
+static func build(piles=SECTIONS):
 	var tool=SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var box=BoxMesh.new().get_mesh_arrays()
 	var rng=RandomNumberGenerator.new()
 	rng.seed=9381
-	for site in SECTIONS:
+	for site in piles:
 		var pt=Vector3(site.x,0.,site.y)
 		piece(tool,box,pt+Vector3.UP*.018,Vector3(1.22,.038,4.31),Color("403a30"))
 		if site.z:

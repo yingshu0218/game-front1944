@@ -61,15 +61,15 @@ var lite=false
 var pixel_view=false
 var direct=Vector2.ZERO
 var vfx_rng=RandomNumberGenerator.new()
-func _ready():
-	vfx_rng.seed=1944
-	var scene=preload("res://assets/bocage.glb").instantiate()
-	add_child(scene)
-	var ornament=preload("res://assets/trim.glb").instantiate()
-	add_child(ornament)
-	ornament.add_child(preload("res://src/roadside.gd").build())
-	ornament.add_child(FieldMesh.new().build())
-	for component in scene.get_children()+ornament.get_children():
+var village=Node3D.new()
+var ridge=Node3D.new()
+var soil=MeshInstance3D.new()
+var village_ground
+var ridge_ground
+var ridge_data
+
+func prepare_materials(components,open_field:bool):
+	for component in components:
 		if component.name=="Orchard":season.orchard=component
 		var detail=ShaderMaterial.new()
 		detail.shader=preload("res://src/stipple.gdshader")
@@ -80,10 +80,45 @@ func _ready():
 		detail.set_shader_parameter("village",component.name in ["Masonry","GardenWalls","Rail","Debris","Trim"])
 		detail.set_shader_parameter("leaves",1. if component.name in ["Bocage","Orchard","Meadow","Verge"] else 0.)
 		component.material_override=detail
+		detail.set_shader_parameter("on_ridge",open_field)
 		cutaways.append(detail)
 		if component.name in ["Bocage","Orchard","Meadow","Verge"]:breezes.append(detail)
-		component.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var soil=MeshInstance3D.new()
+		component.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_ON if open_field else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func select_terrain(s):
+	var field_battle=s.scenario==Model.RIDGE
+	if field_battle and not ridge_ground:
+		var maker=preload("res://src/ridge_mesh.gd").new()
+		ridge.add_child(maker.build(s))
+		ridge.add_child(preload("res://src/roadside.gd").build(s.roadside))
+		ridge.add_child(FieldMesh.new().build(s.site))
+		prepare_materials(ridge.get_children(),true)
+		ridge_ground=FieldMesh.terrain(s.site)
+		ridge_ground.surface_set_material(0,soil_mat)
+		ridge_data=ImageTexture.create_from_image(maker.soil)
+	village.visible=not field_battle
+	ridge.visible=field_battle
+	soil.mesh=ridge_ground if field_battle else village_ground
+	soil_mat.set_shader_parameter("ground_data",ridge_data if field_battle else preload("res://assets/ground_data.png"))
+	soil_mat.set_shader_parameter("on_ridge",field_battle)
+	meadow.shader.set_shader_parameter("on_ridge",field_battle)
+	meadow.shader.set_shader_parameter("earth",ridge_data if field_battle else preload("res://assets/earth.jpg"))
+	tracks.site=s.site
+	bursts.fire.site=s.site
+	season.apply(self,not field_battle)
+
+func _ready():
+	vfx_rng.seed=1944
+	add_child(village)
+	add_child(ridge)
+	ridge.visible=false
+	var scene=preload("res://assets/bocage.glb").instantiate()
+	village.add_child(scene)
+	var ornament=preload("res://assets/trim.glb").instantiate()
+	village.add_child(ornament)
+	ornament.add_child(preload("res://src/roadside.gd").build())
+	ornament.add_child(FieldMesh.new().build())
+	prepare_materials(scene.get_children()+ornament.get_children(),false)
 	var plane=FieldMesh.terrain()
 	soil_mat.shader=preload("res://src/loam.gdshader")
 	soil_mat.set_shader_parameter("winter_data",preload("res://assets/winter_data.png"))
@@ -91,6 +126,7 @@ func _ready():
 	soil_mat.set_shader_parameter("earth",preload("res://assets/earth.jpg"))
 	plane.surface_set_material(0,soil_mat)
 	soil_mat.set_shader_parameter("grit",preload("res://assets/mottle.png"))
+	village_ground=plane
 	soil.mesh=plane
 	soil.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(soil)
@@ -268,6 +304,7 @@ func reset(s):
 	puffs.clear()
 	menu=false
 	model=s
+	select_terrain(s)
 	target_zoom=64.
 	target_yaw=.0
 	zoom=target_zoom
@@ -352,7 +389,7 @@ func helmet(member):
 	var head=portrait_height(shape,member)
 	var lean=lerpf(member.was_peek,member.peek,saved_alpha)
 	var offset=Vector2(head.x,.29*lean).rotated(member.visible_heading(saved_alpha))
-	var y=head.y+Model.Works.ground(at)+lerpf(member.was_arc.y,member.arc.y,saved_alpha)+.335
+	var y=head.y+model.site.ground(at)+lerpf(member.was_arc.y,member.arc.y,saved_alpha)+.335
 	return project(at+offset,y)
 
 func set_view(dt):
@@ -363,6 +400,10 @@ func set_view(dt):
 		yaw=-.74+sin(movie_time*.134)*.052
 		tilt=.37+sin(movie_time*.11)*.012
 		zoom=3.75
+		if model.scenario==Model.RIDGE:
+			yaw=-1.03+sin(movie_time*.12)*.055
+			tilt=.41+sin(movie_time*.11)*.012
+			zoom=4.65
 		focus=subject.at-Vector2.from_angle(-yaw)*(zoom*get_viewport().get_visible_rect().size.aspect()*.19)
 		focus_height=.85
 		env.fog_depth_begin=172
@@ -392,7 +433,7 @@ func set_view(dt):
 				focus=focus.lerp(at,1.-exp(-dt*52.))
 			else:
 				focus=focus.lerp(at,1.-exp(-dt*17.))
-			follow_height+=Model.Works.ground(actor.visible_at(saved_alpha))
+			follow_height+=model.site.ground(actor.visible_at(saved_alpha))
 			follow_height+=lerpf(actor.was_arc.y,actor.arc.y,saved_alpha)*.77
 			if actor.body!=null:
 				var physical=actor.body

@@ -59,8 +59,8 @@ func add(r:Rect2,height:float,kind:int,house=null):
 			tiles[k].append([box,kind,house])
 
 func index_scene(s):
-	for r in s.blockers:add(r,11.,HOUSE,s.sight.turned.get(r))
-	for site in Road.SECTIONS:
+	for r in s.blockers:add(r,2.85 if s.scenario==s.RIDGE else 11.,HOUSE,s.sight.turned.get(r))
+	for site in s.roadside:
 		add(Rect2(Vector2(site.x,site.y)-Road.SIZE*.5,Road.SIZE),1.198 if site.z==0 else 1.074,STONE if site.z==0 else TIMBER)
 	for item in s.land.shelter:
 		var p=Vector2(item[0],item[1])
@@ -121,13 +121,13 @@ func launch(s,u,m,aim:Vector2)->Flight:
 	g.due=s.tick+FUSE
 	var dir=m.at.direction_to(aim)
 	var from=m.at+dir*.46-dir.orthogonal()*.25
-	var high=lerpf(1.94-.43*m.motion.x,.85,m.motion.y)+s.Works.ground(m.at)
+	var high=lerpf(1.94-.43*m.motion.x,.85,m.motion.y)+s.site.ground(m.at)
 	g.position=Vector3(from.x,high,from.y)
 	g.previous=g.position
 	var length=from.distance_to(aim)
 	var hang=1.09+.021*length
 	var speed=(aim-from)*.906/hang
-	g.velocity=Vector3(speed.x,(FLOOR+s.Works.ground(aim)-high)/hang+.5*PULL*hang,speed.y)
+	g.velocity=Vector3(speed.x,(FLOOR+s.site.ground(aim)-high)/hang+.5*PULL*hang,speed.y)
 	return g
 
 func fly(s,g:Flight,preview=false):
@@ -139,7 +139,7 @@ func fly(s,g:Flight,preview=false):
 		g.velocity.y-=PULL*dt
 		var hit=obstruction(g.position,next)
 		if hit==null and next.y<FLOOR:
-			var surface=FLOOR+s.Works.ground(Vector2(next.x,next.z))
+			var surface=FLOOR+s.site.ground(Vector2(next.x,next.z))
 			if next.y<surface:hit=[Vector3(next.x,surface,next.z),Vector3.UP,EARTH]
 		if hit==null:
 			g.position=next
@@ -168,7 +168,7 @@ func fly(s,g:Flight,preview=false):
 # intersects this path, even if a soldier is relying on another wall.
 func transmission(s,g:Flight,m)->float:
 	if not s.sight.clear(g.flat(),m.at):return .0
-	var center=Vector3(m.at.x,lerpf(1.02-.27*m.motion.x,.33,m.motion.y)+s.Works.ground(m.at),m.at.y)
+	var center=Vector3(m.at.x,lerpf(1.02-.27*m.motion.x,.33,m.motion.y)+s.site.ground(m.at),m.at.y)
 	var hit=obstruction(g.position,center)
 	if hit==null:return 1.
 	return [.0,.11,.31,.67,.0][hit[2]]

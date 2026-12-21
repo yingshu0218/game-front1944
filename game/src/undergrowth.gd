@@ -39,6 +39,7 @@ uniform vec2 center=vec2(0.);
 uniform float clock=0.;
 uniform float strength=1.;
 uniform float winter=0.;
+uniform bool on_ridge=false;
 uniform float rain=0.;
 uniform sampler2D pressure:repeat_enable,filter_linear;
 uniform sampler2D earth: source_color, filter_linear_mipmap;
@@ -49,6 +50,10 @@ void vertex(){
 	vec2 samplePoint=center+diff;
 	vec3 color=textureLod(earth,samplePoint/432.+.5,.0).rgb;
 	float dirt=smoothstep(.03,.111,color.r-color.g);
+	if(on_ridge){
+		dirt=max(color.r,color.g);
+		color=vec3(.324,.293,.125);
+	}
 	float patch=.8+.24*sin(dot(samplePoint,vec2(.91,2.14)))+.21*cos(dot(samplePoint,vec2(3.84,.77)));
 	float fade=(1.-smoothstep(10.,15.93,length(diff)))*strength*(1.-dirt*.991)*patch;
 	VERTEX.xz=samplePoint+(VERTEX.xz-origin)*fade;

@@ -107,7 +107,7 @@ func resolve(s,u,m,i):
 		if cap>.0:
 			# The pose is relative to the soldier's feet. The collision
 			# index stores the height of the parapet in world space.
-			level=cap-s.Works.ground(m.at)
+			level=cap-s.site.ground(m.at)
 			return MANTLE
 		# At the end of a wall or behind a hedge there is no usable
 		# top under the hands. Keep the current planted body pose.

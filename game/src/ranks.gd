@@ -152,7 +152,7 @@ func sync_litters(sim,alpha):
 		if not j.bed or not j.patient.on_bed or count>=128:continue
 		var m=j.patient
 		var center=m.prev.lerp(m.at,alpha)
-		var height=sim.Works.ground(center)+.194+.752*lerpf(m.old_height,m.height,alpha)
+		var height=sim.site.ground(center)+.194+.752*lerpf(m.old_height,m.height,alpha)
 		var tr=Transform3D(Basis(Vector3.UP,-j.axis.angle()),Vector3(center.x,height,center.y))
 		litters.set_instance_transform(count,tr)
 		count+=1
@@ -230,7 +230,7 @@ static func write_lip(data:PackedByteArray,w:int,sim,m,p:Vector2,yaw:float):
 	weight*=1.-smoothstep(lip.half,lip.half+.3,absf(delta.dot(lip.along)))
 	data[w]=roundi(255.*weight)
 	data[w+1]=127+roundi(127.*clampf(offset,-1.,1.))
-	data[w+2]=clampi(roundi(127.*(lip.height(p)-sim.Works.ground(p))),0,255)
+	data[w+2]=clampi(roundi(127.*(lip.height(p)-sim.site.ground(p))),0,255)
 
 # The outgoing and incoming clicks are four ticks from either end. Only
 # stretch the middle of the reach. Never rewind a paused reload between frames.
@@ -317,7 +317,7 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 			data[j+2]=-width*sn
 			data[j+3]=p.x
 			data[j+5]=1.14+float(id%9-4)*.009
-			data[j+7]=sim.Works.ground(p)+lerpf(m.was_arc.y,m.arc.y,alpha)+(.205 if m.on_bed else 0.)+.752*lerpf(m.old_height,m.height,alpha)
+			data[j+7]=sim.site.ground(p)+lerpf(m.was_arc.y,m.arc.y,alpha)+(.205 if m.on_bed else 0.)+.752*lerpf(m.old_height,m.height,alpha)
 			data[j+8]=width*sn
 			data[j+10]=width*c
 			data[j+11]=p.y

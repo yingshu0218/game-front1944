@@ -3,6 +3,7 @@ render_mode cull_disabled, specular_disabled;
 uniform sampler2D flecks: repeat_enable,filter_linear_mipmap;
 uniform float breeze=0.;
 uniform float winter=0.;
+uniform bool on_ridge=false;
 uniform float leaves=0.0;
 uniform bool meadow=false;
 uniform bool herb=false;
@@ -145,12 +146,20 @@ void fragment(){
 		float coarse=1.-smoothstep(.35,1.5,fwidth(lines.x)+fwidth(lines.y));
 		tint*=1.-stone_wall*coarse*(.109*lime+.084*h2(floor(lines))+.093*smoothstep(.1,.31,patch));
 	}
+	if(on_ridge){
+		// The cellars are dressed in dark timber, brushwood and soil.
+		tint=pow(max(tint,vec3(.001)),vec3(low_wall?1.24:1.74));
+		if(!low_wall){
+			float bark=texture(flecks,vec2(dot(world_pos.xz,vec2(.28,.23)),y*.051)).r;
+			tint*=vec3(1.07,.975,.86)*(.71+.49*bark+.29*tooth);
+		}
+	}
 	ALBEDO=tint;
 	EMISSION=bounce+vec3(.117,.056,.021)*warmth+vec3(1.,.315,.079)*pulse*.73;
 
     vec3 loc=world_pos;
     float near_fire=min(min(distance(loc,vec3(-8.1,1.65,-10.65)),distance(loc,vec3(15.7,1.37,11.38))),min(distance(loc,vec3(-35.,2.1,-66.1)),distance(loc,vec3(6.6,1.37,73.))));
     float wick=breeze*11.+loc.y*.43;
-    float flame=(1.-smoothstep(.27,5.9,near_fire))*(.77+.13*sin(wick)+.092*sin(wick*1.683))*(1.-skies.y*.286);
+    float flame=on_ridge?0.:(1.-smoothstep(.27,5.9,near_fire))*(.77+.13*sin(wick)+.092*sin(wick*1.683))*(1.-skies.y*.286);
     EMISSION+=vec3(.784,.226,.041)*flame*flame;
 }

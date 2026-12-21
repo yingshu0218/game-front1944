@@ -125,6 +125,9 @@ func step(dt):
 
 func update_view(view):
 	near_fire=100.
+	if view.model and view.model.scenario==view.model.RIDGE:
+		plumes.visible_instance_count=0
+		return
 	for p in FIRES:near_fire=minf(near_fire,Vector2(p.x,p.z).distance_to(view.focus))
 	plumes.visible_instance_count=(34 if view.lite else 54)*FIRES.size() if near_fire<view.zoom*1.78+29. else 0
 	veil.set_shader_parameter("time_field",view.skies.timer)

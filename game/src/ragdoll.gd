@@ -2,7 +2,7 @@ extends RefCounted
 ## A map-space articulated body. Each link is a distance constraint, each
 ## joint and the middle of each long segment can make independent contact.
 ## The solver is owned by the match, independent of render LOD and frame rate.
-const Works=preload("res://src/fieldworks.gd")
+var site=preload("res://src/fieldworks.gd")
 const Feet=preload("res://src/footing.gd")
 const Injury=preload("res://src/injury.gd")
 const Scenery=preload("res://src/grenades.gd")
@@ -123,7 +123,7 @@ func cache_geometry(s):
 				seen[item[0]]=true
 				var box=Collider.new(item)
 				if box.bounds.grow(9.).has_point(x[PELVIS]):boxes.append(box)
-	low_ground=origin.x>=-41. and origin.x<11. and absf(origin.y)<43.
+	low_ground=origin.x>=-41. and origin.x<20. and absf(origin.y)<47.
 	find_near()
 
 func find_near():
@@ -250,11 +250,12 @@ func start(s,m,pose:Vector4,offset:Vector3):
 	height=1.14+float(id%9-4)*.009
 	actor_yaw=m.heading
 	origin=m.at
+	site=s.site
 	flight=m.hit_delay*s.STEP
 	drift=Vector2(offset.x,offset.z)
 	posture=pose
 	gun=m.kit<s.Roster.BAG
-	var base=Vector3(origin.x,Works.ground(origin)+m.arc.y,origin.y)+offset
+	var base=Vector3(origin.x,site.ground(origin)+m.arc.y,origin.y)+offset
 	var yaw=Basis(Vector3.UP,-actor_yaw)
 	facing=yaw.x
 	forward=yaw.x
@@ -437,7 +438,7 @@ func collide(initial:bool):
 	for i in count:
 		var p=x[i]
 		var r:float=RADIUS[i]
-		var floor_y=Works.ground(Vector2(p.x,p.z)) if low_ground else .0
+		var floor_y=site.ground(Vector2(p.x,p.z)) if low_ground else .0
 		if p.y<floor_y+r:
 			contact(i,Vector3.UP*(floor_y+r-p.y),initial,false)
 		for b in near:

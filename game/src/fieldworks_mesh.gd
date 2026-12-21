@@ -10,10 +10,10 @@ var rng=RandomNumberGenerator.new()
 
 # Subdivide the plane only at the lip and base of the cuttings. Texture
 # coordinates remain those of the original 432 m plane, including the road.
-static func terrain():
+static func terrain(site=Site):
 	var xs=[-216.,216.]
 	var zs=[-216.,216.]
-	for r in Site.SECTIONS:
+	for r in site.SECTIONS:
 		if r.w<=0.:continue
 		var rect=Site.cut(r)
 		for x in [rect.position.x,rect.position.x+Site.EDGE,rect.end.x-Site.EDGE,rect.end.x]:
@@ -30,7 +30,7 @@ static func terrain():
 			var z=zs[j]
 			st.set_uv(Vector2(x,z)/432.+Vector2.ONE*.5)
 			st.set_normal(Vector3.UP)
-			st.add_vertex(Vector3(x,Site.ground(Vector2(x,z)),z))
+			st.add_vertex(Vector3(x,site.ground(Vector2(x,z)),z))
 			if i==0 or j==0:continue
 			var a=j*xs.size()+i
 			var b=a-xs.size()
@@ -114,12 +114,12 @@ func revetment(r:Vector4):
 		piece(Vector3(center.x+.69,-r.w+.11,z),Vector3(.39,.22,.51),Color("605738"))
 		for dx in [-.10,.10]:piece(Vector3(center.x+.69+dx,-r.w+.119,z),Vector3(.026,.24,.52),Color("423929"))
 
-func build():
+func build(site=Site):
 	# Index the box geometry as well as the bags so a single draw call
 	# includes both kinds of detail.
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	rng.seed=194406
-	for r in Site.SECTIONS:
+	for r in site.SECTIONS:
 		parapet(r)
 		if r.w>0.:revetment(r)
 	var node=MeshInstance3D.new()

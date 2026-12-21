@@ -162,15 +162,15 @@ func issue(s,u,officer,next:int):
 	spoken=CAPTION[kind]
 	if kind==DEFEND and u.mission and u.mission.contains(u.pos):
 		spoken="守住这里！"
-		if not u.detachment and u.lane>=0 and u.lane<s.Works.SECTORS.size() and u.mission.center==s.Works.SECTORS[u.lane]:
-			spoken=["守住北侧！","守住村口！","守住南侧！"][u.lane]
+		if not u.detachment and u.lane>=0 and u.lane<s.site.SECTORS.size() and u.mission.center==s.site.SECTORS[u.lane]:
+			spoken=["守住北侧！","守住"+s.site.TARGET+"！","守住南侧！"][u.lane]
 	if kind==EXPECT:
 		if u.link.blocked:spoken="保持距离！"
 		elif u.link.regroup_until>s.tick:spoken="接应后队！"
 		elif u.link.covering>=0:spoken="掩护友班！"
 	if kind==COVER and u.link.covering>=0:spoken="掩护友班！"
 	if kind==CONTACT and u.mission and u.mission.defending:spoken="注意来敌，守住！"
-	if kind==ADVANCE and u.mission and u.mission.post>=0:spoken="向村口推进！"
+	if kind==ADVANCE and u.mission and u.mission.post>=0:spoken="向"+s.site.TARGET+"推进！"
 	if kind==ENTER and u.link.breach:spoken="跟我突入！"
 	if relief:spoken="我接替，"+spoken
 	if kind in [BOUND,RELIEVE]:last_bound=u.relay.steps

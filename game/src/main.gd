@@ -1,5 +1,5 @@
 extends Node
-## One playable encounter. The menu frames the real initial roster at
+## The selected map previews its own initial roster at
 ## tick zero. The camera, overlays and sound never advance a second model.
 const Match=preload("res://src/simulation.gd")
 const Front=preload("res://src/front.gd")
@@ -30,6 +30,7 @@ var last_job_at=-100
 var accumulator=.0
 var after_step=false
 var runner=SEED
+var scenario=Match.VILLAGE
 var notice=""
 var notice_time=.0
 var dragging=false
@@ -221,7 +222,7 @@ func prepare():
 	clean=false
 	current_job=null
 	last_job_at=-100
-	s=Match.new()
+	s=Match.new(scenario)
 	s.start(runner)
 	f.direct=Vector2.ZERO
 	f.reset(s)
@@ -510,7 +511,7 @@ func regroup(ids,operation,point=Vector2.INF,defending=false):
 
 func assign(point,objective=false,defending=false):
 	if not point.is_finite() or absf(point.x)>MAX_ORDER.x or absf(point.y)>MAX_ORDER.y:
-		notify_user("请在村口附近指定目标")
+		notify_user("请在"+s.site.TARGET+"附近指定目标")
 		return
 	if panel.opened and panel.picked.is_empty() and not objective:
 		notify_user("请先点选要派出的步兵")
@@ -526,7 +527,7 @@ func assign(point,objective=false,defending=false):
 		regroup([f.actor.identity],Match.Formation.GROUP,point,defending)
 		return
 	if s.set_objective([unit()],point,team,unit().detachment>0 and not objective,defending)==1:
-		notify_user("已指定防区   B 返回村口" if defending else "已指定目标   "+unit().mission.title)
+		notify_user("已指定防区   B 返回"+s.site.TARGET if defending else "已指定目标   "+unit().mission.title)
 		cue(ORDER)
 	else:notify_user("该班暂时无法行动")
 
@@ -539,6 +540,12 @@ func handle(key):
 		return
 	if menu:
 		if key=="play":play()
+		elif key in ["village","ridge"]:
+			var next=Match.RIDGE if key=="ridge" else Match.VILLAGE
+			if scenario!=next:
+				scenario=next
+				cue(CLICK)
+				home()
 		return
 	if confirm!="":
 		if key=="yes":
@@ -671,7 +678,11 @@ func _process(delta):
 
 func keyboard(code):
 	if code==KEY_V:return "sound"
-	if menu:return "play" if code in [KEY_ENTER,KEY_KP_ENTER,KEY_SPACE] else ""
+	if menu:
+		if code in [KEY_1,KEY_KP_1]:return "village"
+		if code in [KEY_2,KEY_KP_2]:return "ridge"
+		if code in [KEY_LEFT,KEY_RIGHT,KEY_TAB]:return "ridge" if scenario==Match.VILLAGE else "village"
+		return "play" if code in [KEY_ENTER,KEY_KP_ENTER,KEY_SPACE] else ""
 	if confirm!="":
 		if code in [KEY_ENTER,KEY_KP_ENTER]:return "yes"
 		if code==KEY_ESCAPE:return "cancel"
@@ -791,6 +802,18 @@ func check_install():
 	handle("home")
 	handle("yes")
 	ok=ok and menu and s.tick==0 and s.units.size()==8
+	handle(keyboard(KEY_2))
+	ok=ok and menu and s.scenario==Match.RIDGE and f.ridge.visible and s.tick==0
+	handle(keyboard(KEY_ENTER))
+	for i in 64:_process(.1)
+	ok=ok and not menu and s.tick==64 and s.reflex.landings>0
+	handle("restart")
+	handle("yes")
+	ok=ok and s.scenario==Match.RIDGE and s.tick==0 and s.units.size()==8
+	handle("home")
+	handle("yes")
+	handle(keyboard(KEY_1))
+	ok=ok and menu and s.scenario==Match.VILLAGE and f.village.visible and not f.ridge.visible
 	print("West1944 ",ProjectSettings.get_setting("application/config/version")," encounter install ", "PASS" if ok else "FAIL")
 	silence()
 	await get_tree().create_timer(.25).timeout

@@ -3,6 +3,8 @@ extends RefCounted
 ## its north/south length and the depth of the fighting bay behind it.
 ## The same data drives terrain, collision, cover slots and deployment.
 const Footing=preload("res://src/footing.gd")
+const TITLE="圣弥村"
+const TARGET="村口"
 const SECTIONS=[
 	Vector4(-32,-17,7.8,.52),Vector4(-30,-10.3,5.7,0),Vector4(-28,-22.25,6.4,.52),
 	Vector4(-8,-3.8,5.7,0),Vector4(-8,3.8,5.7,0),Vector4(-2,0,7.4,.52),
@@ -31,7 +33,10 @@ static func cut(row:Vector4)->Rect2:
 
 static func ground(p:Vector2)->float:
 	if p.x< -32. or p.x>1.2 or absf(p.y)>33.:return .0
-	for row in SECTIONS:
+	return height_at(p,SECTIONS)
+
+static func height_at(p:Vector2,sections:Array)->float:
+	for row in sections:
 		if row.w<=0. or p.x<row.x+.28 or p.x>=row.x+.28+DEPTH:continue
 		var offset=p.x-row.x-.28
 		var along=row.z*.5+.31-absf(p.y-row.y)
@@ -39,7 +44,7 @@ static func ground(p:Vector2)->float:
 	return .0
 
 static func index_scene(s,centers):
-	for r in SECTIONS:
+	for r in s.site.SECTIONS:
 		var boundary=wall(r)
 		s._mark(boundary.grow(1.92),false)
 		s._mark(boundary.grow(.26),true)
@@ -48,15 +53,18 @@ static func index_scene(s,centers):
 		s.grenades.add(boundary,TOP-r.w,s.Grenades.EARTH)
 
 static func seats(s,b,unique):
-	for r in SECTIONS:
+	# Three starting works per platoon sector. The remaining trenches
+	# and parapets are available to troops of either side during play.
+	for i in s.site.SECTIONS.size():
+		var r=s.site.SECTIONS[i]
 		var boundary=wall(r)
 		var label=TRENCH if r.w>0. else BAGS
-		b.add_front(s,Vector2(r.x+STAND,r.y),Vector2.RIGHT,label,boundary,unique,true)
+		b.add_front(s,Vector2(r.x+STAND,r.y),Vector2.RIGHT,label,boundary,unique,i<s.site.SECTORS.size()*3)
 		b.add_front(s,Vector2(r.x-STAND,r.y),Vector2.LEFT,BAGS,boundary,unique)
 
 static func deploy(s,u):
-	s.set_objective([u],SECTORS[u.lane],u.team,false,true)
-	u.mission.title=["北侧防线","村口防线","南侧防线"][u.lane]
+	s.set_objective([u],s.site.SECTORS[u.lane],u.team,false,true)
+	u.mission.title=["北侧防线",s.site.TARGET+"防线","南侧防线"][u.lane]
 	for n in 9:
 		var m=u.people[DETAIL[u.lane][n]]
 		var id=s.behavior.garrison[u.lane*9+n]

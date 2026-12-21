@@ -446,7 +446,7 @@ func advance(s,u):
 		var target=actors[m.mark]
 		var height=target_height(m.mark)
 		var cap=s.walls.support(target)
-		if cap>.0:height=maxf(height,cap+.16-s.Works.ground(target.at))
+		if cap>.0:height=maxf(height,cap+.16-s.site.ground(target.at))
 		var level=height
 		if dist<=Landing.DIRECT:
 			level=Landing.visible_level(s,origin,tip,m.aim_at,height,target.motion.y)
@@ -534,7 +534,7 @@ func fire_round(s,u,m,origin,pose,tip,dist,reach,height,level):
 	person.notice_origin=origin
 	person.notice_until=s.tick+14
 	var local_hit=landing
-	local_hit.y-=s.Works.ground(person.at)
+	local_hit.y-=s.site.ground(person.at)
 	s.Injury.record(person,local_hit,m.aim_at,height)
 	# The same point drives the wound and its severity. A graze must
 	# still have a different outcome from a centred close hit.

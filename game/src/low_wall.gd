@@ -75,7 +75,7 @@ func add(p:Vector2,size:Vector2,width:float,tops:Array,climbable=true):
 
 func index_scene(s):
 	var centers={}
-	for site in Road.SECTIONS:
+	for site in s.roadside:
 		var p=Vector2(site.x,site.y)
 		# The solid timber piles have a usable top, but no crossing lane.
 		centers[p]=add(p,Road.SIZE,.53,[1.198]) if site.z==0 else add(p,Road.SIZE,.436,[1.074],false)
@@ -86,13 +86,14 @@ func index_scene(s):
 	return centers
 
 func bind_slots(s,centers):
+	# Mesh bounds and the navigation rectangle can round the same edge
+	# differently. Keep fractional trench centres on both sides of the lookup.
+	var indexed={}
+	for at in centers:indexed[Vector2i((at*1000.).round())]=centers[at]
 	for i in s.behavior.bounds:
 		var c=s.behavior.bounds[i].get_center()
-		var p=Vector2(c.x,c.z)
-		# Reconstructing a center from the two faces can leave a small
-		# float error. Map props are authored on whole grid coordinates.
-		if p.distance_squared_to(p.round())<.000001:p=p.round()
-		if centers.has(p):by_slot[i]=centers[p]
+		var key=Vector2i((Vector2(c.x,c.z)*1000.).round())
+		if indexed.has(key):by_slot[i]=indexed[key]
 
 func room_for_feet(p:Vector2,radius:float=RADIUS)->bool:
 	var local=nearby.get(Vector2i((p/CELL).floor()))

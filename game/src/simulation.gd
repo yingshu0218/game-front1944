@@ -31,14 +31,20 @@ const Gear=preload("res://src/gear.gd")
 const Contact=preload("res://src/contact.gd")
 var contact_system=Contact.new()
 var sight=preload("res://src/sight.gd").new()
-# The encounter has a single village square. The 4 stable entries per
+# Each map has one objective. The four stable entries per
 # side double as camera targets even if a whole squad is incapacitated.
 const STEP=.1
 const HALF=Vector2(144,108)
 const POSTS=[Vector2.ZERO]
-const LOCATIONS=["圣弥村"]
-const KEYS=["村口"]
-const HOMES=[Works.ATTACK[3],Vector2(80,0)]
+const Ridge=preload("res://src/ridgeline.gd")
+const Road=preload("res://src/roadside.gd")
+enum { VILLAGE, RIDGE }
+var scenario:int
+var site
+var roadside
+var HOMES
+var LOCATIONS
+var KEYS
 const FIGHT_TIME=240.
 const HOLD_TIME=20.
 var heads=[[0],[0]]
@@ -475,7 +481,13 @@ var blockers := []
 var serial := 0
 var land
 
-func _init():
+func _init(map_id:int=VILLAGE):
+	scenario=map_id
+	site=Ridge if scenario==RIDGE else Works
+	roadside=Ridge.TIMBER if scenario==RIDGE else Road.SECTIONS
+	LOCATIONS=[site.TITLE]
+	KEYS=[site.TARGET]
+	HOMES=[site.ATTACK[3],Vector2(80,0)]
 	grid.region = Rect2i(0,0,145,109)
 	grid.cell_size = Vector2(2,2)
 	grid.offset = -HALF
@@ -483,7 +495,10 @@ func _init():
 	grid.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
 	grid.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
 	grid.update()
-	land = JSON.parse_string(FileAccess.get_file_as_string("res://assets/land.json"))
+	if scenario==RIDGE:
+		land={"buildings":Ridge.SHELTERS,"turns":Ridge.TURNS,"trees":Ridge.STUMPS,"shelter":[]}
+	else:
+		land=JSON.parse_string(FileAccess.get_file_as_string("res://assets/land.json"))
 	for b in land.buildings:
 		var s = Vector2(b[2],b[3])
 		var rect = Rect2(Vector2(b[0],b[1])-s*.5,s)
@@ -498,7 +513,7 @@ func _init():
 	for t in land.trees:
 		cover_tiles[cell(Vector2(t[0],t[1]))] = true
 
-	preload("res://src/roadside.gd").index_scene(self)
+	Road.index_scene(self)
 	# Check building corners against the actual walls before indexing seats.
 	var wall_centers=walls.index_scene(self)
 	Works.index_scene(self,wall_centers)
@@ -546,7 +561,7 @@ func start(seed_value:int=194407):
 	rng.seed=seed_value
 	for team in 2:
 		for slot in 4:
-			var pos=Works.ATTACK[slot] if team==Roster.US else (Works.REAR if slot==3 else Works.SECTORS[slot])
+			var pos=site.ATTACK[slot] if team==Roster.US else (site.REAR if slot==3 else site.SECTORS[slot])
 			var u=spawn(team,Roster.AID if slot==3 else Roster.INF,pos,slot)
 			groups[team].append(u)
 			initial[team]+=u.people.size()
@@ -1389,7 +1404,7 @@ func finish_if_ready():
 		ended_by="步兵退出战斗"
 	elif score[0]+.0001>=HOLD_TIME:
 		winner=0
-		ended_by="美军占领村口"
+		ended_by="美军占领"+site.TARGET
 	elif age>=FIGHT_TIME:
 		winner=1
-		ended_by="美军未能按时占领村口"
+		ended_by="美军未能按时占领"+site.TARGET

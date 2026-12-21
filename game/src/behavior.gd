@@ -68,7 +68,7 @@ func add_front(s,p:Vector2,normal:Vector2,label:String,boundary:Rect2,unique,ini
 		var id=spots.size()
 		add(s,center,label,unique,normal,boundary,building,Front.Interval.new(face,lo,hi,center))
 		if posts.has(j):
-			assert(spots.size()==id+1,"Invalid village post at "+str(center))
+			assert(spots.size()==id+1,"Invalid starting post at "+str(center))
 			garrison.append(id)
 
 func index_scene(s):
