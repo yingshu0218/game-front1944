@@ -28,9 +28,11 @@ func exercise(s,u,m,form:int):
 	assert(is_equal_approx(m.impact_pose.x,start.x) and is_equal_approx(m.impact_pose.y,start.y))
 	assert(m.impact_lift==1.)
 	var duration=m.fall_ticks
-	if form==Shape.ELBOW:assert(duration in [8,9])
-	elif form==Shape.KNEES:assert(duration in [14,15])
-	else:assert(duration>=14 and duration<=17)
+	var to_contact=Sim.Response.contact_phase(m)*duration-m.hit_delay
+	if form==Shape.ELBOW:assert(to_contact>=2.4 and to_contact<=3.3)
+	elif form==Shape.KNEES:assert(to_contact>=3.3 and to_contact<=4.4)
+	else:assert(to_contact>=4.1 and to_contact<=7.)
+	assert(duration>=6 and duration<=13)
 	if m.lost:assert(m.fall>s.tick+duration)
 	var rng_before=s.rng.state
 	var spot=m.at

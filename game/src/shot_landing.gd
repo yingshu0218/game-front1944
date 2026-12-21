@@ -27,6 +27,9 @@ class Flight:
 	var lead:float
 	# Populated only after the resolved hit. No extra damage roll.
 	var hit_weight=.0
+	var visual_offset=Vector3.ZERO
+	func visible_at(t:float)->Vector3:
+		return at(t)+visual_offset*t
 	func at(t:float)->Vector3:
 		if t<=up_to:return muzzle.lerp(rise,t/maxf(.00001,up_to))
 		if t<=split:return rise.lerp(shoulder,(t-up_to)/maxf(.00001,split-up_to))

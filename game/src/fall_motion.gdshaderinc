@@ -24,7 +24,7 @@ vec2 grip_loss(vec4 sample0,float side,float prone){
 
 // Hip, chest and first compression. Both mesh densities use the same
 // timing. The pose byte stores the eight silhouettes and loss of support.
-vec3 fall_contacts(float phase, float form, float fatal, float prone) {
+vec3 fall_contacts(float phase, float form, float fatal, float prone, float travel) {
 	float low=smoothstep(.12,.78,prone);
 	float hips=smoothstep(.125,.64,phase);
 	float chest=smoothstep(.21,.755,phase);
@@ -44,7 +44,18 @@ vec3 fall_contacts(float phase, float form, float fatal, float prone) {
 		float catch_weight=.68*smoothstep(.14,.54,phase)+.32*smoothstep(.62,.849,phase);
 		chest=mix(smoothstep(.107,.703,phase),catch_weight,brace);
 		contact+=.09*brace;
+		contact=mix(contact,.575,fatal*travel);
 	}
+	// Loss of tone. Gravity accelerates the descent right up to
+	// contact, with no easing out as if sitting down deliberately.
+	float seated=float(form==1.);
+	float q=min(1.,phase/contact);
+	float h=min(1.,phase/(contact+.24*seated));
+	// With no supporting hand, the shoulder rolls past the knee.
+	float lead=travel*float(form==3. || form==7.);
+	float turn=h*(.27+.73*h)+.71*lead*h*(1.-h);
+	hips=mix(hips,q*(.09+.91*q),fatal);
+	chest=mix(chest,turn,fatal);
 	// A prone casualty loses elbow support. Never lift the hips first.
 	hips=mix(hips,smoothstep(.12,.57,phase),low);
 	float elbow=mix(.57*smoothstep(.058,.34,phase)+.43*smoothstep(.325,.63,phase),
@@ -53,4 +64,17 @@ vec3 fall_contacts(float phase, float form, float fatal, float prone) {
 	contact=mix(contact,.47,low);
 	float compress=sin(PI*smoothstep(contact-.043,contact+.152,phase));
 	return vec3(hips,chest,compress);
+}
+
+// A passive arm trails the shoulder. The palm cannot arrest the fall.
+vec3 trailing_wrist(vec3 shoulder,float side,float phase,float lag) {
+	float swing=smoothstep(.20+lag,.55+lag,phase);
+	// The elbow remains bent. Gravity pulls the wrist down while
+	// the upper arm travels beyond it, leaving no rigid prop.
+	vec3 wrist=shoulder+vec3(-.355+.193*swing,-.323-.073*swing,.174*side);
+	wrist.y=max(.088,wrist.y);
+	return wrist;
+}
+float neck_lag(float phase) {
+	return .123*sin(PI*smoothstep(.091,.419,phase))-.171*sin(PI*smoothstep(.336,.696,phase));
 }

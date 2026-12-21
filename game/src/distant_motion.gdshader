@@ -81,6 +81,8 @@ void vertex(){
 	float weak_leg=float(round(strike.x*255.)==2.)*strike.y;
 	float elbow_loss=0.;
 	float fatal=0.;
+	float limp_run=0.;
+	float trailing=0.;
 	float settle_leg=0.;
 	float reach_arm=0.;
 	float load_leg=0.;
@@ -91,14 +93,16 @@ void vertex(){
 		float code=round(detail.r*255.);
 		float form=mod(code,8.);
 		fatal=step(8.,code);
-		contacts=fall_contacts(hand.z,form,fatal,hit.y);
+		contacts=fall_contacts(hand.z,form,fatal,hit.y,hit.z);
+		limp_run=fatal*hit.z*float(form==3. || form==7.)*(1.-step(.5,texelFetch(pose_palette,ivec2(12,row),0).w));
+		trailing=step(.0,side*side0);
 		elbow_loss=float(form==6.)*smoothstep(.12,.78,hit.y)*smoothstep(.063,.435,hand.z);
 		float upper=step(.0,-side*side0);
 		settle_leg=(.355*float(form==0.)+.25*float(form==5.))*upper;
-		reach_arm=.224*float(form==7.)*upper-.091*float(form==1.);
+		reach_arm=.224*float(form==7.)*upper*(1.-fatal)-.091*float(form==1.);
 		load_leg=float(form==5.)*upper;
 		heading=mix(-1.,1.,step(.75,hit.w));
-		drift=(.308+.158*float(form==3.))*hit.z*smoothstep(0.,.681,hand.z)+heading*.124*contacts.x;
+		drift=(.061+.031*float(form==3.))*hit.z*smoothstep(0.,.681,hand.z)+heading*.124*contacts.x;
 		tilt=fall*side0*(.156+.42*step(.24,hit.w)*(1.-step(.76,hit.w)));
 		lie=fall*side0*(1.+.49*float(form==4.));
 	}
@@ -180,6 +184,7 @@ void vertex(){
 		float bend_leg=(.18+.82*same_side)*pain.z+.39*pain.x;
 		settle_leg+=.345*bend_leg;
 		foot=mix(foot,vec3(drift-heading*(.80-settle_leg)+.15*wave,.137,side*.214+.05*lie),laid);
+		foot.y+=.265*limp_run*trailing*sin(PI*smoothstep(.185,.821,hand.z));
 		foot.x-=.131*weak_leg*same_side*ground*(1.-fall);
 		knee=mix(knee,vec3(drift-heading*(.411-.58*settle_leg)+.1*wave,.156+.224*load_leg+.239*bend_leg,(.246+.33*settle_leg)*side+.078*lie),laid);
 		foot=mix(foot,mix(vec3(-.733,.122,.485),vec3(-.843,.209,-.123),rear),sideways);
@@ -201,7 +206,7 @@ void vertex(){
 		bow=mix(mix(bow,-1.322,ground),-1.58*heading,contacts.y);
 		float turn=mix(((.173+.086*style)*focus+(.09+.041*run)*cos(phase-.15)*pace)*(1.-ground),tilt,fall);
 		turn+=walk_focus*(.065*lateral-.073*slide);
-		bow+=.088*walk_focus;
+		bow+=.088*walk_focus-.146*limp_run*sin(PI*smoothstep(.0,.452,hand.z));
 		float edge=(texelFetch(pose_palette,ivec2(15,row),0).r*255.-127.)/127.*(1.-fall);
 		turn+=.075*legs.x-.20*legs.y+.172*other.y-.11*legs.w;
 		bow+=.26*sideways-.103*other.w+.074*legs.x-.271*legs.y-.135*legs.z+.208*legs.w-.18*other.y;
@@ -238,7 +243,7 @@ void vertex(){
 			p=hip+chest*(p-vec3(.0,.917,0.));
 			n=chest*n;
 		}else if((part>5.5 && part<6.5) || upper){
-			mat3 look=spin(.215*study)*lean(bow*mix(.19,1.,fall)-shield_head*mix(.36,.58,ground)-.321*abs(study));
+			mat3 look=spin(.215*study)*lean(limp_run*neck_lag(hand.z)+bow*mix(.19,1.,fall)-shield_head*mix(.36,.58,ground)-.321*abs(study));
 			vec3 neck=chest*NECK_REST;
 			vec3 cheek=chest*vec3(.0,.516,.193)+vec3(.086,.074,-.161+.014*style);
 			neck=mix(neck,cheek,focus*(1.-ground)*(1.-handling));
@@ -273,7 +278,9 @@ void vertex(){
 				vec3 b=holder+orient*grip;
 				if(UV.x>15.5)b=a+vec3(-side*.315*slide,-.52,.04*side);
 				b=mix(b,hip+vec3(.459,-.233,.21*side),work);
-				b=mix(b,hip+vec3((.44+reach_arm)*heading,-.083,.371*side),fall);
+				float lag=.224*trailing+limp_run*(.085-.066*trailing);
+				b=mix(b,trailing_wrist(a,side,hand.z,lag),limp_run*smoothstep(.059+.25*lag,.285+.25*lag,hand.z));
+				b=mix(b,hip+vec3((.44+reach_arm)*heading,-.083,.371*side),mix(fall,smoothstep(.145+lag,.68+lag,hand.z),limp_run));
 				b.x+=.175*elbow_loss*(1.-same_side);
 				b=mix(b,hip+chest*vec3(.201,.13,side*.067),pain.x+same_side*(pain.y+pain.w));
 				b=mix(b,hip+chest*vec3(.174,.26+.191*pain.w,hurt_side*.16),(1.-same_side)*(pain.y+pain.w));
@@ -300,7 +307,7 @@ void vertex(){
 				vec3 pos=mix(holder+orient*p,hip+chest*vec3(-.29,.095,-.23)+lean(1.19)*p,work);
 				vec3 sling=mix(vec3(drift,.074,.55*lie),vec3(-.12*heading,.141+.071*shoulder_up,.37*sign(lie)),trail_body);
 				sling=mix(sling,vec3(.86,.074,.46),elbow_loss*(1.-trail_body));
-				p=mix(pos,sling+spin(tilt*(1.-trail_body))*p,fall);
+				p=mix(pos,sling+spin(tilt*(1.-trail_body))*p,mix(fall,smoothstep(.06,.514,hand.z),limp_run));
 				n=orient*n;
 			}else{
 				float show_item=part>8.5?1.-step(.5,action):step(.5,action)*(1.-step(1.5,action));

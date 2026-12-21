@@ -247,7 +247,7 @@ func trace(view,path:Landing.Flight,age:float):
 	for cut in [path.up_to,path.split,1.]:
 		if cut<=tail:continue
 		var tip=minf(t,cut)
-		streak(path.at(tail),path.at(tip),w,lit,alpha,(tail-start)/(t-start),(tip-start)/(t-start))
+		streak(path.visible_at(tail),path.visible_at(tip),w,lit,alpha,(tail-start)/(t-start),(tip-start)/(t-start))
 		if cut>=t:break
 		tail=cut
 
@@ -277,7 +277,7 @@ func cloud(path:Landing.Flight,p:Vector3,width:float,height:float,layer:int,t:fl
 func fabric(path:Landing.Flight,age:float,seed0:float,lite:bool):
 	if age>.245:return
 	var from=path.end.direction_to(path.muzzle)
-	var point=path.end+from*(.105+.51*age)+Vector3.UP*(.19*age)
+	var point=path.end+path.visual_offset+from*(.105+.51*age)+Vector3.UP*(.19*age)
 	var t=age/.245
 	var size=.139+.263*sqrt(t)
 	cloud(path,point,size,size*.87,4,t,seed0)
@@ -304,7 +304,7 @@ func mist(path:Landing.Flight,age:float,key:float,lite:bool):
 	var axis=path.muzzle.direction_to(path.end)
 	var side=axis.cross(Vector3.UP).normalized()
 	var energy=.50+.5*path.hit_weight
-	var origin=path.end-axis*.16+Vector3.UP*.047
+	var origin=path.end+path.visual_offset-axis*.16+Vector3.UP*.047
 	for i in (2 if lite else 3):
 		var dt=age-.024*i
 		if dt<.0:continue
@@ -430,7 +430,8 @@ func sync(view,clock:float):
 			r.passed=true
 			if r.hit and path.hit_weight>.0:
 				var axis=Vector2(path.end.x-path.muzzle.x,path.end.z-path.muzzle.z).normalized()
-				fleck(Vector2(path.end.x,path.end.z)+axis*.25,axis,.38+.36*path.hit_weight,r.born+path.duration+.23,seed0)
+				var point=path.end+path.visual_offset
+				fleck(Vector2(point.x,point.z)+axis*.25,axis,.38+.36*path.hit_weight,r.born+path.duration+.23,seed0)
 			elif not r.hit:scar(path,r.born+path.duration,seed0)
 			if r.audible:striking.emit(view,clock,path)
 		if path.end.distance_squared_to(focus)>=radius*radius:continue

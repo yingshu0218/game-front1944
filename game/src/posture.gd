@@ -171,7 +171,7 @@ static func sample(s,u,m,i):
 		prone=m.impact_pose.y
 		# The next footfall never arrives. Keep the loaded stride and
 		# forward lean until the knee buckles instead of returning to idle.
-		var give=smoothstep(.13,.42,m.down)
+		var give=smoothstep(.095,.36,Response.visible_fall(m,m.down))
 		blend=move_toward(m.walking.x,0.,.31*give)
 		run=move_toward(m.walking.y,0.,.31*give)
 		stoop=move_toward(m.motion.z,0.,.26*give)
@@ -206,20 +206,26 @@ static func sample(s,u,m,i):
 	span=lerpf(Footing.compact_span(m,span),.887,prone)
 	if not dead:
 		m.step_cycle+=minf(4.28,TAU*(dist+absf(turn)*(.125 if not moving else .02)*(1.-prone))/(1.14*span))
+	elif m.fall_start>=0 and m.down>m.old_pose.w:
+		m.step_cycle+=Response.last_step(m,m.old_pose.w)
 
 	Balance.sample(m,pace,turn,not dead and m.hand!=2 and prone<.17 and crouch<.42)
 	Balance.expression(s,u,m,i,on_task,ground)
 	Stride.sample(u,m,pace,movement,s.tick)
 	Response.sample(s,u,m,i,pace,dead)
 	Inertia.sample(s,u,m,pace,turn,dead)
-	Footing.update(m,pace,turn,movement,span,not dead and prone<.25 and crouch<.67,u.contact or u.alert>s.tick)
+	var last_plant=dead and m.fall_travel!=Vector2.ZERO and Response.visible_fall(m,m.down)<.20
+	Footing.update(m,pace,turn,movement,span,(not dead or last_plant) and prone<.25 and crouch<.67,u.contact or u.alert>s.tick)
 	Footing.brake(m,m.barrier==1 and not on_task and not ground and dist<.34)
 
-static func label(u,m):
+static func label(u,m,t=-1):
+	if m.down<.994 and (m.lost or m.wounded>0.) and m.collapse==Response.Shape.REACH and Response.limp(m):
+		return "失力前扑"
 	if m.lost:return "阵亡" if m.down>.994 else Response.LABEL[m.collapse]
 	if m.dragged:return "由队友拖行"
 	if m.hand==3:return "后退拖行" if m.job_height>.86 else "扶住伤员"
 	if m.on_bed:return "担架转运"
+	if m.wounded>0. and m.down>=.994 and t>=0 and t<m.blackout_end:return "失去意识"
 	if m.wounded>0.:return Response.LABEL[m.collapse] if m.down<.994 else Injury.label(m)
 	if m.down>.02:return "起身"
 	if m.hand==2:return "抬送伤员" if m.crouch<.08 else "抬放担架"

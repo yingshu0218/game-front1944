@@ -256,6 +256,12 @@ class Trooper:
 	var impact_momentum := 0.
 	var impact_lift := 0.
 	var impact_fatal := false
+	# Frozen on impact. The body moves in map coordinates, so the
+	# camera, medic and ground contact use the same landing position.
+	var fall_origin := Vector2.ZERO
+	var fall_travel := Vector2.ZERO
+	var fall_stride := .0
+	var blackout_end := -1
 	var fall_start := -1
 	var fall_ticks := 8
 	var collapse := 0
@@ -837,11 +843,13 @@ func follow(u,m,index):
 			m.heading=rotate_toward(m.heading,m.job_face,.47)
 		if m.fall_start<0 and m.down<=0.:
 			Response.begin(self,u,m,index)
+			Response.resolve_support(m)
 		m.speed=0.
 		m.brace=0.
 		if tick>m.fall_start:
 			m.down=move_toward(m.down,1.,1./m.fall_ticks)
 			if m.down>.9999:m.down=1.
+			Response.carry(m)
 		publish_contact(m,m.old_pose.w,tick)
 		m.stride=move_toward(m.stride,0.,.48)
 		m.work_pose=0.
@@ -849,6 +857,8 @@ func follow(u,m,index):
 		m.kick=0.
 		return
 	m.fall_start=-1
+	m.blackout_end=-1
+	m.fall_travel=Vector2.ZERO
 	if m.down>.0 and m.rise_tick<0:m.rise_tick=tick
 	m.down=move_toward(m.down,0.,.154)
 	if m.job!=0 or u.waiting or u.retreat>0 or u.entrench>0. or not u.path.is_empty() or m.hit_tick>=m.look_at_tick:
@@ -1183,11 +1193,14 @@ func apply_pressure(other,person,points,force,strain=.47,heavy_stagger=false,clo
 			Injury.expire(person)
 			person.lost=true
 			person.impact_fatal=true
-			person.fall=tick+person.fall_ticks+2
 			fallen[other.team]+=1
 		else:
 			person.wounded=16.
 			person.hp=0.
+		Response.resolve_support(person)
+		if flight!=null and person.fall_travel!=Vector2.ZERO:
+			flight.visual_offset=Response.strike_offset(person)
+		if person.lost:person.fall=tick+person.fall_ticks+2
 		Reactions.event(self,other,person,person.lost)
 
 func publish_contact(m,previous:float,stamp:float):
@@ -1205,7 +1218,12 @@ func finish_falls(seconds:float)->bool:
 		for m in u.people:
 			if m.fall_start<0 or m.down>=1. or not (m.lost or m.wounded>0.):continue
 			var previous=m.down
+			m.prev=m.at
 			m.down=minf(1.,m.down+seconds/(STEP*m.fall_ticks))
+			Response.carry(m)
+			m.step_cycle+=Response.last_step(m,previous)
+			m.old_travel=Vector4.ZERO
+			m.travel_sample=Vector4.ZERO
 			publish_contact(m,previous,tick+aftermath+seconds/STEP)
 			changed=true
 	if changed:aftermath+=seconds/STEP

@@ -309,7 +309,7 @@ func scroll_zoom(direction:int,factor:float,fine:bool,now:int):
 
 func fall_weight(member):
 	var phase=Model.Response.visible_fall(member,lerpf(member.old_pose.w,member.down,saved_alpha))
-	return smoothstep(.10,.77,phase)
+	return smoothstep(.10,Model.Response.contact_phase(member)+.08,phase)
 
 func portrait_height(pose,member):
 	var walk=member.previous_walk.lerp(member.walking,saved_alpha)
@@ -339,7 +339,7 @@ func portrait_height(pose,member):
 	y=lerpf(y,(lerpf(member.action.old_level,member.action.level,saved_alpha)+.101)/1.14,alt.x)
 	if member.down>0. or member.old_pose.w>0.:
 		var side=member.impact_pose.w
-		var rest_x=(.73 if side>.75 else (-.53 if side>.25 else -.73))+.35*member.impact_pose.z
+		var rest_x=(.73 if side>.75 else (-.53 if side>.25 else -.73))+.08*member.impact_pose.z
 		y=lerpf(y,.29+.75*member.height,fall_weight(member))
 		x=lerpf(x,rest_x,fall_weight(member))
 	return Vector2(x,y)*1.14

@@ -79,6 +79,7 @@ static func label(m,t):
 		if m.down<.98:return "失去平衡"
 		if m.dragged:return "拖行转移"
 		if m.on_bed:return "担架转运"
+		if t<m.blackout_end:return "失去意识"
 		return "接受照护" if m.attended else "等待救助"
 	if m.farewell_until>t:return "低头停留"
 	if m.hand==3:return "拖行伤员"
@@ -126,6 +127,8 @@ static func write_pose(buf:PackedByteArray,w:int,m,p:Vector2,angle:float,t:float
 		var remain=1.-smoothstep(-.4,6.,t-m.lost_at) if m.lost else (smoothstep(.56,1.,down) if rising else 1.)
 		var weight=smoothstep(.61,.96,down) if rising else smoothstep(.80,1.,down)
 		var settled=weight*remain*(1.-m.height)
+		if m.blackout_end>=0 and not rising:
+			settled*=smoothstep(m.blackout_end,m.blackout_end+6.,t)
 		var strain=t*(.28+.014*(identity%7))+identity*.82
 		alive=settled
 		breath=settled*smoothstep(-.77,1.,sin(strain+.37*sin(strain*.413)))*smoothstep(.0,6.,m.wounded)
