@@ -74,7 +74,9 @@ void physical_pose(inout vec3 pos,inout vec3 norm,int row_id,float section,float
 				vec3 knee=joint_at(row_id,11+k);
 				knee.y+=.097*hurt*pain0.z+.042*pain0.x;
 				bool shin=section<2.5;
-				a=shin ? knee : joint_at(row_id,5+k);
+				// Both trouser tops follow the coat's rigid waist, even on a
+				// substep where a stone has just pushed one hip sideways.
+				a=shin ? knee : hip0+frame0[2]*(.111*side0);
 				b=shin ? joint_at(row_id,13+k) : knee;
 				pivot=vec3(.0,shin?.486:.917,.111*side0);
 				len0=shin?.379:.431;
@@ -95,8 +97,9 @@ void physical_pose(inout vec3 pos,inout vec3 norm,int row_id,float section,float
 			}
 			mat3 bone0=spine_frame(a-b,frame0[2]);
 			vec3 d=source-pivot;
-			d.y*=clamp(length(a-b)/len0,.75,1.35);
-			out_pos=a+bone0*d;
+			// Interpolate along the actual segment. Adjacent sections meet
+			// at the same pivot even while a contact shortens a bone.
+			out_pos=a+(a-b)*(d.y/len0)+bone0[0]*d.x+bone0[2]*d.z;
 			out_normal=bone0*original;
 		}
 		pos=mix(pos,out_pos,influence);

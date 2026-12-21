@@ -33,6 +33,20 @@ func hit(i:int,position:Vector2,velocity:Vector2,pose:Vector2,zone:int,heading=.
 	assert(m.body.struck==[Body.CHEST,Body.RIGHT_ELBOW,Body.RIGHT_KNEE,Body.RIGHT_SHOULDER][zone])
 	return m
 
+func check_hips(b,pose:PackedVector3Array):
+	var center=pose[Body.PELVIS]
+	var spine=(pose[Body.SHOULDER]+pose[Body.RIGHT_SHOULDER])*.5-center
+	var side=(pose[Body.RIGHT_SHOULDER]-pose[Body.SHOULDER]).slide(spine.normalized()).normalized()
+	# A rigid-looking set of bone lengths can still put a foot next to
+	# the helmet. Test the pose in the body frame even when lying sideways.
+	for i in 2:
+		var socket=center+side*((2.*i-1.)*.111*b.width)
+		var hip=pose[Body.HIP+i]
+		var thigh=(pose[Body.KNEE+i]-hip).normalized()
+		assert(hip.distance_to(socket)<.05)
+		assert(thigh.dot(spine.normalized())<.55)
+		assert((pose[Body.ANKLE+i]-hip).dot(spine.normalized())<.46)
+
 func settle(m,wall=null):
 	var index=u.people.find(m)
 	var b=m.body
@@ -58,6 +72,7 @@ func settle(m,wall=null):
 		assert(b.at(Body.HEAD,.53).is_finite() and frame==b.steps)
 		if b.steps==0:continue
 		for pose in b.samples:
+			check_hips(b,pose)
 			if wall!=null:
 				for pair in Body.SEGMENTS:
 					assert(wall.intersects_segment(pose[pair[0]],pose[pair[1]])==null)

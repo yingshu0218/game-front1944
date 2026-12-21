@@ -55,6 +55,7 @@ var posture=Vector4.ZERO
 var incoming=Vector3.ZERO
 var speed=Vector3.ZERO
 var support=0
+var braced=0
 var low_ground=false
 
 class Collider:
@@ -187,7 +188,7 @@ func seed_pose(m,phase:float):
 	x[BARREL]=stock+bore*.995
 	for i in 2:
 		var side=2.*i-1.
-		x[HIP+i]=x[PELVIS]+Vector3(.0,.0,.111*side)
+		x[HIP+i]=x[PELVIS]+across*(.111*side)
 		x[SHOULDER+i]=x[PELVIS]+up*.516+across*(side*.232)
 		var foot=ankle(m,side,phase,walk,m.walking.z)
 		var tucked=(1. if i==0 else .0)
@@ -332,14 +333,58 @@ func limit_bend(root:int,pivot:int,end:int,pole:Vector3,reach:float):
 		x[end]-=correction*.42
 		x[root]-=correction*.11
 
+# Bound the thigh in the moving pelvis frame. Bone lengths alone admit
+# a second solution with both boots above the shoulders after a roll.
+# Move the hip and trunk too, so a planted knee can arrest a falling torso.
+func leg_limits(i:int,up:Vector3,outer:Vector3):
+	var hip=HIP+i
+	var knee=KNEE+i
+	var ankle_id=ANKLE+i
+	var socket=x[PELVIS]+outer*(.111*width)
+	var seat=socket-x[hip]
+	x[hip]+=seat*.74
+	x[PELVIS]-=seat*.16
+	var thigh=(x[knee]-x[hip]).normalized()
+	var spread=clampf(thigh.dot(outer),-.22,.76)
+	var pitch=clampf(atan2(thigh.dot(forward),-thigh.dot(up)),-.56,1.89)
+	var plane=forward*sin(pitch)-up*cos(pitch)
+	var target=plane*sqrt(1.-spread*spread)+outer*spread
+	var delta=(target-thigh)*(.431*height)
+	if delta.length_squared()>.000001:
+		x[knee]+=delta*.55
+		x[hip]-=delta*.16
+		x[PELVIS]-=delta*.12
+		x[ankle_id]+=delta*.17
+		x[TOE+i]+=delta*.14
+		var torque=(thigh-up*thigh.dot(up))*maxf(.0,thigh.dot(up)-.31)*(.061*height)
+		x[SHOULDER]-=torque
+		x[RIGHT_SHOULDER]-=torque
+		x[CHEST]-=torque*.7
+	# In the sagittal plane a straight shin continues the thigh. Flexion
+	# moves the heel backwards, with a little freedom for a turned-out foot.
+	var back=-forward*cos(pitch)-up*sin(pitch)
+	var axis=outer*sqrt(1.-spread*spread)-plane*spread
+	var shin=(x[ankle_id]-x[knee]).normalized()
+	var swing=shin.dot(axis)
+	var flex=shin.dot(back)
+	var extension=shin.dot(target)
+	if flex<-.045 or absf(swing)>.42 or extension<-.84:
+		var bend=clampf(atan2(flex,extension) if flex>=.0 or extension>.0 else PI,-.045,2.56)
+		var wide=clampf(swing,-.42,.42)
+		var lower=(target*cos(bend)+back*sin(bend))*sqrt(1.-wide*wide)+axis*wide
+		var correction=(lower-shin)*(.38*height)
+		x[knee]-=correction*.17
+		x[ankle_id]+=correction*.54
+		x[TOE+i]+=correction*.43
+
 func articulate():
 	for t in links:constrain(int(t.x),int(t.y),t.z,t.w)
-	var up=x[CHEST]-x[PELVIS]
-	side_axis=(x[RIGHT_SHOULDER]-x[SHOULDER]).normalized()
-	forward=up.cross(side_axis).normalized()
+	var up=((x[SHOULDER]+x[RIGHT_SHOULDER])*.5-x[PELVIS]).normalized()
+	forward=up.cross(x[RIGHT_SHOULDER]-x[SHOULDER]).normalized()
+	side_axis=forward.cross(up)
 	for i in 2:
 		var outer=side_axis*(2.*i-1.)
-		limit_bend(HIP+i,KNEE+i,ANKLE+i,forward+.4*outer,.803*height)
+		leg_limits(i,up,outer)
 		limit_bend(SHOULDER+i,ELBOW+i,HAND+i,-forward+.57*outer,.623*height)
 		separate(HIP+i,ANKLE+i,.295)
 		separate(SHOULDER+i,HAND+i,.186)
@@ -377,6 +422,11 @@ func contact(i:int,correction:Vector3,initial:bool,wall:bool):
 	# calculating restitution. A resting contact dissipates small slips.
 	normal-=correction.length()
 	var friction=.55 if i>=STOCK else .71
+	# Sleeves and knees skid on impact. Pinning them on the first frame
+	# converts the runner's momentum into a vault over the planted limb.
+	if between.y>.35 and i in [KNEE,RIGHT_KNEE,ELBOW,RIGHT_ELBOW,HAND,RIGHT_HAND]:
+		braced=5
+		friction=.31
 	var slip=maxf(.0,1.-friction*correction.length()/maxf(.00001,tangent.length()))
 	if normal<-.025:normal=-normal*.095
 	elif normal<.0:normal=.0
@@ -403,6 +453,20 @@ func collide(initial:bool):
 		for box in near:
 			box.segment(self,a,b,pair[2],initial)
 
+func cushion():
+	# Dissipate angular motion across the chain at a load-bearing
+	# contact. Keep the translation of the trunk, but damp the bounce
+	# of the hips and feet as the weight transfers onto the ground.
+	var drift=((x[PELVIS]-prev[PELVIS])+(x[CHEST]-prev[CHEST]))*.5
+	drift.y=.0
+	for i in STOCK:
+		var v=x[i]-prev[i]
+		if v.length_squared()<.000004:continue
+		var horizontal=Vector3(v.x,.0,v.z)
+		var damped=horizontal.lerp(drift,.047)*.989
+		damped.y=v.y*(.75 if v.y>.0 else 1.)
+		prev[i]=x[i]-damped
+
 func substep():
 	steps+=1
 	support=0
@@ -415,6 +479,9 @@ func substep():
 	for iteration in ITERATIONS:
 		articulate()
 		collide(false)
+	if braced>0 or support>0:
+		braced=maxi(0,braced-1)
+		cushion()
 	if not hit_floor and support>0:
 		first_touch=support-1
 		hit_floor=true
