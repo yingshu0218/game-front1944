@@ -214,7 +214,7 @@ func update_focus(s,u,m,i,allow,reach):
 	# Finish only the burst that was already under way when the opponent
 	# ducked. Keep the last visible point fixed, never the hidden actor.
 	m.pressing=false
-	if not p.is_finite() and allow and steady and Relay.in_burst(s,m) and s.Assault.gun(s,m) and s.Assault.applies(s,u):
+	if not p.is_finite() and allow and steady and Relay.in_burst(s,m) and s.Assault.gun(s,m) and s.Assault.fire_base(s,u):
 		var target=actors.get(tag)
 		if target and s.Coordination.standing(target) and s.tick-m.fired<=3 and m.aim_at.is_finite() and m.at.distance_squared_to(m.prev)<.0016:
 			p=m.aim_at
@@ -348,14 +348,15 @@ func advance(s,u):
 			var salt=s.rng.randi_range(0,39)
 			var pick=m.rival if nearby else m.cover_mark
 			if m.cover_mark!=NONE and m.at.distance_squared_to(m.rival_pos)>=15.*15.:pick=m.cover_mark
-			if m.cover_mark==NONE and s.Assault.gun(s,m) and s.Assault.applies(s,u) and (not nearby or origin.distance_squared_to(m.rival_pos)>18.*18.):
+			if m.cover_mark==NONE and s.Assault.gun(s,m) and s.Assault.fire_base(s,u) and (not nearby or origin.distance_squared_to(m.rival_pos)>18.*18.):
 				var report=s.Assault.threat(s,u,m,origin,reach)
 				if report>=0:pick=report
 			# One idle shooter can take the report during a normal scan.
 			# Do not redirect an existing burst, watch or local threat.
-			if pick==NONE and u.link.assigned<0 and u.link.reported>=0 and m.at.distance_squared_to(m.prev)<.003:
+			var cover_friend=u.link.covering>=0 and u.link.hold and u.link.reported>=0 and m.cover_mark==NONE and (not nearby or m.at.distance_squared_to(m.rival_pos)>24.*24.)
+			if (pick==NONE or cover_friend) and u.link.assigned<0 and u.link.reported>=0 and m.at.distance_squared_to(m.prev)<.003:
 				var report=point(s,u.team,u.link.reported,origin)
-				if report.is_finite() and legal(s,origin,report,reach) and (m.seat<0 or s.behavior.faces(m,report)) and Vector2.from_angle(m.heading).dot(origin.direction_to(report))>.74:
+				if report.is_finite() and not masked(s,m,u.link.reported) and legal(s,origin,report,reach) and (m.seat<0 or s.behavior.faces(m,report)) and Vector2.from_angle(m.heading).dot(origin.direction_to(report))>.74:
 					pick=u.link.reported
 					u.link.assigned=m.identity
 			var p=point(s,u.team,pick,origin) if pick!=NONE and not masked(s,m,pick) else Vector2.INF
@@ -445,7 +446,7 @@ func advance(s,u):
 		# tracking, but needs to plant both feet before releasing a shot.
 		if dist>Gear.FIELD and velocity>.0016:continue
 		if velocity>.0016:
-			if s.Assault.gun(s,m) and s.Assault.applies(s,u):continue
+			if s.Assault.gun(s,m) and s.Assault.fire_base(s,u):continue
 			if u.relay.active and (not m.tracking_step or velocity>.026):continue
 			if u.alive>1 and velocity>.0676:continue
 			if u.relay.rolling_until>=s.tick and u.relay.rolling_id!=i:continue

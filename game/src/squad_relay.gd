@@ -239,7 +239,7 @@ func start_step(s,u,swap:bool):
 	for i in u.people.size():
 		var m=u.people[i]
 		if m.relay_side<0:continue
-		m.detour.clear()
+		if m.seat<0 or m.settled:m.detour.clear()
 		if m.relay_side!=moving_side:
 			# Preserve a finished foot plant and action across the handoff.
 			if m.relay_role!=SUPPORT:
@@ -293,10 +293,27 @@ func start_step(s,u,swap:bool):
 # Stragglers can also rejoin the line. At the objective the
 # same short movement brings actual boots across the boundary. The remaining
 # members keep their existing positions, aimed shots and cover reservations.
+func covering_peer(s,u)->bool:
+	var id=u.link.covered_by
+	for peer in s.groups[u.team]:
+		if peer==u or not peer.link.hold or peer.aboard or peer.retreat>0. or not peer.mission:continue
+		if peer.mission.center!=u.mission.center or peer.mission.defending or peer.mission.direct:continue
+		var agreed=peer.id==id and peer.link.covering==u.id
+		# The scheduler clears the assignment on a brief halt. The old
+		# guard can still cover a last pair if it has not taken a new job.
+		var handoff=peer.link.covering<0 and peer.link.partner==u.id and s.tick<peer.link.partner_until and peer.link.center.distance_to(u.link.center)<55.
+		if not agreed and not handoff:continue
+		for m in peer.people:
+			if not s.Coordination.provides_fire(s,peer,m):continue
+			# A distant exchange in the opposite direction cannot release
+			# a runner crossing this fire lane.
+			if not u.link.other.is_finite() or m.aim_at.distance_to(u.link.other)<=18.:return true
+	return false
+
 func link_up(s,u,enter:bool):
 	var t=s.tick
 	if linking:
-		var covered=false
+		var covered=covering_peer(s,u)
 		for m in u.people:
 			if m.relay_role==SUPPORT and s.Coordination.provides_fire(s,u,m):
 				covered=true
@@ -321,11 +338,13 @@ func link_up(s,u,enter:bool):
 			m.relay_stop=mini(m.relay_stop+1,10) if still else 0
 		if not travelling or t-since>43:reset(u,t,6)
 		return
-	if t<retry_at or not u.contact or u.aiming==0 or u.alive<2:return
+	if t<retry_at or not u.contact or u.alive<2:return
+	var outside=covering_peer(s,u)
+	if not outside and u.aiming==0:return
 	retry_at=t+4
 	var task=u.mission
-	var front=u.pos.direction_to(task.center)
-	var pressing=not enter and u.link.blocked and u.link.gap>s.Coordination.COVER_BUFFER and u.lead>=0
+	var front=s.Assault.direction(u) if task.plan_state.active else u.pos.direction_to(task.center)
+	var pressing=not enter and u.link.blocked and u.link.gap>s.Coordination.SCREENED_BOUND+1. and u.lead>=0
 	var candidates=[]
 	var anchors=[]
 	for m in u.people:
@@ -339,14 +358,15 @@ func link_up(s,u,enter:bool):
 			if m.cover_for>=0 or s.Assault.posted(s,u,m) or not m.decision.willing(s,m,true):continue
 			if not pressing and (u.pos-m.at).dot(front)<5.8:continue
 		candidates.append(m)
-	if candidates.is_empty() or anchors.is_empty():return
+	if candidates.is_empty() or (anchors.is_empty() and not outside):return
 	var count=0
 	var limit=mini(2,maxi(1,u.alive/3))
+	if anchors.is_empty():limit=1
 	while not candidates.is_empty() and count<limit:
 		var best=-INF
 		var chosen=null
 		for m in candidates:
-			if anchors.size()==1 and m==anchors[0]:continue
+			if not outside and anchors.size()==1 and m==anchors[0]:continue
 			var score=-m.at.distance_to(task.center) if enter else (u.pos-m.at).dot(front)
 			score-=fire_value(s,m)*.94+2.*m.strain
 			score+=m.decision.bid(m)
@@ -405,7 +425,7 @@ func update(s,u,blocked:bool):
 		if active:reset(u,t)
 		return
 	var ordered=s.Default.attacking(u)
-	var enter=ordered and u.mission.catch_up and not blocked and (u.link.breach or u.link.gap>s.Coordination.BUFFER+2.)
+	var enter=ordered and u.mission.catch_up and not blocked and (u.link.breach or u.link.gap>s.Assault.buffer(u,s.Coordination.BUFFER)+2.)
 	var recover=ordered and blocked and not u.mission.catch_up
 	if linking and not (enter if closing else recover):reset(u,t)
 	if enter or recover:
@@ -484,12 +504,12 @@ func update(s,u,blocked:bool):
 		# Rebuild the two groups from the available members next tick.
 		reset(u,t,1)
 		return
-	if not started and s.Assault.applies(s,u) and t-since<13:
+	if not started and s.Assault.fire_base(s,u) and t-since<13:
 		# Give an available automatic weapon the first chance to cover.
 		# Never turn a reload or a casualty into a platoon-wide wait.
 		for m in u.people:
 			if m.relay_role==SUPPORT and s.Assault.gun(s,m) and m.aim_at.is_finite() and m.ammo>0 and not m.refill_left and t-m.fired>12:return
-	if not started and safe>0 and (engaged>0 or (t-since>=15 and u.last_shot+23>=t) or t-since>=22):
+	if not started and safe>0 and (engaged>0 or (ordered and covering_peer(s,u)) or (t-since>=15 and u.last_shot+23>=t) or t-since>=22):
 		start_step(s,u,false)
 	elif started and remaining<.025 and willing>0 and stationary*2>=inbound:
 		# A voluntary exchange can wait for the last few rounds. Only

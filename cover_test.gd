@@ -127,7 +127,10 @@ func diversion():
 
 func encounter():
 	var s=Sim.new()
-	Patrol.crossing(s)
+	# Use the crossing where both approaches pass buildings. The other
+	# crossing remains covered by coordination_test and range_test. A
+	# soldier may legitimately favour a low wall for an entire battle.
+	Patrol.crossing(s,194408)
 	var b=s.behavior
 	var phases=[0,0,0,0,0]
 	var actions=[0,0,0]
@@ -287,12 +290,13 @@ func sustained_fire():
 
 # The last active member cannot rely on a teammate to keep the shared
 # alert alive during the return trip around a corner.
-func corner_recovery():
+func corner_recovery(side:int):
 	var s=Sim.new()
 	s.rng.seed=715
 	var p=Vector2(-40.,-96.)
-	var u=s.spawn(0,0,p,1)
-	var other=s.spawn(1,0,p+Vector2(31.,.0),1)
+	var toward=Vector2.RIGHT if side==0 else Vector2.LEFT
+	var u=s.spawn(side,0,p,1)
+	var other=s.spawn(1-side,0,p+toward*31.,1)
 	for unit in [u,other]:
 		unit.people.resize(1)
 		unit.people[0].at=unit.pos
@@ -306,9 +310,9 @@ func corner_recovery():
 	u.last_focus=other.pos
 	s.behavior=preload("res://src/behavior.gd").new()
 	var b=s.behavior
-	var wall=Rect2(p+Vector2(.85,-5.),Vector2(4.,6.))
+	var wall=Rect2(p+Vector2(.85 if side==0 else -4.85,-5.),Vector2(4.,6.))
 	s.sight.add(wall)
-	b.add(s,p,"建筑墙角",{},Vector2.LEFT,wall,true)
+	b.add(s,p,"建筑墙角",{},-toward,wall,true)
 	b.corner.exits[0]=p+Vector2(.0,2.57)
 	b.corner.index_slots(b)
 	s.refresh_numbers()
@@ -321,7 +325,7 @@ func corner_recovery():
 		if m.exchanges>0:assert(m.edge==Cover.LOOK and absf(m.peek)>.74)
 		if m.exchanges>=2:break
 	assert(m.exchanges==2)
-	s.reflex.notice(s,other.pos,m.at+Vector2(.22,.0),1,false)
+	s.reflex.notice(s,other.pos,m.at+toward*.22,1-side,false)
 	var tucked=false
 	for frame in 80:
 		s.step()
@@ -331,10 +335,10 @@ func corner_recovery():
 		assert(m.seat==0)
 		if m.exchanges>2:break
 	assert(tucked and m.exchanges==3 and m.edge==Cover.LOOK)
-	print("Solo corner, held sight, full withdrawal and reacquisition PASS")
+	print("Team ",side," solo corner, held sight, full withdrawal and reacquisition PASS")
 
 func _initialize():
-	corner_recovery()
+	for side in 2:corner_recovery(side)
 	sustained_fire()
 	perpendicular_walls()
 	geometry()

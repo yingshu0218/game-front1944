@@ -652,7 +652,9 @@ func route(u,p,order,force=false):
 	var q = nearest(p)
 	if not force and q.distance_squared_to(u.dest)<.7 and u.order==order: return
 	var path = grid.get_point_path(cell(u.pos),cell(q))
-	if u.mission and order.begins_with("攻占"):path=u.mission.corridor(self,u,q,path)
+	if u.mission and order.begins_with("攻占"):
+		path=u.mission.corridor(self,u,q,path)
+		path=u.mission.trail.follow(self,u,path,q)
 	u.path.clear()
 	if path.is_empty():
 		u.state = "道路受阻"
@@ -763,7 +765,7 @@ func march(u):
 			u.dug=true
 			events.append(["earth",u.pos,u.team])
 	var tempo=behavior.pace(self,u)*Pose.group_speed(u)
-	if Assault.wing(u):
+	if u.mission and u.mission.plan_state.eligible(self,u):
 		# Match the marker to the real element through the turn. An anchor
 		# still shooting at the previous bend must not freeze the other men.
 		var lead=(u.pos-u.link.center).dot(Assault.direction(u))
@@ -1348,8 +1350,7 @@ func step():
 	# returning from regrouping on exactly this tick.
 	for u in units:
 		if not u.mission or u.alive<=0:continue
-		if u.link.hold:u.mission.last_progress=tick
-		else:u.mission.plan(self,u)
+		if not u.link.hold:u.mission.plan(self,u)
 	if not groups[0].is_empty() or not groups[1].is_empty():
 		Coordination.survey(self)
 		for side_id in 2:coordination[side_id].decide(self,side_id)

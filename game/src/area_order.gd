@@ -26,6 +26,8 @@ var previous_slot=Vector2.INF
 var last_notice=-100
 var catch_up=false
 var wing=0
+var plan_state=preload("res://src/assault_plan.gd").new()
+var trail=preload("res://src/cover_path.gd").new()
 
 static func at_post(s,p:Vector2) -> int:
 	for i in s.POSTS.size():
@@ -275,6 +277,8 @@ func observe(s,u):
 	elif u.link.hold:stage="机枪压制" if s.Assault.applies(s,u) and s.Assault.providing(s,u) else u.link.role
 	elif catch_up:stage="进入区域"
 	elif u.contact_hold:stage="隐蔽观察"
+	elif plan_state.active:stage=plan_state.LABEL[plan_state.mode]
+	elif wing!=0 and plan_state.turned:stage="向内推进"
 	elif wing!=0:stage="北侧迂回" if wing<0 else "南侧迂回"
 	elif u.link.role!="":stage=u.link.role
 	elif u.relay.active:stage="交替前进" if u.relay.started else "掩护就位"

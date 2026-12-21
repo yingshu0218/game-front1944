@@ -4,11 +4,17 @@ extends RefCounted
 static func applies(s,u)->bool:
 	return s.scenario==s.RIDGE and u.team==s.Roster.US and u.kind==s.Roster.INF and not u.detachment and u.mission and u.mission.post>=0 and s.Default.attacking(u)
 
+# A fire base is also useful on the village approach. Route geometry
+# and the assignment of north/south flanks remain specific to Grey Ridge.
+static func fire_base(s,u)->bool:
+	return (s.scenario==s.RIDGE or u.link.covering>=0 or u.mission and u.mission.plan_state.active) and u.kind==s.Roster.INF and not u.detachment and u.mission and u.mission.post>=0 and s.Default.attacking(u)
+
 static func wing(u)->bool:
 	return u.mission!=null and u.mission.wing!=0 and not u.mission.entered and not u.mission.catch_up and u.retreat<=0. and not u.waiting
 
 static func direction(u)->Vector2:
-	if wing(u) and not u.path.is_empty():
+	var guided=u.mission and not u.mission.direct and not u.mission.defending and (u.mission.plan_state.active or u.relay.handoffs>0)
+	if (wing(u) or guided) and not u.path.is_empty() and u.retreat<=0.:
 		var next=u.pos
 		for p in u.path:
 			next=p
@@ -21,7 +27,7 @@ static func direction(u)->Vector2:
 static func route(s,u,q:Vector2,normal:PackedVector2Array)->PackedVector2Array:
 	var order=u.mission
 	var side=signi(u.lane-1)
-	if not side or u.alive<2 or order.contains(u.pos):return normal
+	if not side or u.alive<2 or order.contains(u.pos) or order.plan_state.turned:return normal
 	var start=u.pos-order.center
 	var end_line=side*order.radius*3.08
 	var flank=order.center+Vector2(15.,end_line)
@@ -73,6 +79,10 @@ static func corridor(u,p:Vector2)->bool:
 	return (p.y-u.pos.y)*u.mission.wing>=-5.
 
 static func buffer(u,ordinary:float)->float:
+	if u.mission:
+		ordinary=u.mission.plan_state.spacing(u,ordinary)
+		if u.mission.catch_up and not u.mission.opposed and not u.mission.defending and not u.mission.direct:
+			ordinary=minf(ordinary,21.)
 	if not passing(u):return ordinary
 	return 15. if u.link.guns or u.link.covered_by>=0 else 18.
 
@@ -80,7 +90,7 @@ static func gun(s,m)->bool:
 	return m.kit==s.Roster.AUTO or m.kit==s.Roster.US_SUPPORT
 
 static func posted(s,u,m)->bool:
-	if not gun(s,m) or not applies(s,u) or u.alive<3 or u.mission.catch_up:return false
+	if not gun(s,m) or not fire_base(s,u) or u.alive<3 or u.mission.catch_up:return false
 	if m.at.distance_squared_to(u.pos)>13.*13.:return false
 	if not m.settled and m.motion.y<.75:return false
 	return s.Relay.in_burst(s,m) or (s.tick-m.fired<=20 and (m.ammo>0 or m.refill_left>0))

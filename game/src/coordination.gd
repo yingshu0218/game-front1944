@@ -2,12 +2,14 @@ extends RefCounted
 ## All squads read the same pre-move positions. Retain numbers and points only,
 ## never references back to the match or squad.
 const Roster=preload("res://src/roster.gd")
+const Plan=preload("res://src/assault_plan.gd")
 const HOLD=56.
 const RELEASE=64.
 const BUFFER=40.
 # A covered pair can make one short bound inside the normal open-ground
 # stop line. Only an authorised entry can close beyond this second line.
 const COVER_BUFFER=32.
+const SCREENED_BOUND=21.
 const ENTRY_BUFFER=9.
 const AID_BUFFER=7.
 const TURN=74
@@ -142,10 +144,12 @@ func assess(s,u):
 	c.reported=-1
 	c.assigned=-1
 	c.guns=0
+	u.mission.plan_state.observe(s,u)
 	var moving=available(u)
 	if not u.mission.direct and not u.mission.defending and u.auto and not u.waiting and u.retreat<=0.:
 		for m in u.people:
 			if provides_fire(s,u,m):c.guns+=1
+	u.mission.plan_state.supported(s,u)
 	var toward=c.other.is_finite() and (u.dest-c.center).dot(c.other-c.center)>0.
 	# The wider release band prevents rapid start/stop oscillations. Once
 	# the formation is steady and the original spacing has been restored,
@@ -155,10 +159,18 @@ func assess(s,u):
 	if moving and s.Assault.passing(u) and not c.breach:
 		var advancing=s.Assault.direction(u).dot(u.pos.direction_to(c.other)) if c.other.is_finite() else .0
 		blocked=advancing>.52 and c.gap<=(18. if c.guns else 21.)
+	if moving and u.mission.plan_state.active and not c.breach:
+		var axis=s.Assault.direction(u)
+		var closing=c.other.is_finite() and axis.dot(u.pos.direction_to(c.other))>.47
+		blocked=closing and c.gap<=s.Assault.buffer(u,BUFFER)+1.
+	# Never let a straggler in the open strand the rest of a squad
+	# when its forward members have reached a free capture boundary.
+	if moving and u.mission.catch_up and not u.mission.opposed and not c.breach and c.gap>23.:
+		blocked=false
 	# One forward scout at the stop line must not strand everyone else
 	# behind him. Once a firing line is established ahead of the marker,
 	# let the same scheduler bring the rear element up to it.
-	var follow_line=not u.mission.direct and c.guns>0 and c.gap>COVER_BUFFER and (c.center-u.pos).dot(u.pos.direction_to(u.dest))>3.
+	var follow_line=not u.mission.direct and c.guns>0 and c.gap>SCREENED_BOUND and (c.center-u.pos).dot(u.pos.direction_to(u.dest))>3.
 	if blocked and not c.breach and not u.mission.defending and not u.mission.entered and (c.gap>BUFFER+2. or follow_line):
 		var post=u.mission.post
 		var advancing=post<0 or s.owner[post]!=u.team or u.mission.opposed
@@ -194,6 +206,7 @@ func consider(s,u,peers):
 		if s.heads[u.team][post]>=s.heads[1-u.team][post]+2 and u.mission.progress>0.:return -INF
 	var lead=captain(u)
 	if lead<0:return -INF
+	if c.gap>34. and u.mission.post>=0 and not u.mission.catch_up:return -INF
 	var m=u.people[lead]
 	if m.avoiding() or m.hesitate>s.tick or m.stagger_until>s.tick:return -INF
 	var wait=s.tick-c.blocked_at
@@ -201,7 +214,7 @@ func consider(s,u,peers):
 	# A forward trench may stop the approach well outside the flag.
 	# Judge the bound to that occupied line while the objective is held.
 	# The same leader, covering squad and single-entry limits still apply.
-	if post>=0 and s.owner[post]==1-u.team and c.gap<BUFFER+3.:
+	if post>=0 and s.owner[post]==1-u.team and c.gap<=COVER_BUFFER:
 		remaining=minf(remaining,maxf(.0,c.gap-BUFFER*.5))
 	# When both lines still have room, give the covering squad more
 	# time to engage before the leader considers committing to entry.
@@ -220,6 +233,12 @@ func consider(s,u,peers):
 	# without a capable leader, a viable route and enough active members.
 	if allies>0 and ready==0:return -INF
 	var strength=float(u.alive-u.evading)/u.people.size()
+	if u.mission.post>=0 and not u.mission.direct and (supporting or c.guns) and (c.gap<=30. or u.mission.catch_up):
+		# A supporting element can help a depleted, led squad reach the
+		# capture boundary. The leader, readiness and strength gates remain.
+		strength+=.32 if u.mission.catch_up else .18
+		if c.gap<23. and c.guns and u.evading==0:strength+=.22
+		if u.mission.present and supporting:strength+=.22
 	return strength*16.+u.morale*.13+ready*3.+supporting*2.5+minf(wait*.12,16.)-remaining*.45-23.
 
 # Check the next few steps of the real path, including its bend at a
@@ -293,6 +312,7 @@ static func support(s,peers):
 			var score=(30. if u.link.breach else .0)+u.evading*2.-d*.31
 			if u.link.covered_by>=0:score-=15.
 			if u.id==c.partner and s.tick<c.partner_until:score+=10.
+			if u.mission.plan_state.active and u.mission.plan_state.partner==guard.id:score+=18.
 			if score>best:
 				best=score
 				target=u
@@ -302,14 +322,19 @@ static func support(s,peers):
 			c.partner=target.id
 			c.partner_until=s.tick+24
 		if target.link.covered_by<0:target.link.covered_by=guard.id
+		if target.mission.plan_state.active:target.mission.plan_state.support_until=s.tick+19
 		c.role="掩护"+Roster.title(target)
 		var gap=INF
 		for m in target.people:
-			if not standing(m) or m.job or m.mark<0 or not m.aim_at.is_finite():continue
-			var d=m.at.distance_squared_to(m.aim_at)
+			if not standing(m) or m.job:continue
+			var tag=m.mark if m.mark>=0 and m.aim_at.is_finite() else m.rival
+			if tag<0:continue
+			var pos=m.aim_at if tag==m.mark else m.rival_pos
+			var d=m.at.distance_squared_to(pos)
+			if m.relay_role==s.Relay.TRAVEL or m.pressure.pinned:d*=.62
 			if d<gap:
 				gap=d
-				c.reported=m.mark
+				c.reported=tag
 
 func schedule(s,peers):
 	var mobile=[]
@@ -320,10 +345,17 @@ func schedule(s,peers):
 	var entering=0
 	for u in peers:
 		var c=u.link
+		var base=false
+		if c.guns>0 and not c.breach and available(u):
+			for peer in peers:
+				var task=peer.mission.plan_state
+				if task.active and task.partner==u.id and peer.alive>=2 and s.tick-task.last_push<40 and not peer.link.blocked:
+					base=true
+					break
 		var rally=available(u) and not c.blocked and regroup(s,u)
-		if rally or (available(u) and not c.blocked and occupied_approach(s,u,peers)):
+		if base or rally or (available(u) and not c.blocked and occupied_approach(s,u,peers)):
 			c.hold=true
-			c.role="接应后队" if rally else "接应友班"
+			c.role="掩护换位" if base else ("接应后队" if rally else "接应友班")
 			if c.permitted:c.changed=s.tick
 			c.permitted=false
 			continue
@@ -370,6 +402,7 @@ func schedule(s,peers):
 			# Prefer a free lane. A squad with several guns already firing
 			# is more useful in place, but accrued waiting time wins out.
 			value-=minf(5.,1.4*c.guns)
+			if u.mission.plan_state.active:value+=15.
 			if s.Assault.applies(s,u):
 				if s.Assault.wing(u):value+=12.
 				if s.Assault.providing(s,u):value-=3.
@@ -421,6 +454,7 @@ func decide(s,side):
 			c.remaining=c.center.distance_to(chosen.dest)
 			c.entrants+=1
 	for peers in orders.values():
+		if s.tick%6==side:Plan.review(s,peers)
 		schedule(s,peers)
 		support(s,peers)
 
@@ -441,7 +475,12 @@ static func limit_step(s,u,m,p:Vector2)->Vector2:
 		# Ease into the protected spot, never use it to cross open ground.
 		var point=s.behavior.spots[m.seat]
 		if not m.settled and s.behavior.taken.has(m.seat) and (p-m.at).dot(point-m.at)>0.:
-			buffer=minf(buffer,clampf(point.distance_to(other)-1.,COVER_BUFFER,BUFFER))
+			# Only the runner holding the checked, screened reservation gets
+			# a smaller stop line. Open fallback positions have no such pass.
+			var minimum=COVER_BUFFER
+			if u.relay.linking and m.relay_role==s.Relay.TRAVEL and s.behavior.screens(m.seat,point,other):
+				minimum=SCREENED_BOUND
+			buffer=minf(buffer,clampf(point.distance_to(other)-1.,minimum,BUFFER))
 	var away=m.at-other
 	var gap=away.length()
 	if gap>buffer+2. or gap<.001:return p
