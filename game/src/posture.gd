@@ -246,6 +246,12 @@ static func label(u,m,t=-1):
 	if m.evade!=Reflex.CLEAR:return Reflex.LABEL[m.evade]
 	if m.cast!=null:return "投掷手榴弹"
 	if m.refilling:return "换弹中"
+	var step=m.movement.approach
+	if step.choice==step.SHIFT:return "换位找射界"
+	if step.choice==step.ENTER:
+		if step.start<0:return "观察入口"
+		return "突入目标区" if u.link.breach else "跟进占位"
+	if step.choice==step.COVER and m.movement.called==t:return "请求掩护"
 	if m.cover_for>=0 and m.aim_at.is_finite():return "掩护投弹"
 	if m.movement.checking and m.movement.called==t and m.settled:return "等候掩护"
 	if m.movement.assisting>=0 and m.movement.assisting in [m.mark,m.watching] and t>=0 and t-m.movement.help_tick<19:

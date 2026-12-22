@@ -17,6 +17,19 @@ var called:=-100
 var last_target:=-1
 var assisting:=-1
 var help_tick:=-100
+var rounding:=false
+var approach=preload("res://src/close_approach.gd").new()
+
+# A second angle matters only when the soldier has actually seen it or
+# the unit has identified a different firing lane. Never query enemy lists.
+static func crossfire(s,u,m,primary:Vector2)->Vector2:
+	if not primary.is_finite() or not s.Default.attacking(u):return Vector2.INF
+	var forward=m.at.direction_to(primary)
+	for point in [m.rival_pos,m.aim_at,u.link.other,u.last_focus if s.tick-u.last_shot<=18 else Vector2.INF]:
+		if not point.is_finite() or point.distance_squared_to(primary)<64.:continue
+		if forward.dot(m.at.direction_to(point))>.94:continue
+		if s.sight.clear(m.at,point):return point
+	return Vector2.INF
 
 func cancel():
 	proposal=Vector2.INF
@@ -26,7 +39,24 @@ func cancel():
 
 func leave():
 	arrived=-1
+	rounding=false
 	cancel()
+
+# A straight line through a building can point exactly opposite the first
+# steps of a valid approach. Judge intermediate cover against this bend.
+static func next_leg(s,m,goal:Vector2)->Vector2:
+	if s.sight.clear(m.at,goal) and s.valid(m.at.lerp(goal,.5)):return goal
+	var path=m.detour
+	if path.is_empty() or path[-1].distance_squared_to(goal)>9.:
+		path=s.grid.get_point_path(s.cell(m.at),s.cell(goal))
+	if path.size()<2:return m.at
+	var next=m.at
+	for j in range(1,mini(path.size(),7)):
+		var point=path[j]
+		if not s.sight.clear(m.at,point) or not s.valid(m.at.lerp(point,.5)):break
+		next=point
+		if m.at.distance_squared_to(next)>=64.:break
+	return next
 
 static func witness(s,u,fallen,at:Vector2):
 	if not u.auto or u.kind!=s.Roster.INF or u.aboard:return

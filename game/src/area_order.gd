@@ -262,6 +262,7 @@ func observe(s,u):
 	elif u.link.breach:stage=u.link.role
 	elif secured:stage="防守交火" if u.contact or opposed else "守卫中"
 	elif entered:stage="争夺中" if opposed else "占领中"
+	elif u.relay.finishing and not u.relay.forward_count:stage="掩护入口" if u.link.guns else "寻找入口"
 	elif u.relay.linking:stage="分批进入" if u.relay.closing else "接应后队"
 	elif u.link.hold:stage="机枪压制" if s.Assault.applies(s,u) and s.Assault.providing(s,u) else u.link.role
 	elif catch_up:stage="进入区域"

@@ -306,7 +306,7 @@ func allow_space(s,u):
 	u.contact_hold=not axis.is_zero_approx()
 	return u.contact_hold
 
-enum { NORMAL, OVERWATCH, REJOIN, MARCH, COVER_BOUND, FOLLOW }
+enum { NORMAL, OVERWATCH, REJOIN, MARCH, COVER_BOUND, FOLLOW, ANGLE }
 const MARCH_REACH=13.
 const COVER_REACH=17.
 const KEEP_COVER=19.
@@ -331,6 +331,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 	var reach=COVER_REACH if deployed else sqrt(85.)
 	if marching or joining:reach=MARCH_REACH
 	if from_point.is_finite():reach=8. if deployed and not m.pressure.pinned else 5.
+	if intent==ANGLE:reach=8.
 	if intent==OVERWATCH:reach=minf(reach,9. if u.aiming>=2 else 4.5)
 	var radius=COVER_REACH if deployed else (MARCH_REACH if marching or joining else sqrt(89.))
 	var extent=Vector2.ONE*(reach+Front.WINDOW)
@@ -346,11 +347,13 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 	var checks=0
 	var direction=m.at.direction_to(focus) if focus.is_finite() else Vector2.from_angle(u.look)
 	var organized=u.kind==0 and u.auto
+	var second=m.movement.crossfire(s,u,m,focus) if organized and (spreading or u.contact) else Vector2.INF
 	var forward=m.at.direction_to(q) if relief or joining else s.Assault.direction(u)
 	# Assess a handoff relative to where this step ends.
 	var anchor=u.relay.destination if arrival and u.relay.active and u.relay.started else u.pos
 	if joining:anchor=m.at.move_toward(q,7.)
-	var limited=u.mission and u.mission.restrict_position(u,m) and not joining
+	if intent==ANGLE:anchor=m.at
+	var limited=u.mission and u.mission.restrict_position(u,m) and not joining and intent!=ANGLE
 	var separate=organized and not limited and not from_point.is_finite() and not (u.mission and (u.mission.defending or u.mission.direct))
 	var bound=deployed and s.Default.attacking(u) and not from_point.is_finite()
 	# Initial scatter can reach the first hedge while the marker holds.
@@ -409,6 +412,11 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 				var front=p.direction_to(focus) if focus.is_finite() else direction
 				if (organized or from_point.is_finite()) and focus.is_finite() and not screens(i,p,focus):continue
 				if edge and (not organized or not corner.usable(s,self,i,front)):continue
+				if intent==ANGLE:
+					if not focus.is_finite() or d<1. or u.mission.contains(p)!=u.mission.contains(m.at):continue
+					var view=corner.exits[i] if edge else p
+					if not edge and not low_cover(i):continue
+					if not s.sight.clear(view,focus) or not s.Assault.Command.channel(s,view,focus,i):continue
 				if from_point.is_finite():
 					# A free slot beside scenery may be on the exposed side.
 					# Only short, reachable detours count as a reaction.
@@ -482,6 +490,10 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 				elif bounds.has(i):score-=.09
 				score+=normals[i].dot(front)*.14
 				if selected>=0 and score>=best:continue
+				# Prefer a refuge that also masks an observed crossfire. A
+				# single usable front remains better than no protection.
+				if second.is_finite() and not screens(i,p,second) and s.sight.clear(p,second):
+					score+=3.8 if m.pressure.value>s.Suppression.ALERT else 2.6
 				var via=PackedVector2Array()
 				var clear=s.valid(m.at.lerp(p,.5)) and s.sight.clear(m.at,p)
 				if organized and clear:clear=s.valid(m.at.lerp(p,.25)) and s.valid(m.at.lerp(p,.75))
@@ -534,6 +546,7 @@ func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false
 			m.shelter_until=s.tick+23
 		m.exposed_since=-1
 		occupy(m,selected,offer.point,m.preference==s.Pose.GROUND)
+		m.movement.rounding=intent==FOLLOW
 		m.approach_step=Vector2.ZERO
 		m.reversed_at=-100
 		if deployed or intent==MARCH or m.cover_radius>.0:s.spacing.claim(u.team,m.identity,spots[selected])
@@ -619,12 +632,13 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 				m.settled=true
 				count_arrived+=1
 				m.recheck=s.tick+2+index%3
-			elif place.distance_squared_to(q)<m.at.distance_squared_to(q) and s.tick<m.stalled:return place
+			elif s.tick<m.stalled and (m.movement.rounding or place.distance_squared_to(q)<m.at.distance_squared_to(q)):return place
 		if m.settled and (s.tick<m.recheck or s.Relay.in_burst(s,m)):return spots[m.seat]
 		if m.settled and m.movement.wait_for_gap(s,u,m,q,false):return spots[m.seat]
 		if s.tick>=m.recheck and m.hesitate<=s.tick:
 			m.recheck=s.tick+6+index%4
-			if choose(s,u,m,q,false,Vector2.INF,false,FOLLOW):return spots[m.seat]
+			var next=m.movement.next_leg(s,m,q)
+			if m.at.distance_squared_to(next)>4. and choose(s,u,m,next,false,Vector2.INF,false,FOLLOW):return spots[m.seat]
 	if catch_up:free=false
 	if not free:
 		if m.seat>=0:release(m)

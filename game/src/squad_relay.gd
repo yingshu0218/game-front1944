@@ -4,6 +4,8 @@ extends RefCounted
 ## No view state or random draws. Never retain a member or a unit reference.
 const Partner=preload("res://src/partner_motion.gd")
 enum { FREE, SUPPORT, WAIT, TRAVEL, SETTLE }
+const Approach=preload("res://src/close_approach.gd")
+var finishing=false
 var active=false
 var started=false
 var moving_side=1
@@ -25,6 +27,7 @@ var rolling_until=-1
 
 static func clear_member(m):
 	m.movement.cancel()
+	m.movement.approach.clear()
 	if m.relay_role!=FREE:m.detour.clear()
 	m.relay_side=-1
 	m.relay_role=FREE
@@ -39,6 +42,7 @@ func reset(u,t:int,delay:int=0):
 			if m.relay_role!=FREE:
 				clear_member(m)
 	active=false
+	finishing=false
 	linking=false
 	closing=false
 	started=false
@@ -455,6 +459,10 @@ func update(s,u,blocked:bool):
 	if u.kind==s.Roster.AID or u.waiting or u.aboard or u.arriving or u.medwork>0 or u.retreat>0. or u.dug or u.entrench>0. or u.order in ["撤回","重整"] or u.stance==s.Pose.GROUND:
 		if active:reset(u,t)
 		return
+	if Approach.applies(s,u):
+		Approach.review(s,u)
+		return
+	if finishing:reset(u,t)
 	var ordered=s.Default.attacking(u)
 	var enter=ordered and u.mission.catch_up and not blocked and (u.link.breach or u.link.gap>s.Assault.buffer(u,s.Coordination.BUFFER)+2.)
 	var recover=ordered and blocked and not u.mission.catch_up
@@ -580,6 +588,9 @@ func finish(u,t:int):
 			forward_count+=1
 			if m.relay_role==SETTLE and m.relay_stop>=2 and m.at.distance_squared_to(m.relay_point)<.23:
 				settled_count+=1
+	# The last mover is still a shooter during the departure check.
+	# A temporary lack of runners must not discard this pending decision.
+	if finishing and u.alive>=2 and support_count+forward_count>0:return
 	if support_count==0 or forward_count==0:
 		reset(u,t,1)
 		if u.alive>0 and u.retreat<=0 and not u.path.is_empty():u.state=u.order

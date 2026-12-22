@@ -27,7 +27,8 @@ class Space:
 				squad[m.identity]=u.id
 				radii[m.identity]=maxf(m.cover_radius,m.collision_radius())
 				feet[u.team][m.identity]=m.at
-				if m.movement.landing.is_finite():claim(u.team,m.identity,m.movement.landing)
+				if m.movement.approach.goal.is_finite():claim(u.team,m.identity,m.movement.approach.goal)
+				elif m.movement.landing.is_finite():claim(u.team,m.identity,m.movement.landing)
 				elif m.seat>=0:claim(u.team,m.identity,s.behavior.spots[m.seat])
 				elif m.escape:claim(u.team,m.identity,m.escape.goal)
 				elif m.spread_until>s.tick:claim(u.team,m.identity,m.spread_goal)
