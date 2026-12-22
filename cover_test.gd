@@ -127,9 +127,9 @@ func diversion():
 
 func encounter():
 	var s=Sim.new()
-	# Use the crossing where both approaches pass buildings. The other
-	# crossing remains covered by coordination_test and range_test. A
-	# soldier may legitimately favour a low wall for an entire battle.
+	# Both approaches pass buildings. A platoon may legitimately choose
+	# a run of low walls instead. corner_recovery checks each faction's
+	# shots and the entire cycle under fire, including the second peek.
 	Patrol.crossing(s,194408)
 	var b=s.behavior
 	var phases=[0,0,0,0,0]
@@ -176,7 +176,7 @@ func encounter():
 				actions[m.barrier]+=1
 				if m.edge==Cover.LOOK:
 					corner[u.team]+=1
-					assert(absf(m.peek)>.74)
+					assert(absf(m.peek)>.74 and m.action.mode==Sim.ShotPose.CORNER)
 		assert(seats.size()==b.taken.size())
 		for event in s.events:
 			if event[0]!="shot":continue
@@ -184,8 +184,9 @@ func encounter():
 			assert(s.sight.clear(event[1],event[2]))
 		s.events.clear()
 		if s.winner>=0:break
+	print("Encounter cover phases ",phases," shots at corners ",corner," by barrier ",actions)
 	assert(s.winner>=0 and phases.min()>0 and b.corner.returns>0)
-	assert(corner.min()>0 and actions.min()>0)
+	assert(corner.max()>0 and actions.min()>0)
 	# Keep the village handoff check as well as the individual geometry check.
 	assert(signals>0 and response>0 and transfers>0 and to_cover*4>transfers)
 	assert(covered_teams.size()==2)
@@ -323,8 +324,10 @@ func corner_recovery(side:int):
 		s.step()
 		s.events.clear()
 		if m.exchanges>0:assert(m.edge==Cover.LOOK and absf(m.peek)>.74)
+		if m.fired==s.tick:assert(m.action.mode==Sim.ShotPose.CORNER)
 		if m.exchanges>=2:break
 	assert(m.exchanges==2)
+	assert(m.action.mode==Sim.ShotPose.CORNER)
 	s.reflex.notice(s,other.pos,m.at+toward*.22,1-side,false)
 	var tucked=false
 	for frame in 80:
@@ -335,6 +338,7 @@ func corner_recovery(side:int):
 		assert(m.seat==0)
 		if m.exchanges>2:break
 	assert(tucked and m.exchanges==3 and m.edge==Cover.LOOK)
+	assert(m.action.mode==Sim.ShotPose.CORNER)
 	print("Team ",side," solo corner, held sight, full withdrawal and reacquisition PASS")
 
 func _initialize():

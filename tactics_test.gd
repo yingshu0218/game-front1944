@@ -101,7 +101,16 @@ func encounter():
 			if c.covering>=0:
 				var peer=s.units[c.covering]
 				assert(peer!=u and peer.team==u.team and peer.mission and peer.mission.center==u.mission.center)
-				assert(c.hold and not peer.link.hold and c.guns>0)
+				var job=u.mission.support
+				assert(c.hold)
+				if job.receiver==peer.id:
+					# Relief may start while both squads hold. Credit requires
+					# covering fire in the requested sector on this tick.
+					assert(job.until>s.tick and c.reported==job.contact and c.reported>=0)
+					if peer.link.covered_by==u.id:
+						assert(c.guns>0 and job.confirmed==s.tick and peer.mission.support.supported==s.tick)
+				else:
+					assert(not peer.link.hold and c.guns>0)
 				cover[u.team]+=1
 				if c.reported>=0:reports+=1
 				if c.assigned>=0:

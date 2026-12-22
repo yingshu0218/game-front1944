@@ -113,18 +113,47 @@ func tree_shelter():
 	assert(leans>0)
 	print("Trunk exposure, shoulder offset and tree stances ",leans," PASS")
 
+# Exercise planted shooters on both teams even if their actual route
+# only calls for prone or supported shots. Let the controller pick knees.
+func planted_low(side:int):
+	var s=Sim.new()
+	var u=s.spawn(side,0,Vector2.ZERO,1)
+	var other=s.spawn(1-side,0,Vector2(40.,0.),1)
+	var reverse=0
+	for i in u.people.size():
+		var m=u.people[i]
+		m.nerve=1.
+		m.prev=m.at
+		m.preference=Sim.Pose.LOW
+		m.aim_at=other.people[0].at
+		m.mark=other.people[0].identity
+		m.heading=m.at.angle_to_point(m.aim_at)
+		m.lift=1.
+		var first=Pose.NONE
+		for step in 6:
+			s.tick+=1
+			m.action.sample(s,u,m,i)
+			if step==0:first=m.action.mode
+			assert(first in Pose.LOW and m.action.mode==first)
+		if first==Pose.REVERSE:
+			assert(m.action.low.y>.9 and m.action.pose(m,.5).x>.85)
+			reverse+=1
+	assert(reverse>0)
+	print("Team ",side," planted low kneeling poses ",reverse," PASS")
+
 func _initialize():
+	for side in 2:planted_low(side)
 	tree_shelter()
 	var first=check_match(194407)
 	var second=check_match(194409)
 	for team in 2:assert(first[0][team]+second[0][team]>0)
-	# Cover and approach determine whether anyone uses a tree or takes
-	# a forward instead of a lateral step. Require movement in both
-	# matches and all 13 firing poses across the two actual routes.
+	# Route-dependent poses also have isolated checks above and in
+	# cover_test.corner_recovery. Require movement and 12 poses per
+	# match, plus all 13 from real shots across the two routes.
 	for modes in [first[1],second[1]]:
 		assert(modes.size()>=Pose.LABEL.size()-2)
 		for mode in range(1,Pose.LABEL.size()):
-			if mode not in [Pose.WALK,Pose.CROSS,Pose.TREE]:assert(modes.has(mode),Pose.LABEL[mode])
+			if mode not in [Pose.WALK,Pose.CROSS,Pose.TREE,Pose.CORNER,Pose.REVERSE]:assert(modes.has(mode),Pose.LABEL[mode])
 	for mode in range(1,Pose.LABEL.size()):
 		assert(first[1].has(mode) or second[1].has(mode),Pose.LABEL[mode])
 	print("Both routes and all firing poses PASS")
