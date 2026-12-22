@@ -184,6 +184,7 @@ static func infantry_quality(d:float,reach:float)->float:
 
 func release(m,t:int):
 	m.pressing=false
+	m.observed_at=-100
 	m.sight_ticks=0
 	m.mark=NONE
 	m.watching=NONE
@@ -211,12 +212,17 @@ func update_focus(s,u,m,i,allow,reach):
 	if tag==NONE:return
 	var p=point(s,u.team,tag,Corner.origin(s,m))
 	var steady=m.tracking_step or (m.stride<.15 and m.at.distance_squared_to(m.prev)<.005) or (m.lift>.8 and m.action.keep_line(s,u,m))
-	# Finish only the burst that was already under way when the opponent
-	# ducked. Keep the last visible point fixed, never the hidden actor.
+	# Only actual sightings renew a fire mission. Suppression aims at a
+	# remembered position. Shooting there cannot reveal a hidden actor.
 	m.pressing=false
-	if not p.is_finite() and allow and steady and Relay.in_burst(s,m) and s.Assault.gun(s,m) and s.Assault.fire_base(s,u):
+	if p.is_finite():
+		m.observed_at=s.tick
+	elif allow and steady and s.Assault.gun(s,m) and s.Assault.fire_base(s,u) and m.aim_at.is_finite() and m.at.distance_squared_to(m.prev)<.0016:
 		var target=actors.get(tag)
-		if target and s.Coordination.standing(target) and s.tick-m.fired<=3 and m.aim_at.is_finite() and m.at.distance_squared_to(m.prev)<.0016:
+		var suppress=Relay.in_burst(s,m) and s.tick-m.fired<=3
+		if s.Assault.applies(s,u):
+			suppress=u.mission.ridge.can_suppress(s,u,m,Corner.origin(s,m),tag)
+		if target and s.Coordination.standing(target) and suppress:
 			p=m.aim_at
 			m.pressing=true
 	var valid=allow and p.is_finite() and legal(s,Corner.origin(s,m),p,reach)
@@ -360,6 +366,11 @@ func advance(s,u):
 					pick=u.link.reported
 					u.link.assigned=m.identity
 			var p=point(s,u.team,pick,origin) if pick!=NONE and not masked(s,m,pick) else Vector2.INF
+			if s.Assault.applies(s,u) and m.cover_mark==NONE and (not nearby or m.at.distance_squared_to(m.rival_pos)>17.*17.):
+				var priority=u.mission.ridge.priority(s,u,m,origin,reach,pick)
+				if priority!=NONE:
+					pick=priority
+					p=point(s,u.team,pick,origin)
 			var observer=m if m.settled and m.seat>=0 and u.auto else null
 			var bearing=Vector2.from_angle(m.heading) if m.lift>.76 and m.action.keep_line(s,u,m) else Vector2.ZERO
 			m.mark=pick if p.is_finite() and legal(s,origin,p,reach) else find_infantry(s,u.team,origin,reach,salt,observer,bearing,m)
@@ -367,6 +378,7 @@ func advance(s,u):
 				m.next_scan=s.tick+(2+i%3 if nearby else 3+(i+u.id+s.tick)%5)
 			else:
 				m.aim_at=point(s,u.team,m.mark)
+				m.observed_at=s.tick
 				# A newly spotted target supplies the direction for cover.
 				# Decide now, before starting to raise the rifle.
 				if u.path.is_empty() and u.spread.last_contact==s.tick and m.at.distance_squared_to(m.prev)<.002 and s.behavior.leave_open_ground(s,u,m):
@@ -473,6 +485,7 @@ func advance(s,u):
 			m.recheck=mini(m.recheck,s.tick+1)
 			release(m,s.tick+1)
 			continue
+		if m.pressing and m.sequence_left==TRAIN[m.kit] and s.Assault.applies(s,u) and not u.mission.ridge.clear_lane(s,u,m,Vector2(tip.x,tip.z),tip.y):continue
 		# Each pulse has its own animation, cue, visibility check and outcome.
 		# A broken lock cancels every pending pulse. No deferred hit timers.
 		if m.sequence_left==TRAIN[m.kit]:
@@ -523,7 +536,7 @@ func fire_round(s,u,m,origin,pose,tip,dist,reach,height,level):
 		var offset=origin.direction_to(m.aim_at).orthogonal()*s.rng.randf_range(-.84,.84)
 		var p=m.aim_at+offset
 		var strike=Vector4(p.x,.045,p.y,Landing.FLOOR)
-		var flight=Landing.flight(s,m,tip,strike)
+		var flight=Landing.flight(s,m,tip,strike,1.16 if s.Assault.applies(s,u) else -1.)
 		strike=Vector4(flight.end.x,flight.end.y,flight.end.z,flight.surface)
 		s.events.append(["shot",origin,m.aim_at,u.team,pose,false,s.tick,m.kit,m.series_step,m.identity,NONE,strike,flight,m.ammo==0])
 		return

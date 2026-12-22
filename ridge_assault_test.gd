@@ -98,6 +98,9 @@ func battle():
 	var hidden=0
 	var craters=0
 	var gun_teams={}
+	var cross_cover=0
+	var gun=s.groups[0][1].people[4]
+	var spent=0
 	var relays=0
 	for i in 160:
 		s.step()
@@ -116,10 +119,17 @@ func battle():
 			var owner=s.contact_system.owners[e[9]]
 			gun_teams[owner.id]=true
 			if running.has(owner.id):overlaps+=1
+			if m==gun:
+				spent+=1
+				if running.has(s.groups[0][0].id) or running.has(s.groups[0][2].id):cross_cover+=1
 			if m.pressing:
+				assert(m.observed_at>=0 and s.tick-m.observed_at<=owner.mission.ridge.MEMORY)
 				assert(e[10]==-1 and not e[5] and e[12].surface!=s.Contact.Landing.ACTOR)
 				hidden+=1
 		s.events.clear()
+	assert(cross_cover>0 and spent>0 and gun.exchanges==spent)
+	assert(s.contact_system.actions[0][S.Roster.US_SUPPORT]==spent)
+	print("Central gun rounds ",spent," during wing bounds ",cross_cover)
 	for u in s.groups[0].slice(0,3):relays+=u.relay.handoffs
 	print("moving samples ",bounds," MG teams ",gun_teams," covering rounds ",overlaps," last sighted ",hidden," craters ",craters," swaps ",relays)
 	assert(craters>0 and overlaps>0 and bounds>0 and gun_teams.size()>=2 and relays>0 and hidden>0)

@@ -170,6 +170,7 @@ func next_place(u):
 	var p=u.pos
 	remaining=.0
 	var span=3.08+.18*(u.id%3)
+	if u.mission and (u.mission.wing or u.mission.ridge.in_pursuit(u)):span=5.8
 	if u.mission and not u.mission.direct and not u.mission.defending:
 		var lag=(u.pos-u.link.center).dot(u.pos.direction_to(u.dest))
 		span*=lerpf(1.,.42,smoothstep(3.,6.8,lag))
@@ -428,6 +429,9 @@ func update(s,u,blocked:bool):
 	var enter=ordered and u.mission.catch_up and not blocked and (u.link.breach or u.link.gap>s.Assault.buffer(u,s.Coordination.BUFFER)+2.)
 	var recover=ordered and blocked and not u.mission.catch_up
 	if linking and not (enter if closing else recover):reset(u,t)
+	if u.mission and u.mission.ridge.anchor(s,u):
+		if active:reset(u,t)
+		return
 	if enter or recover:
 		if active and not linking:reset(u,t)
 		link_up(s,u,enter)
@@ -491,6 +495,7 @@ func update(s,u,blocked:bool):
 			if m.relay_role==SETTLE and m.relay_stop>=2 and gap<(.23 if m.seat>=0 else .62):
 				stationary+=1
 				if ready(m) and m.at.distance_squared_to(m.relay_start)>.36 and (m.fired>=m.relay_depart or t-since>=32):willing+=1
+				elif s.Assault.applies(s,u) and m.settled and m.seat>=0 and m.at.distance_squared_to(m.relay_start)>1. and m.relay_stop>=4 and (engaged or covering_peer(s,u)):willing+=1
 	if reserve:
 		for m in u.people:
 			if m.relay_role!=FREE or not available(m,t) or m.at.distance_squared_to(u.pos)>64.:continue
@@ -509,7 +514,7 @@ func update(s,u,blocked:bool):
 		# Never turn a reload or a casualty into a platoon-wide wait.
 		for m in u.people:
 			if m.relay_role==SUPPORT and s.Assault.gun(s,m) and m.aim_at.is_finite() and m.ammo>0 and not m.refill_left and t-m.fired>12:return
-	if not started and safe>0 and (engaged>0 or (ordered and covering_peer(s,u)) or (t-since>=15 and u.last_shot+23>=t) or t-since>=22):
+	if not started and (safe>0 or (s.Assault.applies(s,u) and covering_peer(s,u))) and (engaged>0 or (ordered and covering_peer(s,u)) or (t-since>=15 and u.last_shot+23>=t) or t-since>=22):
 		start_step(s,u,false)
 	elif started and remaining<.025 and willing>0 and stationary*2>=inbound:
 		# A voluntary exchange can wait for the last few rounds. Only

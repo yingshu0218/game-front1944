@@ -53,7 +53,7 @@ func converge(s,u)->bool:
 	if not order.wing or turned or not eligible(s,u) or u.alive<2 or u.link.breach or s.tick<next_turn:return false
 	var at=u.link.center
 	var rel=at-order.center
-	if rel.x< -1.4*order.radius or order.wing*rel.y<order.radius*1.75:return false
+	if rel.x<(-2. if order.ridge.opening else .42*order.radius) or order.wing*rel.y<order.radius*1.75:return false
 	if at.distance_to(u.pos)>8. or u.relay.linking or u.evading*2>u.alive:return false
 	if u.relay.started and s.tick-u.relay.since<28:return false
 	next_turn=s.tick+28
@@ -93,6 +93,7 @@ func converge(s,u)->bool:
 func rating(s,u,peers)->float:
 	var c=u.link
 	var task=u.mission
+	if s.Assault.applies(s,u) and (task.ridge.anchor(s,u) or task.ridge.following(s,u) or task.wing and not turned):return -INF
 	if not eligible(s,u) or active or s.tick<next_review or c.breach or u.alive<2 or u.evading*2>u.alive or u.morale<35. or task.catch_up:return -INF
 	if not c.other.is_finite() or not u.contact or u.path.is_empty():return -INF
 	if u.lead<0 or not s.Coordination.standing(u.people[u.lead]) or u.people[u.lead].pressure.pinned:return -INF

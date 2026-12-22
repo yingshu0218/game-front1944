@@ -419,6 +419,10 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 				# spacing and the direction of the next bound.
 				var score=sqrt(d)+packing
 				if selected>=0 and score>best+(2.1 if advance else .4):continue
+				if advance and s.Assault.applies(s,u):
+					if pits.has(i):score-=1.7
+					elif source[i]=="战壕":score-=3.2
+					score-=minf(5.,gain)*.32
 				if advance and (joining or m.settled or u.relay.handoffs>0 or u.mission.plan_state.active):
 					score+=u.mission.trail.continuation(s,p,forward)
 					# Finishing the last protected leg is worth more than another
@@ -483,6 +487,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 					# Stay in cover, but prefer a gun position with a clear
 					# channel to the observed contact over a blind bay.
 					if not s.sight.clear(p,focus):score+=5.5
+					elif s.Assault.applies(s,u) and not u.mission.ridge.channel(s,p,focus,i):score+=6.
 				if score>=best:continue
 				if window==null and s.occupied.has(Vector2i((p/.97).round())) and d>1.:continue
 				if organized:

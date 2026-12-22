@@ -13,7 +13,7 @@ static func wing(u)->bool:
 	return u.mission!=null and u.mission.wing!=0 and not u.mission.entered and not u.mission.catch_up and u.retreat<=0. and not u.waiting
 
 static func direction(u)->Vector2:
-	var guided=u.mission and not u.mission.direct and not u.mission.defending and (u.mission.plan_state.active or u.relay.handoffs>0)
+	var guided=u.mission and not u.mission.direct and not u.mission.defending and (u.mission.plan_state.active or u.mission.ridge.in_pursuit(u) or u.relay.handoffs>0)
 	if (wing(u) or guided) and not u.path.is_empty() and u.retreat<=0.:
 		var next=u.pos
 		for p in u.path:
@@ -55,13 +55,25 @@ static func route(s,u,q:Vector2,normal:PackedVector2Array)->PackedVector2Array:
 	if start.x<flank.x-order.center.x-4. and (start.x< -14. or absf(start.y)>order.radius*1.55):
 		bends.append(s.nearest(flank))
 	if bends.is_empty():return normal
+	# Carry the approach around the return instead of cutting diagonally
+	# across the forward trench. One reverse-slope pit per wing.
+	var rear=Vector2.INF
+	var gap=INF
+	for hole in s.site.CRATERS:
+		var p=Vector2(hole.x,hole.y)
+		if p.x<flank.x or side*p.y<order.radius*1.3 or side*p.y>order.radius*2.1:continue
+		var length=p.distance_to(flank)+p.distance_to(q)
+		if length<gap and s.valid(p):
+			rear=p
+			gap=length
+	if rear.is_finite():bends.append(rear)
 	var path=PackedVector2Array([s.world(s.cell(u.pos))])
 	bends.append(q)
 	for p in bends:
 		var step=s.grid.get_point_path(s.cell(path[-1]),s.cell(p))
 		if step.is_empty():return normal
 		path.append_array(step.slice(1))
-	if path.size()>normal.size()*2.15+9:return normal
+	if path.size()>normal.size()*2.35+9:return normal
 	order.wing=side
 	return path
 
@@ -70,12 +82,12 @@ static func route(s,u,q:Vector2,normal:PackedVector2Array)->PackedVector2Array:
 static func passing(u)->bool:
 	if not u.mission or not u.mission.wing or u.mission.entered or u.retreat>0. or u.waiting:return false
 	var delta=u.pos-u.mission.center
-	return delta.y*u.mission.wing>u.mission.radius*1.42 or delta.x>=.0
+	return u.mission.plan_state.turned or delta.y*u.mission.wing>u.mission.radius*1.42 or delta.x>=.0
 
 # Do not snap back to an obsolete firing lane when following a bend.
 # An individual can still dive toward a nearby impact shelter.
 static func corridor(u,p:Vector2)->bool:
-	if not wing(u) or u.pos.x>=u.mission.center.x+6.:return true
+	if not wing(u) or u.mission.plan_state.turned or u.pos.x>=u.mission.center.x+6.:return true
 	return (p.y-u.pos.y)*u.mission.wing>=-5.
 
 static func buffer(u,ordinary:float)->float:
@@ -83,6 +95,7 @@ static func buffer(u,ordinary:float)->float:
 		ordinary=u.mission.plan_state.spacing(u,ordinary)
 		if u.mission.catch_up and not u.mission.opposed and not u.mission.defending and not u.mission.direct:
 			ordinary=minf(ordinary,21.)
+	if u.mission and u.mission.ridge.in_pursuit(u):return 17.
 	if not passing(u):return ordinary
 	return 15. if u.link.guns or u.link.covered_by>=0 else 18.
 
@@ -91,7 +104,7 @@ static func gun(s,m)->bool:
 
 static func posted(s,u,m)->bool:
 	if not gun(s,m) or not fire_base(s,u) or u.alive<3 or u.mission.catch_up:return false
-	if m.at.distance_squared_to(u.pos)>13.*13.:return false
+	if m.at.distance_squared_to(u.pos)>13.*13. and not u.mission.ridge.anchor(s,u):return false
 	if not m.settled and m.motion.y<.75:return false
 	return s.Relay.in_burst(s,m) or (s.tick-m.fired<=20 and (m.ammo>0 or m.refill_left>0))
 
@@ -108,7 +121,7 @@ static func threat(s,u,m,origin:Vector2,reach:float)->int:
 	var contacts=s.contact_system
 	for peer in s.groups[u.team]:
 		if peer.kind!=s.Roster.INF or not peer.mission or peer.mission.center!=u.mission.center:continue
-		if peer!=u and peer.link.center.distance_squared_to(u.link.center)>55.*55.:continue
+		if peer!=u and peer.link.center.distance_squared_to(u.link.center)>(96.*96. if applies(s,u) else 55.*55.):continue
 		for member in peer.people:
 			if not s.Coordination.standing(member):continue
 			var tag=member.rival

@@ -250,6 +250,7 @@ class Trooper:
 	var ready := 0
 	var until := 0
 	var pressing:=false
+	var observed_at:=-100
 	var fired := -100
 	var rest := 0
 	var lift := 0.
@@ -595,6 +596,9 @@ func spawn(team,kind,p,lane,amount=0):
 	u.cooldown = rng.randf_range(.15,2.4)
 	u.alive=amount
 	var span=ceili(amount*.5)
+	# The same attached gun serves with the central fire base on the
+	# ridge. The two outside squads retain the portable automatic rifles.
+	var loadout=3-lane if scenario==RIDGE and team==Roster.US and kind==Roster.INF and lane in [1,2] else lane
 	for i in amount:
 		var m = Trooper.new()
 		m.home=lane
@@ -603,9 +607,9 @@ func spawn(team,kind,p,lane,amount=0):
 		# Use the same width variation as the rendered uniform.
 		var profile=(u.id*29+i*17+11)%97
 		m.body_scale=(1.14+float(profile%11-5)*.009)/1.14
-		Gear.equip(m,Roster.outfit(team,kind,i,lane))
+		Gear.equip(m,Roster.outfit(team,kind,i,loadout))
 		m.grenades=Grenades.STOCK if kind==Roster.INF else 0
-		m.duty=Roster.role_of(team,kind,i,lane)
+		m.duty=Roster.role_of(team,kind,i,loadout)
 		var columns=span if i<span else amount-span
 		var lateral=float(i%span)-.5*(columns-1)
 		m.slot = Vector2((int(i/span)-.5)*2.65,lateral*1.62)+Vector2(rng.randf_range(-.59,.59),rng.randf_range(-.41,.41))

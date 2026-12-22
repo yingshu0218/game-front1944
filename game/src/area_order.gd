@@ -26,6 +26,7 @@ var previous_slot=Vector2.INF
 var last_notice=-100
 var catch_up=false
 var wing=0
+var ridge=preload("res://src/ridge_command.gd").new()
 var plan_state=preload("res://src/assault_plan.gd").new()
 var trail=preload("res://src/cover_path.gd").new()
 
@@ -277,6 +278,8 @@ func observe(s,u):
 	elif u.link.hold:stage="机枪压制" if s.Assault.applies(s,u) and s.Assault.providing(s,u) else u.link.role
 	elif catch_up:stage="进入区域"
 	elif u.contact_hold:stage="隐蔽观察"
+	elif ridge.opening and (not wing or plan_state.turned):stage="增援突破口"
+	elif ridge.follow:stage="接应北翼" if ridge.follow<0 else "接应南翼"
 	elif plan_state.active:stage=plan_state.LABEL[plan_state.mode]
 	elif wing!=0 and plan_state.turned:stage="向内推进"
 	elif wing!=0:stage="北侧迂回" if wing<0 else "南侧迂回"
