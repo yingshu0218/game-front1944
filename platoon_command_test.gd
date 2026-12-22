@@ -1,6 +1,6 @@
 extends SceneTree
 const S=preload("res://src/simulation.gd")
-const Command=preload("res://src/ridge_command.gd")
+const Command=preload("res://src/platoon_command.gd")
 
 func place(s,m,p:Vector2):
 	var b=s.behavior
@@ -25,16 +25,17 @@ func assignment():
 			assert(m.kit==(S.Roster.US_SUPPORT if mg else S.Roster.AUTO))
 			assert(m.ammo==(100 if mg else 20))
 			assert(m.duty==("机枪手" if mg else "自动步枪手"))
-			assert(Command.valid(s,u)==(map==S.RIDGE))
+			assert(Command.valid(s,u))
+			assert(u.mission.command.guard==mg)
 			assert(not Command.valid(s,s.groups[1][i]))
-	print("Central gun attachment confined to Grey Ridge PASS")
+	print("Both maps assign support from active weapons PASS")
 
 func covering():
 	var s=S.new(S.RIDGE)
 	s.start()
 	var peers=s.groups[0].slice(0,3)
 	var u=peers[1]
-	var cmd=u.mission.ridge
+	var cmd=u.mission.command
 	var m=u.people[4]
 	place(s,m,Vector2(-76,-11))
 	m.aim_at=m.at+Vector2(55,-13)
@@ -81,7 +82,7 @@ func reports(wing:int):
 	var u=peers[1]
 	var v=peers[1+wing]
 	var other=peers[1-wing]
-	var cmd=u.mission.ridge
+	var cmd=u.mission.command
 	s.tick=37
 	v.pos=v.mission.center
 	S.Coordination.survey(s)
@@ -99,7 +100,7 @@ func reports(wing:int):
 	Command.coordinate(s,peers)
 	assert(cmd.signal_at==s.tick and cmd.report_id==v.id and cmd.opening==wing)
 	assert(cmd.follow==wing and cmd.trailhead.y*wing>10. and u.path[-1]==u.dest)
-	assert(other.mission.ridge.opening==wing and not other.mission.ridge.follow)
+	assert(other.mission.command.opening==wing and not other.mission.command.follow)
 	var route=u.path.duplicate()
 	var changes=u.mission.reroutes
 	s.tick+=1
@@ -114,9 +115,9 @@ func reports(wing:int):
 	b.at=v.mission.center
 	assert(Command.foothold(s,v)==wing)
 	assert(s.set_objective([u],Vector2(-64.,-16.),0,true)==1)
-	assert(not Command.valid(s,u) and not u.mission.ridge.follow)
+	assert(not Command.valid(s,u) and not u.mission.command.follow)
 	assert(s.set_objective([u],Vector2(-61.,-10.),0,false,true)==1)
-	assert(not Command.valid(s,u) and not u.mission.ridge.opening)
+	assert(not Command.valid(s,u) and not u.mission.command.opening)
 	print("Report, covered approach, deduplication, withdrawal and new orders ",wing," PASS")
 
 func _initialize():

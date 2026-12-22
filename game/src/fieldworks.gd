@@ -64,7 +64,8 @@ static func seats(s,b,unique):
 
 static func deploy(s,u):
 	s.set_objective([u],s.site.SECTORS[u.lane],u.team,false,true)
-	u.mission.title=["北侧防线",s.site.TARGET+"防线","南侧防线"][u.lane]
+	u.mission.guard_name=["北侧",s.site.TARGET,"南侧"][u.lane]
+	u.mission.title=u.mission.guard_name+"防线"
 	for n in 9:
 		var m=u.people[DETAIL[u.lane][n]]
 		var id=s.behavior.garrison[u.lane*9+n]
@@ -88,3 +89,8 @@ static func deploy(s,u):
 		m.was_wall_step=m.wall_step
 	u.mission.observe(s,u)
 	u.state=u.mission.stage
+
+static func terrain()->Dictionary:
+	var data=JSON.parse_string(FileAccess.get_file_as_string("res://assets/land.json"))
+	data.roadside=preload("res://src/roadside.gd").SECTIONS
+	return data

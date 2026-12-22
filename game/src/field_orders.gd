@@ -162,8 +162,7 @@ func issue(s,u,officer,next:int):
 	spoken=CAPTION[kind]
 	if kind==DEFEND and u.mission and u.mission.contains(u.pos):
 		spoken="守住这里！"
-		if not u.detachment and u.lane>=0 and u.lane<s.site.SECTORS.size() and u.mission.center==s.site.SECTORS[u.lane]:
-			spoken=["守住北侧！","守住"+s.site.TARGET+"！","守住南侧！"][u.lane]
+		if u.mission.guard_name!="":spoken="守住"+u.mission.guard_name+"！"
 	if kind==EXPECT:
 		if u.link.blocked:spoken="保持距离！"
 		elif u.link.regroup_until>s.tick:spoken="接应后队！"
@@ -174,20 +173,20 @@ func issue(s,u,officer,next:int):
 	if kind==ENTER and u.link.breach:spoken="跟我突入！"
 	if s.Assault.fire_base(s,u):
 		if kind in [ADVANCE,BOUND] and s.Assault.wing(u):
-			spoken="从北侧迂回！" if u.mission.wing<0 else "从南侧迂回！"
+			spoken="从左侧迂回！" if u.mission.wing<0 else "从右侧迂回！"
 			if u.mission.plan_state.turned:spoken="向目标靠拢！"
 		if kind==COVER and s.Assault.providing(s,u):spoken="机枪压制，掩护！"
 	if u.mission and u.mission.plan_state.active and kind in [ADVANCE,BOUND,RELIEVE]:
 		var task=u.mission.plan_state
 		spoken=["","换路，绕过去！","接应友班！","跟上，逐段推进！"][task.mode]
 	if s.Assault.applies(s,u):
-		var command=u.mission.ridge
+		var command=u.mission.command
 		if kind in [COVER,EXPECT] and command.anchor(s,u):
-			if s.Assault.providing(s,u):spoken="机枪压制，掩护两翼！"
+			if s.Assault.providing(s,u):spoken="机枪压制，掩护友班！"
 			elif u.link.guns:spoken="步枪接替掩护！"
 		if kind in [ADVANCE,BOUND,RELIEVE]:
 			if command.opening and (not u.mission.wing or u.mission.plan_state.turned):spoken="突破口，跟上！"
-			elif command.follow:spoken="接应北翼！" if command.follow<0 else "接应南翼！"
+			elif command.follow:spoken="接应左翼！" if command.follow<0 else "接应右翼！"
 	if relief:spoken="我接替，"+spoken
 	if kind in [BOUND,RELIEVE]:last_bound=u.relay.steps
 	for m in u.people:

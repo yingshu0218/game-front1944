@@ -156,7 +156,7 @@ func assess(s,u):
 	# let the ordinary scheduler allocate another step toward the zone.
 	var settling=c.blocked and (s.tick-c.blocked_at<38 or c.breach or u.mission.entered)
 	var blocked=moving and toward and c.gap<=(RELEASE if settling else HOLD)
-	if moving and (s.Assault.passing(u) or u.mission.ridge.following(s,u)) and not c.breach:
+	if moving and (s.Assault.passing(u) or u.mission.command.following(s,u)) and not c.breach:
 		var advancing=s.Assault.direction(u).dot(u.pos.direction_to(c.other)) if c.other.is_finite() else .0
 		blocked=advancing>.52 and c.gap<=s.Assault.buffer(u,BUFFER)+1.5
 	if moving and u.mission.plan_state.active and not c.breach:
@@ -199,7 +199,7 @@ func assess(s,u):
 func consider(s,u,peers):
 	var c=u.link
 	if not c.blocked or not c.other.is_finite() or c.breach or s.tick<c.next_entry or s.tick<next_entry:return -INF
-	if u.mission.defending or u.mission.entered or u.alive<2 or u.morale<36. or u.evading*2>u.alive:return -INF
+	if u.mission.direct or u.mission.defending or u.mission.entered or u.alive<2 or u.morale<36. or u.evading*2>u.alive:return -INF
 	var post=u.mission.post
 	if post>=0:
 		if s.owner[post]==u.team and not u.mission.opposed:return -INF
@@ -220,7 +220,7 @@ func consider(s,u,peers):
 	# time to engage before the leader considers committing to entry.
 	var observe=roundi(lerpf(38.,64.,smoothstep(BUFFER,HOLD,c.gap)))
 	if s.Assault.applies(s,u) and c.gap<24. and (c.guns or c.covered_by>=0):
-		observe=14 if u.mission.ridge.opening else 24
+		observe=14 if u.mission.command.opening else 24
 	if wait<observe or remaining>ENTRY_DISTANCE or m.at.distance_to(c.center)>10.:return -INF
 	var ready=0
 	var allies=0
@@ -347,7 +347,7 @@ func schedule(s,peers):
 	var entering=0
 	for u in peers:
 		var c=u.link
-		var base=u.mission.ridge.anchor(s,u)
+		var base=u.mission.command.anchor(s,u)
 		if c.guns>0 and not c.breach and available(u):
 			for peer in peers:
 				var task=peer.mission.plan_state
@@ -357,7 +357,7 @@ func schedule(s,peers):
 		var rally=available(u) and not c.blocked and regroup(s,u)
 		if base or rally or (available(u) and not c.blocked and occupied_approach(s,u,peers)):
 			c.hold=true
-			c.role="火力掩护" if u.mission.ridge.anchor(s,u) else ("掩护换位" if base else ("接应后队" if rally else "接应友班"))
+			c.role="火力掩护" if u.mission.command.anchor(s,u) else ("掩护换位" if base else ("接应后队" if rally else "接应友班"))
 			if c.permitted:c.changed=s.tick
 			c.permitted=false
 			continue
@@ -405,8 +405,8 @@ func schedule(s,peers):
 			# is more useful in place, but accrued waiting time wins out.
 			value-=minf(5.,1.4*c.guns)
 			if u.mission.plan_state.active:value+=15.
-			if u.mission.ridge.following(s,u):value+=34.
-			if s.Assault.applies(s,u) and u.mission.ridge.opening:value+=18.
+			if u.mission.command.following(s,u):value+=34.
+			if s.Assault.applies(s,u) and u.mission.command.opening:value+=18.
 			if s.Assault.applies(s,u):
 				if s.Assault.wing(u):value+=12.
 				if s.Assault.providing(s,u):value-=3.
@@ -437,7 +437,7 @@ func decide(s,side):
 		if not u.mission or u.people.is_empty():continue
 		assess(s,u)
 		if u.link.breach:active=true
-		var key=u.id if u.mission.defending else u.mission.center
+		var key=u.id if u.mission.defending or u.mission.direct else u.mission.center
 		if not orders.has(key):orders[key]=[]
 		orders[key].append(u)
 	if not active:
@@ -458,8 +458,8 @@ func decide(s,side):
 			c.remaining=c.center.distance_to(chosen.dest)
 			c.entrants+=1
 	for peers in orders.values():
-		if s.scenario==s.RIDGE and side==Roster.US:
-			peers[0].mission.ridge.coordinate(s,peers)
+		if not peers[0].mission.direct and not peers[0].mission.defending:
+			s.Assault.Command.coordinate(s,peers)
 		if s.tick%6==side:Plan.review(s,peers)
 		schedule(s,peers)
 		support(s,peers)

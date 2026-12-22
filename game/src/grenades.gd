@@ -60,8 +60,8 @@ func add(r:Rect2,height:float,kind:int,house=null):
 			tiles[k].append([box,kind,house])
 
 func index_scene(s):
-	if s.scenario==s.RIDGE:soil=s.site
-	for r in s.blockers:add(r,2.85 if s.scenario==s.RIDGE else 11.,HOUSE,s.sight.turned.get(r))
+	if s.land.get("earth",false):soil=s.site
+	for r in s.blockers:add(r,s.land.get("roof_height",11.),HOUSE,s.sight.turned.get(r))
 	for site in s.roadside:
 		add(Rect2(Vector2(site.x,site.y)-Road.SIZE*.5,Road.SIZE),1.198 if site.z==0 else 1.074,STONE if site.z==0 else TIMBER)
 	for item in s.land.shelter:

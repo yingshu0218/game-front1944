@@ -123,7 +123,7 @@ func battle():
 				spent+=1
 				if running.has(s.groups[0][0].id) or running.has(s.groups[0][2].id):cross_cover+=1
 			if m.pressing:
-				assert(m.observed_at>=0 and s.tick-m.observed_at<=owner.mission.ridge.MEMORY)
+				assert(m.observed_at>=0 and s.tick-m.observed_at<=owner.mission.command.MEMORY)
 				assert(e[10]==-1 and not e[5] and e[12].surface!=s.Contact.Landing.ACTOR)
 				hidden+=1
 		s.events.clear()

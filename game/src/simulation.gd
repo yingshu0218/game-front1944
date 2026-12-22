@@ -36,7 +36,7 @@ var sight=preload("res://src/sight.gd").new()
 const STEP=.1
 const HALF=Vector2(144,108)
 const POSTS=[Vector2.ZERO]
-const Assault=preload("res://src/ridge_assault.gd")
+const Assault=preload("res://src/infantry_assault.gd")
 const Ridge=preload("res://src/ridgeline.gd")
 const Road=preload("res://src/roadside.gd")
 enum { VILLAGE, RIDGE }
@@ -484,10 +484,11 @@ var blockers := []
 var serial := 0
 var land
 
-func _init(map_id:int=VILLAGE):
+func _init(map_id:int=VILLAGE,battlefield=null):
 	scenario=map_id
-	site=Ridge if scenario==RIDGE else Works
-	roadside=Ridge.TIMBER if scenario==RIDGE else Road.SECTIONS
+	site=battlefield if battlefield!=null else (Ridge if scenario==RIDGE else Works)
+	land=site.terrain()
+	roadside=land.get("roadside",[])
 	LOCATIONS=[site.TITLE]
 	KEYS=[site.TARGET]
 	HOMES=[site.ATTACK[3],Vector2(80,0)]
@@ -498,10 +499,6 @@ func _init(map_id:int=VILLAGE):
 	grid.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
 	grid.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
 	grid.update()
-	if scenario==RIDGE:
-		land={"buildings":Ridge.SHELTERS,"turns":Ridge.TURNS,"trees":Ridge.STUMPS,"shelter":[]}
-	else:
-		land=JSON.parse_string(FileAccess.get_file_as_string("res://assets/land.json"))
 	for b in land.buildings:
 		var s = Vector2(b[2],b[3])
 		var rect = Rect2(Vector2(b[0],b[1])-s*.5,s)
@@ -596,9 +593,11 @@ func spawn(team,kind,p,lane,amount=0):
 	u.cooldown = rng.randf_range(.15,2.4)
 	u.alive=amount
 	var span=ceili(amount*.5)
-	# The same attached gun serves with the central fire base on the
-	# ridge. The two outside squads retain the portable automatic rifles.
-	var loadout=3-lane if scenario==RIDGE and team==Roster.US and kind==Roster.INF and lane in [1,2] else lane
+	# Equipment belongs to the scenario roster. The command layer reads
+	# the weapons soldiers actually carry, including after regrouping.
+	var loadout=lane
+	if team==Roster.US and kind==Roster.INF:
+		loadout=2 if lane==land.get("attached_gun",2) else 0
 	for i in amount:
 		var m = Trooper.new()
 		m.home=lane
@@ -716,6 +715,7 @@ func stand_by(u,issuer:int)->bool:
 func set_objective(group,p:Vector2,issuer:int=0,point_order=false,defending=false) -> int:
 	if not p.is_finite() or absf(p.x)>HALF.x or absf(p.y)>HALF.y:return 0
 	var count=0
+	var changed=[]
 	for u in group:
 		if u.team!=issuer or u.aboard or u.alive<=0 or not units.has(u):continue
 		if u.kind==Roster.AID:continue
@@ -748,9 +748,20 @@ func set_objective(group,p:Vector2,issuer:int=0,point_order=false,defending=fals
 			behavior.reset_unit(u,tick)
 			contact_system.stop(u,tick)
 		task.last_progress=tick
-		task.plan(self,u)
-		if defending:task.observe(self,u)
+		changed.append(u)
 		count+=1
+	# Assign a shared frame only after every new order is installed.
+	# Otherwise the first squad plans as though it were alone.
+	if not changed.is_empty() and not point_order and not defending:
+		var peers=[]
+		for ally in groups[issuer]:
+			if Assault.applies(self,ally) and ally.mission.center==changed[0].mission.center:peers.append(ally)
+		for u in changed:
+			if not peers.has(u) and Assault.applies(self,u):peers.append(u)
+		Assault.Command.arrange(self,peers)
+	for u in changed:
+		u.mission.plan(self,u)
+		if defending:u.mission.observe(self,u)
 	return count
 
 func march(u):
@@ -837,7 +848,8 @@ func formation_point(u,m,index) -> Vector2:
 		if u.mission and not u.mission.direct and not u.mission.defending and not u.mission.entered:
 			var axis=Assault.direction(u) if Assault.wing(u) else u.pos.direction_to(u.mission.center)
 			if Assault.wing(u) and not Assault.corridor(u,point):
-				point.y=u.pos.y-4.*u.mission.wing
+				var across=u.mission.command.right
+				point-=across*((point-u.pos).dot(across)+4.*u.mission.wing)
 			var behind=-m.field_offset.dot(axis)
 			if behind>3.5:point+=axis*(behind-3.5)
 		if u.mission and (u.mission.direct or u.mission.defending) and u.mission.contains(u.pos):
@@ -1354,7 +1366,7 @@ func step():
 	# returning from regrouping on exactly this tick.
 	for u in units:
 		if not u.mission or u.alive<=0:continue
-		if not u.link.hold:u.mission.plan(self,u)
+		if not u.link.hold or u.mission.needs_route:u.mission.plan(self,u)
 	if not groups[0].is_empty() or not groups[1].is_empty():
 		Coordination.survey(self)
 		for side_id in 2:coordination[side_id].decide(self,side_id)

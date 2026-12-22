@@ -221,7 +221,7 @@ func update_focus(s,u,m,i,allow,reach):
 		var target=actors.get(tag)
 		var suppress=Relay.in_burst(s,m) and s.tick-m.fired<=3
 		if s.Assault.applies(s,u):
-			suppress=u.mission.ridge.can_suppress(s,u,m,Corner.origin(s,m),tag)
+			suppress=u.mission.command.can_suppress(s,u,m,Corner.origin(s,m),tag)
 		if target and s.Coordination.standing(target) and suppress:
 			p=m.aim_at
 			m.pressing=true
@@ -367,7 +367,7 @@ func advance(s,u):
 					u.link.assigned=m.identity
 			var p=point(s,u.team,pick,origin) if pick!=NONE and not masked(s,m,pick) else Vector2.INF
 			if s.Assault.applies(s,u) and m.cover_mark==NONE and (not nearby or m.at.distance_squared_to(m.rival_pos)>17.*17.):
-				var priority=u.mission.ridge.priority(s,u,m,origin,reach,pick)
+				var priority=u.mission.command.priority(s,u,m,origin,reach,pick)
 				if priority!=NONE:
 					pick=priority
 					p=point(s,u.team,pick,origin)
@@ -485,7 +485,7 @@ func advance(s,u):
 			m.recheck=mini(m.recheck,s.tick+1)
 			release(m,s.tick+1)
 			continue
-		if m.pressing and m.sequence_left==TRAIN[m.kit] and s.Assault.applies(s,u) and not u.mission.ridge.clear_lane(s,u,m,Vector2(tip.x,tip.z),tip.y):continue
+		if m.pressing and m.sequence_left==TRAIN[m.kit] and s.Assault.applies(s,u) and not u.mission.command.clear_lane(s,u,m,Vector2(tip.x,tip.z),tip.y):continue
 		# Each pulse has its own animation, cue, visibility check and outcome.
 		# A broken lock cancels every pending pulse. No deferred hit timers.
 		if m.sequence_left==TRAIN[m.kit]:

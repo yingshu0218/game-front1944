@@ -11,6 +11,7 @@ var title=""
 var direct=false
 var defending=false
 var stage="接近目标"
+var guard_name=""
 var progress=.0
 var present=0
 var opposed=false
@@ -26,7 +27,8 @@ var previous_slot=Vector2.INF
 var last_notice=-100
 var catch_up=false
 var wing=0
-var ridge=preload("res://src/ridge_command.gd").new()
+var needs_route=false
+var command=preload("res://src/platoon_command.gd").new()
 var plan_state=preload("res://src/assault_plan.gd").new()
 var trail=preload("res://src/cover_path.gd").new()
 
@@ -78,13 +80,10 @@ func choose_slot(s,u) -> Vector2:
 	if direct or defending:return center
 	var best=-INF
 	var result=Vector2.INF
-	# Keep the three destinations on the approach side. Along the main
-	# street, reserve separate lateral space even when all orders coincide.
-	var back=(s.HOMES[u.team]-center).normalized() if post>=0 else (u.pos-center).normalized()
-	var side=Vector2.DOWN if post>=0 else back.orthogonal()
-	var desired=center+back*radius*(.84 if u.lane==1 else .67)+side*(u.lane-1)*radius*.56
-	if s.Assault.applies(s,u) and u.lane!=1:
-		desired=center+Vector2(.3,signi(u.lane-1)*.8)*radius
+	# Separate arrival areas perpendicular to this attack, including
+	# orders given on arbitrary ground and from the opposite direction.
+	var desired=center-command.forward*radius*.8
+	if wing:desired=center+(command.forward*.3+command.right*wing*.8)*radius
 	for j in 193:
 		var r=.0 if j==0 else radius*(.9-.16*int((j-1)/48))
 		var p=center+Vector2.from_angle(float(j%48)*TAU/48.)*r
@@ -101,27 +100,14 @@ func choose_slot(s,u) -> Vector2:
 			result=p
 	return result
 
-func approach(s,u,q,path):
-	if post<0 or path.size()<12 or u.lane==1:return path
-	# Maintain separate approaches where the grid allows it. Refuse long
-	# detours or a blocked bend and retain the ordinary A* route instead.
-	var bend=u.pos.lerp(q,.53)
-	bend.y=lerpf(u.pos.y,q.y,.23)
-	if not s.valid(bend):return path
-	var a=s.grid.get_point_path(s.cell(u.pos),s.cell(bend))
-	var b=s.grid.get_point_path(s.cell(bend),s.cell(q))
-	if a.is_empty() or b.is_empty() or a.size()+b.size()>path.size()+4:return path
-	a.append_array(b.slice(1))
-	return a
-
 # Put a temporary cost around the routes already chosen by friendly
 # squads. A single gap remains passable. Personal paths, casualties and
 # the opposing side see the original grid immediately after this query.
 func corridor(s,u,q,path):
 	if direct or defending or path.size()<5:return path
-	if s.Assault.applies(s,u) and u.lane!=1:
-		return s.Assault.route(s,u,q,path)
-	var ordinary=approach(s,u,q,path)
+	if wing and s.Assault.applies(s,u):
+		return s.Assault.Routes.route(s,u,q,path)
+	var ordinary=path
 	var cost={}
 	for ally in s.groups[u.team]:
 		if ally==u or ally.kind!=s.Roster.INF or ally.alive<2 or ally.aboard or ally.retreat>0.:continue
@@ -151,7 +137,7 @@ func corridor(s,u,q,path):
 
 func plan(s,u):
 	if u.aboard or u.waiting or u.medwork>0 or u.retreat>0.:return
-	if s.tick<next_check:return
+	if not needs_route and s.tick<next_check:return
 	next_check=s.tick+8
 	var d=u.pos.distance_to(center)
 	if defending:
@@ -170,7 +156,8 @@ func plan(s,u):
 		s.route(u,center,"前往防区",true)
 		return
 	# A rally or a failed path is temporary. Neither changes the assignment.
-	var resume=u.order in ["重整","撤回","道路受阻"]
+	var resume=needs_route or u.order in ["重整","撤回","道路受阻"]
+	needs_route=false
 	if not resume and not u.path.is_empty():
 		var remaining=u.pos.distance_to(u.dest)
 		if remaining<last_distance-.7:
@@ -278,11 +265,11 @@ func observe(s,u):
 	elif u.link.hold:stage="机枪压制" if s.Assault.applies(s,u) and s.Assault.providing(s,u) else u.link.role
 	elif catch_up:stage="进入区域"
 	elif u.contact_hold:stage="隐蔽观察"
-	elif ridge.opening and (not wing or plan_state.turned):stage="增援突破口"
-	elif ridge.follow:stage="接应北翼" if ridge.follow<0 else "接应南翼"
+	elif command.opening and (not wing or plan_state.turned):stage="增援突破口"
+	elif command.follow:stage="接应左翼" if command.follow<0 else "接应右翼"
 	elif plan_state.active:stage=plan_state.LABEL[plan_state.mode]
 	elif wing!=0 and plan_state.turned:stage="向内推进"
-	elif wing!=0:stage="北侧迂回" if wing<0 else "南侧迂回"
+	elif wing!=0:stage="左侧迂回" if wing<0 else "右侧迂回"
 	elif u.link.role!="":stage=u.link.role
 	elif u.relay.active:stage="交替前进" if u.relay.started else "掩护就位"
 	elif u.contact:stage="接敌中"

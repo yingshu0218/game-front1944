@@ -20,7 +20,7 @@ var best_range=INF
 var active=false
 
 static func eligible(s,u)->bool:
-	return s.Default.attacking(u) and u.kind==s.Roster.INF and not u.detachment and not u.waiting and not u.aboard and not u.medwork and not u.entrench and not u.dug and u.stance!=s.Pose.GROUND
+	return s.Default.attacking(u) and u.kind==s.Roster.INF and not u.waiting and not u.aboard and not u.medwork and not u.entrench and not u.dug and u.stance!=s.Pose.GROUND
 
 func observe(s,u):
 	var c=u.link
@@ -33,7 +33,8 @@ func observe(s,u):
 	# from the actual group, even while another squad has right of way.
 	var distance=c.center.distance_to(u.mission.center)
 	# Once the bend has been cleared, only plan the inward leg.
-	if u.mission.wing and not turned and (u.pos.x>=u.mission.center.x+10. or (u.pos.x>=u.mission.center.x-3. and absf(u.pos.y-u.mission.center.y)<u.mission.radius*2.2)):
+	var frame=u.mission.command
+	if u.mission.wing and not turned and (frame.depth(u.pos)>=9. or (frame.depth(u.pos)>=-3. and absf(frame.width(u.pos))<u.mission.radius*2.2)):
 		turned=true
 	if not landmark.is_finite() or distance<best_range-2. or (s.Assault.wing(u) and (c.center-landmark).dot(s.Assault.direction(u))>3.):
 		best_range=minf(best_range,distance)
@@ -53,7 +54,7 @@ func converge(s,u)->bool:
 	if not order.wing or turned or not eligible(s,u) or u.alive<2 or u.link.breach or s.tick<next_turn:return false
 	var at=u.link.center
 	var rel=at-order.center
-	if rel.x<(-2. if order.ridge.opening else .42*order.radius) or order.wing*rel.y<order.radius*1.75:return false
+	if order.command.depth(at)<(-2. if order.command.opening else .42*order.radius) or order.wing*order.command.width(at)<order.radius*1.75:return false
 	if at.distance_to(u.pos)>8. or u.relay.linking or u.evading*2>u.alive:return false
 	if u.relay.started and s.tick-u.relay.since<28:return false
 	next_turn=s.tick+28
@@ -63,8 +64,8 @@ func converge(s,u)->bool:
 	var cost=INF
 	for i in b.spots.size():
 		var p=b.spots[i]
-		if b.taken.has(i) or b.corner.reserved.has(i) or not b.low_cover(i):continue
-		if (p.y-order.center.y)*order.wing<order.radius*.91:continue
+		if b.taken.has(i) or b.corner.reserved.has(i) or not (b.low_cover(i) or b.corner.exits.has(i)):continue
+		if order.command.width(p)*order.wing<order.radius*.91:continue
 		var d=at.distance_to(p)
 		if d<5. or d>22. or p.distance_to(order.center)>rel.length()-7.:continue
 		if not b.screens(i,p,contact) or p.distance_to(contact)<14.:continue
@@ -93,7 +94,7 @@ func converge(s,u)->bool:
 func rating(s,u,peers)->float:
 	var c=u.link
 	var task=u.mission
-	if s.Assault.applies(s,u) and (task.ridge.anchor(s,u) or task.ridge.following(s,u) or task.wing and not turned):return -INF
+	if s.Assault.applies(s,u) and (task.command.anchor(s,u) or task.command.following(s,u) or task.wing and not turned and s.tick-gained<113):return -INF
 	if not eligible(s,u) or active or s.tick<next_review or c.breach or u.alive<2 or u.evading*2>u.alive or u.morale<35. or task.catch_up:return -INF
 	if not c.other.is_finite() or not u.contact or u.path.is_empty():return -INF
 	if u.lead<0 or not s.Coordination.standing(u.people[u.lead]) or u.people[u.lead].pressure.pinned:return -INF
@@ -156,7 +157,7 @@ func redirect(s,u,peers)->bool:
 		if not s.sight.clear(p,c.other):value+=4.
 		if not s.sight.clear(from,p):value-=2.8
 		if b.low_cover(id) or b.corner.exits.has(id):value+=1.7
-		if task.wing and (p.y-from.y)*task.wing< -5. and from.x<task.center.x-18.:value-=7.
+		if task.wing and (p-from).dot(task.command.right)*task.wing< -5. and task.command.depth(from)< -18.:value-=7.
 		for peer in peers:
 			if peer==u or peer.alive==0:continue
 			value-=maxf(.0,15.-p.distance_to(peer.link.center))*1.3
@@ -168,7 +169,7 @@ func redirect(s,u,peers)->bool:
 	var lead=s.grid.get_point_path(s.cell(from),s.cell(bend))
 	var join=u.dest
 	# Keep the rest of an assigned flank until it has rounded the post.
-	if s.Assault.wing(u) and from.x<task.center.x-18. and u.path.size()>12:join=u.path[11]
+	if s.Assault.wing(u) and task.command.depth(from)< -18. and u.path.size()>12:join=u.path[11]
 	var back=s.grid.get_point_path(s.cell(bend),s.cell(join))
 	if lead.size()<2 or back.is_empty() or lead.size()*2.>from.distance_to(bend)*1.6+5.:return false
 	var path=task.trail.follow(s,u,lead,bend)

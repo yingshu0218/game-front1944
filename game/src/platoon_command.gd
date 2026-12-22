@@ -13,8 +13,148 @@ var decided=-1
 var trailhead=Vector2.INF
 var last_confirmed=-1
 
+# All participants keep the same axes until the assignment changes. A
+# squad bending toward the objective must not swap its left and right.
+var forward=Vector2.RIGHT
+var right=Vector2.DOWN
+var target=Vector2.ZERO
+var bends=PackedVector2Array()
+var guard=false
+var assigned=false
+var next_review=0
+var avoid_side=0
+var avoid_until=0
+
+func depth(p:Vector2)->float:
+	return (p-target).dot(forward)
+
+func width(p:Vector2)->float:
+	return (p-target).dot(right)
+
+static func firepower(s,u)->int:
+	var rate=0
+	for m in u.people:
+		if not s.Coordination.standing(m) or m.job or m.helping:continue
+		if s.Assault.gun(s,m) and (m.ammo>0 or m.refill_left):
+			rate+=2 if m.kit==s.Roster.AUTO else 3
+	return rate
+
+static func arrange(s,peers):
+	var ready=[]
+	var origin=Vector2.ZERO
+	var axis=Vector2.ZERO
+	var guard_id=-1
+	for u in peers:
+		if not valid(s,u):continue
+		ready.append(u)
+		origin+=u.pos
+		var cmd=u.mission.command
+		if cmd.assigned:axis=cmd.forward
+		if cmd.guard and u.alive>=2 and firepower(s,u):guard_id=u.id
+	if ready.is_empty():return
+	origin/=ready.size()
+	var goal=ready[0].mission.center
+	if axis==Vector2.ZERO:axis=origin.direction_to(goal)
+	if axis==Vector2.ZERO:axis=Vector2.from_angle(ready[0].look)
+	var best=-INF
+	var pick=-1
+	for u in ready:
+		var cmd=u.mission.command
+		cmd.forward=axis
+		cmd.right=Vector2(-axis.y,axis.x)
+		cmd.target=goal
+		cmd.assigned=true
+		cmd.next_review=s.tick+28
+		if u.alive<2 or u.link.breach or u.mission.catch_up or u.mission.entered:continue
+		var value=firepower(s,u)*18.+u.alive*.3-absf((u.pos-origin).dot(cmd.right))*.42
+		if u.mission.wing or cmd.follow:value-=10.
+		if value>best:
+			best=value
+			pick=u.id
+	if guard_id<0:guard_id=pick
+	var occupied=[]
+	var bidders=[]
+	for u in ready:
+		var order=u.mission
+		var cmd=order.command
+		cmd.guard=ready.size()>1 and guard_id==u.id
+		if cmd.guard:
+			if order.wing:
+				order.wing=0
+				cmd.bends.clear()
+				# Let the current runners finish before replacing the path.
+				order.needs_route=true
+			continue
+		if order.wing:
+			occupied.append(order.wing)
+			continue
+		if u.alive<2 or cmd.follow or cmd.opening or order.catch_up or order.plan_state.turned:continue
+		if ready.size()==1 and not (u.link.blocked or u.contact):continue
+		if u.relay.started and s.tick-u.relay.since<24:continue
+		bidders.append(u)
+
+	# Award each viable side once. Extra units retain a dispersed covered
+	# approach instead of being forced into an already occupied corridor.
+	var bids=[]
+	for u in bidders:
+		var focus=u.link.other if u.link.other.is_finite() else goal
+		var points=s.Assault.Routes.shelters(s,u,focus)
+		for side in [-1,1]:
+			if side in occupied or (side==u.mission.command.avoid_side and s.tick<u.mission.command.avoid_until):continue
+			var choice=s.Assault.Routes.offer(s,u,points,side,focus)
+			if choice.side and choice.score>0.:
+				bids.append([choice.score,u,choice])
+	bids.sort_custom(func(a,b):return a[0]>b[0])
+	for bid in bids:
+		var u=bid[1]
+		var choice=bid[2]
+		if u.mission.wing or choice.side in occupied:continue
+		occupied.append(choice.side)
+		s.Assault.Routes.install(u,choice)
+		if not u.path.is_empty():
+			u.mission.needs_route=true
+
+# React to a lost support weapon or a stalled frontal approach, without
+# reshuffling squads every time a soldier ducks, reloads or turns a corner.
+static func review(s,peers):
+	var troops=[]
+	var incumbent=null
+	var armed=false
+	var stalled=false
+	var unassigned=false
+	for u in peers:
+		if not valid(s,u):continue
+		troops.append(u)
+		var cmd=u.mission.command
+		if not cmd.assigned:unassigned=true
+		if cmd.guard and u.alive>=2:incumbent=u
+		if not u.mission.wing and not cmd.follow and u.link.blocked and s.tick-u.link.blocked_at>=48:stalled=true
+	if troops.is_empty() or (not unassigned and s.tick<troops[0].mission.command.next_review):return
+	for u in troops:
+		var order=u.mission
+		var cmd=order.command
+		cmd.next_review=s.tick+46
+		if not cmd.guard and u.alive>=2 and firepower(s,u):armed=true
+		if u.link.breach or order.catch_up or order.plan_state.turned:continue
+		var blocked_path=false
+		for p in u.path:
+			if not s.valid(p):
+				blocked_path=true
+				break
+		var pinned=order.wing and u.contact and s.tick-order.plan_state.gained>105 and (u.link.blocked or u.evading*2>=u.alive)
+		if not blocked_path and not pinned:continue
+		if order.wing:
+			cmd.avoid_side=order.wing
+			cmd.avoid_until=s.tick+120
+			order.wing=0
+			cmd.bends.clear()
+		order.needs_route=true
+		stalled=true
+	var missing=troops.size()>1 and (not incumbent or armed and not firepower(s,incumbent))
+	if missing or unassigned or stalled:arrange(s,troops)
+
 static func valid(s,u)->bool:
-	return s.Assault.applies(s,u) and not u.detachment and not u.waiting and not u.aboard and u.alive>0 and not u.medwork and not u.dug and not u.entrench and u.stance!=s.Pose.GROUND
+	return s.Assault.applies(s,u) and not u.waiting and not u.aboard and u.alive>0 and not u.medwork and not u.dug and not u.entrench and u.stance!=s.Pose.GROUND
 
 func anchor(s,u)->bool:
 	return base and valid(s,u) and not u.link.breach
@@ -66,15 +206,17 @@ static func foothold(s,u)->int:
 	var shoulder=0
 	for m in u.people:
 		if not s.Coordination.standing(m) or m.job!=0 or m.helping:continue
-		var d=m.at-u.mission.center
-		if u.mission.can_contribute(m):return side if side else (-1 if d.y<0. else 1)
-		if not side or d.y*side<0.:continue
-		if d.x>=4. and absf(d.y)<=2.15*u.mission.radius:
+		var depth0=u.mission.command.depth(m.at)
+		var across=u.mission.command.width(m.at)
+		if u.mission.can_contribute(m):return side if side else (-1 if across<0. else 1)
+		if not side or across*side<0.:continue
+		if depth0>=4. and depth0<=u.mission.radius*1.8 and absf(across)<=2.15*u.mission.radius:
 			feet+=1
 			if m.settled and m.seat>=0:shoulder+=1
 	return side if feet>=2 and shoulder else 0
 
 static func coordinate(s,peers):
+	review(s,peers)
 	var lead=null
 	var relief=null
 	var best=-INF
@@ -83,21 +225,28 @@ static func coordinate(s,peers):
 	var viable=[]
 	for u in peers:
 		var order=u.mission
-		var cmd=order.ridge
+		var cmd=order.command
 		cmd.base=false
-		if order.direct or order.defending or u.kind!=s.Roster.INF or not u.auto or u.waiting or u.detachment or u.retreat>0. or u.alive<1:continue
-		if order.post>=0 and (order.entered or valid(s,u)) and foothold(s,u):
+		# Allow a temporary loss of contact, but a different foothold
+		# cannot keep a report for a lost side alive indefinitely.
+		if cmd.opening and s.tick-cmd.last_confirmed>REPORT_LIFE:
+			cmd.opening=0
+			cmd.signal_at=-1
+			cmd.report_id=-1
+		if order.direct or order.defending or u.kind!=s.Roster.INF or not u.auto or u.waiting or u.retreat>0. or u.alive<1:continue
+		if (order.entered or valid(s,u)) and foothold(s,u):
 			if not relief or order.present>relief.mission.present:relief=u
 		if not valid(s,u):continue
-		if u.lane==1:
+		if cmd.guard:
 			center=u
 			continue
-		if not order.wing:continue
 		moving=true
+		if not order.wing:continue
 		if u.alive>=2:viable.append(order.wing)
-		var at=u.link.center-order.center
-		if not (order.present or u.link.breach or (at.x> -27. and at.y*order.wing>order.radius*2 and u.alive>=4 and u.evading*2<u.alive)):continue
-		var score=order.present*10.+u.alive+at.x*.34-absf(at.y)*.22-u.evading
+		var progress=cmd.depth(u.link.center)
+		var offset=cmd.width(u.link.center)
+		if not (order.present or u.link.breach or (progress> -27. and offset*order.wing>order.radius*2 and u.alive>=4 and u.evading*2<u.alive)):continue
+		var score=order.present*10.+u.alive+progress*.34-absf(offset)*.22-u.evading
 		if score>best:
 			lead=u
 			best=score
@@ -105,35 +254,26 @@ static func coordinate(s,peers):
 		var side=foothold(s,relief)
 		for u in peers:
 			if u==relief or not valid(s,u) or u.link.breach or u.mission.catch_up:continue
-			u.mission.ridge.answer(s,u,relief,side)
-	else:
-		# A lost lodgement stops granting entry priority. Keep a short
-		# grace period for cover changes and the evacuation of a casualty.
-		for u in peers:
-			var report=u.mission.ridge
-			if report.opening and s.tick-report.last_confirmed>REPORT_LIFE:
-				report.opening=0
-				report.signal_at=-1
-				report.report_id=-1
+			u.mission.command.answer(s,u,relief,side)
 	if not center:return
-	var cmd=center.mission.ridge
+	var cmd=center.mission.command
 	if cmd.follow and not cmd.opening and cmd.follow not in viable and s.tick-cmd.decided>90:
 		cmd.follow=0
 		cmd.trailhead=Vector2.INF
-		center.mission.last_progress=s.tick-140
+		center.mission.needs_route=true
 	if s.tick%6==0 and lead and cmd.follow==0 and center.alive>=2 and not center.link.breach and not center.mission.catch_up:
 		cmd.attach(s,center,lead)
 	if cmd.follow or cmd.opening or not moving or center.mission.catch_up:return
 	var c=center.link
-	if c.center.x>=center.mission.center.x-29.:return
+	if cmd.depth(c.center)>=-29.:return
 	for m in center.people:
 		if not s.Assault.gun(s,m) or not s.Coordination.standing(m):continue
 		if m.settled and s.tick-m.fired<=20 and m.fired>0:cmd.supported_until=s.tick+64
 		cmd.base=cmd.supported_until>=s.tick
-	if c.guns>=2 and c.center.x<center.mission.center.x-40.:cmd.base=true
+	if c.guns>=2 and cmd.depth(c.center)<-40.:cmd.base=true
 
 func answer(s,u,lead,side:int):
-	if u.alive<2:return
+	if u.alive<2 or (signal_at>=0 and opening!=side):return
 	last_confirmed=s.tick
 	if signal_at>=0:return
 	signal_at=s.tick
@@ -143,27 +283,17 @@ func answer(s,u,lead,side:int):
 	# An opposite wing comes in from its own side. A lateral crossing in
 	# front of the post would undo its whole detour and jam the gap.
 	if order.wing:
-		if u.link.center.x>=order.center.x-2.:
+		if depth(u.link.center)>=-2.:
 			order.plan_state.converge(s,u)
 		return
-	if follow==0 or (follow!=side and u.link.center.x<order.center.x-24.):
-		attach(s,u,lead)
+	if follow==0 or (follow!=side and depth(u.link.center)<-24.):
+		attach(s,u,lead,side)
 	u.link.bound_until=maxi(u.link.bound_until,s.tick+48)
 
-func attach(s,u,lead):
-	var side=lead.mission.wing
-	var shoulder=lead.link.center
-	var best=INF
-	var pivot=Vector2.INF
-	# A route references the depression, never an individual's seat.
-	# Allocation at the next bound still checks the live occupancy map.
-	for hole in s.site.CRATERS:
-		var p=Vector2(hole.x,hole.y)
-		if side*(p.y-u.mission.center.y)<10. or p.x<=u.pos.x+4. or p.x>shoulder.x+5.:continue
-		var d=p.distance_to(u.pos)+p.distance_to(shoulder)+absf(p.y-shoulder.y*.65)
-		if d<best:
-			pivot=p
-			best=d
+func attach(s,u,lead,side=0):
+	if not side:side=lead.mission.wing
+	if not side:return
+	var pivot=s.Assault.Routes.relay(s,u,lead,side)
 	if not pivot.is_finite():return
 	var first=s.grid.get_point_path(s.cell(u.pos),s.cell(pivot))
 	var last=s.grid.get_point_path(s.cell(pivot),s.cell(u.dest))
@@ -209,10 +339,10 @@ static func priority(s,u,m,origin:Vector2,reach:float,reported:int)->int:
 			var distance=origin.distance_to(p)
 			var score=-distance*.17
 			if actor.fired>0 and s.tick-actor.fired<23:score+=9.-.29*(s.tick-actor.fired)
-			if actor.kit==s.Roster.SUPPORT:score+=13.
+			if s.Assault.gun(s,actor):score+=13.
 			if id==reported:score+=3.
 			if distance<23.:score+=15.
-			if gun and flank and (p.y-u.mission.center.y)*flank>10.:score+=8.
+			if gun and flank and u.mission.command.width(p)*flank>10.:score+=8.
 			if score<=best:continue
 			var cap=s.walls.support(actor)
 			var h=maxf(system.target_height(id)+s.site.ground(p),cap+.16)
