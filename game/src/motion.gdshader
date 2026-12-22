@@ -281,6 +281,8 @@ void vertex(){
 	float jump=smoothstep(.0,.22,over)*(1.-smoothstep(.74,1.,over))*(1.-down);
 	float airborne=smoothstep(.06,.42,over)*(1.-smoothstep(.62,.939,over));
 	float scale_y=max(.9,length(MODEL_MATRIX[1].xyz));
+	vec3 lip=texelFetch(pose_palette,ivec2(27,row),0).rgb;
+	float duck_lip=cover_fold(lip,scale_y,low_rest);
 	float wall_height=wall_data.a*(255./127.);
 	float above=(wall_height-(wall_height-.19)*airborne)/scale_y;
 	float wall_x=(wall_data.b*255.-127.)/(70.*scale_y);
@@ -358,7 +360,7 @@ void vertex(){
 	hip_y+=.065*gather+.026*rising*gather;
 	hip_y-=buckle*(.139-.096*arrival.x);
 	hip_y-=.078*reflex+.045*reflect+.044*ease;
-	hip_y-=.118*low_rest;
+	hip_y-=.118*low_rest+.055*duck_lip;
 	// Carry the weight down from the original base of support, even as the
 	// legs are freed to fold. The outside hip makes the first ground contact.
 	hip_y=min(hip_y,mix(.946,mix(.946-.404*arrival.x,.216,already_low),smoothstep(.0,.25,fall)));
@@ -462,7 +464,8 @@ void vertex(){
 	torso_angle=mix(torso_angle,-.535,reverse_knee);
 	torso_angle+=.261*on_side-.102*rolling_shot;
 	torso_angle=mix(torso_angle,cover_bend(top,seed)+.046*echo-.014*recovery,resting);
-	torso_angle+=.386*handling*low_rest-abs(study)*(.064-.06*prone);
+	// Pivot the weapon inboard on a reload without lifting the helmet.
+	torso_angle+=.137*handling*low_rest-.171*duck_lip-abs(study)*(.064-.06*prone);
 	yaw+=.088*study*(1.-prone);
 	tilt_body-=.081*study;
 	yaw+=resting*(.039+.086*seed);
@@ -714,7 +717,7 @@ void vertex(){
 		look+=.14*away;
 		look+=tend*(.117*care_wave-.073);
 		look+=.76*partner_look+.227*wall_turn;
-		level-=.28*listen+.257*low_rest+.096*abs(wall_turn);
+		level-=.28*listen+.257*low_rest+.096*abs(wall_turn)+.107*duck_lip;
 		level-=.321*abs(study)*(1.-.49*prone);
 		look+=.215*study;
 		level+=fall_dir*(.151*pain.x+.06*pain.z+.077*wince_lag);
@@ -856,7 +859,6 @@ void vertex(){
 		holder+=throwing*vec3(-.073,-.097+.14*prone,-.153);
 		float turn_prop=mix(mix(yaw0+.42*yaw,target_yaw+axial_sway,aim),-.035-.094*arm_pull,transfer_prop*(1.-aim));
 		float incline=mix(pitch0,.014+.07*arm_return,transfer_prop*(1.-aim));
-		vec3 lip=texelFetch(pose_palette,ivec2(27,row),0).rgb;
 		pass_lip(holder,turn_prop,incline,lip,scale_y,shelter.b*living*(1.-jump),shelter.g,aim,living*(1.-jump)*(1.-throwing));
 		loading.x+=clamp((lip.y*255.-127.)/127.,-.44,.17)*lip.x;
 		holder=mix(holder,loading_rest(center,chest,prone,profile),handling);
@@ -1201,7 +1203,8 @@ void vertex(){
 	}
 	if(limb<8.5)p.y=max(.005,p.y);
 	if(fall>.0)physical_pose(p,n,row,limb,side,round(UV2.x),VERTEX,NORMAL,pain,texelFetch(pose_palette,ivec2(12,row),0).x,hurt_side);
-	identity=seed;
+	// UV2.y marks netted M1 shells only. No net on the smooth helmets.
+	identity=limb==6. && mat_id==3.?UV2.y*(.46+.54*seed):seed;
 	damp=effort;
 	grime=fract(id*.421)*.57+.29*stress+.38*prone;
 	category=limb;
@@ -1282,7 +1285,7 @@ void fragment(){
 		float scratches=smoothstep(.226,.42,grain+.46*rough);
 		tone*=.944+.312*rough+.395*broad+.276*grain+.278*patina;
 		tone=mix(tone,vec3(.55,.516,.42),scratches*(.25+.23*grime));
-		if(identity>.56 && v>1.718 && v<1.88 && tone.r<.69){
+		if(category>5.5 && identity>.56 && v>1.718 && v<1.88 && tone.r<.69){
 			vec2 net=vec2(atan(local.z,local.x)*2.86479,v*21.);
 			float fibers=min(abs(fract(net.x+net.y)-.5),abs(fract(net.x-net.y)-.5));
 			float d=clamp(fwidth(fibers),.012,.23);

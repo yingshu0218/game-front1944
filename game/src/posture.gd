@@ -128,7 +128,10 @@ static func sample(s,u,m,i):
 	if free and not reacting and (m.barrier or m.edge):
 		ground=false
 		low=true
-		if m.barrier==1:
+		if m.parapet.sliding:
+			sit=.26
+			low=true
+		elif m.barrier==1:
 			sit=lerpf(1.,m.action.cover_sit,smoothstep(.0,1.,m.rise))
 			low=m.rise<.63
 		elif m.barrier==2:
@@ -224,7 +227,7 @@ static func sample(s,u,m,i):
 	Inertia.sample(s,u,m,pace,turn,dead)
 	var last_plant=dead and m.fall_travel!=Vector2.ZERO and Response.visible_fall(m,m.down)<.20
 	Footing.update(m,pace,turn,movement,span,(not dead or last_plant) and prone<.25 and crouch<.67,u.contact or u.alert>s.tick)
-	Footing.brake(m,m.barrier==1 and not on_task and not ground and dist<.34)
+	Footing.brake(m,m.barrier==1 and not m.parapet.sliding and not on_task and not ground and dist<.34)
 
 static func label(u,m,t=-1):
 	if m.down<.994 and (m.lost or m.wounded>0.) and m.collapse==Response.Shape.REACH and Response.limp(m):
@@ -245,7 +248,9 @@ static func label(u,m,t=-1):
 		return "卧倒护头" if m.evade==Reflex.DROP else "躲避手榴弹"
 	if m.evade!=Reflex.CLEAR:return Reflex.LABEL[m.evade]
 	if m.cast!=null:return "投掷手榴弹"
-	if m.refilling:return "换弹中"
+	if m.refilling:return "掩体后换弹" if m.barrier and m.rise<.53 else "换弹中"
+	if m.parapet.sliding:return "贴掩体侧移"
+	if m.barrier and t>=0 and t<m.parapet.pause_until:return "收身等候"
 	var step=m.movement.approach
 	if step.choice==step.SHIFT:return "换位找射界"
 	if step.choice==step.ENTER:

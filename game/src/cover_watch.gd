@@ -1,0 +1,120 @@
+extends RefCounted
+## A watch belongs to the occupant, not to the obstacle or the squad.
+## Times are simulation ticks. No random draws or global enemy search.
+var pause_until=-1
+var next_move=-1
+var checking=false
+var sliding=false
+var side=.0
+var checks=0
+var moves=0
+
+func leave():
+	pause_until=-1
+	checking=false
+	sliding=false
+	side=.0
+
+static func committed(s,m)->bool:
+	return m.aim_at.is_finite() or m.mark>=0 or m.watching>=0 or s.tick<m.shoulder_until or s.tick-m.fired<=15 or m.cover_for>=0 or m.cast!=null or m.relay_role in [s.Relay.SUPPORT,s.Relay.WAIT]
+
+# A shared contact prompts a look, not permanent exposure. Let the
+# normal sight scan finish first. A personal close contact interrupts
+# the lull, but never overrides suppression, a refill or a direct order.
+func observe(s,m)->bool:
+	var t=s.tick
+	if committed(s,m) or (m.rival_pos.is_finite() and m.at.distance_squared_to(m.rival_pos)<s.Contact.CLOSE**2):
+		pause_until=-1
+		checking=false
+		return true
+	if t<pause_until:return false
+	if m.expose_at<=0:return true
+	var span=20+(m.identity*7+checks*5)%13
+	if m.pressure.value>=s.Suppression.ALERT:span-=6
+	if t-m.expose_at<span:return true
+	checks+=1
+	checking=true
+	pause_until=t+8+(m.identity*3+checks*7)%9
+	return false
+
+# At a trunk, lean out on the side nearest the reported direction.
+# A small drift of the aim must never reverse the lean in mid-burst.
+func shoulder(s,u,m)->float:
+	var target=s.behavior.cover_focus(s,u,m)
+	var angle=.0
+	if target.is_finite():angle=(-s.behavior.normals[m.seat]).cross(m.at.direction_to(target))
+	if side==.0 or (m.rise<.12 and absf(angle)>.17):
+		side=signf(angle) if absf(angle)>.08 else (1. if m.identity%2==0 else -1.)
+	return side
+
+static func lane(s,p:Vector2,focus:Vector2,id:int)->bool:
+	return s.sight.clear(p,focus) and s.Assault.Command.channel(s,p,focus,id)
+
+# While tucked, look a short distance along this *same* continuous
+# front. The whole trip must be screened, on foot and free of neighbours.
+# Only claim another bay if it opens a genuinely missing firing lane.
+func adjust(s,u,m,focus:Vector2)->bool:
+	var b=s.behavior
+	if not checking or not m.settled or m.rise>.26 or s.tick<next_move or s.tick>=pause_until:return false
+	if not b.windows.has(m.seat) or not b.bounds.has(m.seat) or not focus.is_finite():return false
+	if not u.auto or u.waiting or u.retreat>0. or u.dug or u.entrench>0. or not u.path.is_empty() or (u.mission and u.mission.direct):return false
+	if m.relay_role!=s.Relay.FREE or m.preference!=s.Pose.FREE or u.stance!=s.Pose.FREE or m.bypass or m.spread_until>s.tick:return false
+	if committed(s,m) or b.Corner.withdrawing(s,m) or m.ammo<=0 or m.hand or m.job or m.avoiding() or m.pressure.value>=s.Suppression.ALERT:return false
+	if m.at.distance_squared_to(focus)>s.Gear.REACH[m.kit]**2 or not b.screens(m.seat,m.at,focus):return false
+	checking=false
+	next_move=s.tick+13
+	if lane(s,m.at,focus,m.seat):return false
+	var face=b.windows[m.seat].front
+	var radius=m.collision_radius()
+	var x=(m.at-face.center).dot(face.along)
+	var dest=Vector2.INF
+	var best=3.45
+	var slot=-1
+	for id in face.slots:
+		if b.taken.has(id) or b.corner.reserved.has(id):continue
+		var w=b.windows[id]
+		if w.lo>x+best or w.hi<x-best:continue
+		var span=face.span(w,radius,focus,m.seat)
+		var lo=maxf(w.lo,span.x)
+		var hi=minf(w.hi,span.y)
+		if lo>hi or x<span.x or x>span.y:continue
+		var y=(lo+hi)*.5
+		var d=absf(y-x)
+		if d<.72 or d>=best:continue
+		var p=face.center+face.along*y
+		if u.mission and u.mission.contains(m.at)!=u.mission.contains(p):continue
+		if not b.screens(id,p,focus) or not lane(s,p,focus,id) or not s.sight.clear(m.at,p):continue
+		if m.movement.risk(s.tick,m.at,p)>1.:continue
+		var clear=true
+		var steps=ceili(d/.38)
+		for j in range(1,steps+1):
+			var q=m.at.lerp(p,float(j)/steps)
+			if not s.valid(q) or not s.walls.room_for_feet(q,radius) or not b.screens(id,q,focus) or s.spacing.room(u.team,m.identity,q,false,radius)<.64:
+				clear=false
+				break
+		if not clear:continue
+		slot=id
+		best=d
+		dest=p
+	if slot<0:return false
+	b.release(m)
+	b.occupy(m,slot,dest)
+	b.count_claimed+=1
+	m.detour.clear()
+	m.shelter_focus=focus
+	m.shelter_until=s.tick+28
+	m.stalled=s.tick+20
+	m.seat_until=s.tick+49
+	m.barrier=1
+	s.spacing.claim(u.team,m.identity,dest)
+	s.contact_system.release(m,s.tick+1)
+	sliding=true
+	next_move=s.tick+64
+	moves+=1
+	return true
+
+func along_face(s,m)->bool:
+	if not sliding or m.seat<0 or not s.behavior.windows.has(m.seat):return false
+	var face=s.behavior.windows[m.seat].front
+	var d=m.at-face.center
+	return absf(d.dot(face.normal))<.24 and absf(d.dot(face.along))+m.collision_radius()<=face.half

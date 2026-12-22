@@ -83,6 +83,7 @@ class Trooper:
 	var pending_since := -1
 	var peek := .0
 	var was_peek := .0
+	var parapet=preload("res://src/cover_watch.gd").new()
 	var barrier := 0
 	var rest_until := 0
 	var expose_at := 0
@@ -1052,6 +1053,7 @@ func follow(u,m,index):
 	if to_goal>43.:speed*=1.22
 	speed*=Pose.travel(u,m)
 	if spreading or (Default.seeking(m) and Default.engaged(self,u)):speed*=1.22
+	if m.parapet.sliding:speed=minf(speed,1.92)
 	if m.edge!=0:speed=minf(speed,2.34 if m.edge==behavior.Corner.OUT else 2.87)
 	if evading:
 		if m.escape:
@@ -1108,6 +1110,7 @@ func follow(u,m,index):
 			m.gait+=dist*3.36
 	if m.edge!=0 and not m.aim_at.is_finite() and not m.avoiding():
 		m.face=m.edge_view.angle()
+	if m.parapet.sliding and m.seat>=0:m.face=(-behavior.normals[m.seat]).angle()
 	var moving=m.at.distance_squared_to(m.prev)>.001
 	m.energy=clampf(m.energy+(.009 if not moving else -.0029/m.stamina),.17,1.)
 	var kneel=attending or stressed or evading or m.settled or u.dug or u.entrench>0. or (u.shock>tick and m.nerve<1.1) or (u.contact and (m.nerve<1.02 or m.cover or m.seek_after>=0))

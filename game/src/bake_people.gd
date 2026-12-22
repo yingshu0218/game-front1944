@@ -1,6 +1,7 @@
 extends SceneTree
 ## Original parametric characters. Bake once after changing a pattern.
 ## godot --headless --path game --script res://src/bake_people.gd
+## Append -- --uniforms to rebuild only the twelve bodies.
 ## UV carries the joint and side. UV2 carries the material category.
 var st:SurfaceTool
 var channel:int
@@ -12,7 +13,7 @@ var jacket:Color
 var pant:Color
 var canvas:Color
 var steel:Color
-var badge:Color
+var harness:Color
 var belt:Color
 var flesh=Color("bc8469")
 var hide=Color("513829")
@@ -30,12 +31,14 @@ func _initialize():
 			for role in 3:
 				kind=role
 				channel=16 if kind==2 else 0
-				jacket=Color("817d55" if team==0 else "606e66")
-				pant=Color("655b45" if team==0 else "505958")
-				canvas=Color("b1a279" if team==0 else "9d9474")
-				steel=Color("575e40" if team==0 else "49575a")
-				badge=Color("4e98b5" if team==0 else "b9664b") if near_view else Color("5eb8e6" if team==0 else "dd7255")
-				belt=Color("655638" if team==0 else "3e3732")
+				# Washed olive cotton and russet wool against cooler field grey.
+				jacket=Color("a59868" if team==0 else "647878")
+				pant=Color("716041" if team==0 else "505958")
+				canvas=Color("b8ad7b" if team==0 else "837859")
+				steel=Color("646737" if team==0 else "414e50")
+				belt=Color("71683e" if team==0 else "312a24")
+				harness=canvas if team==0 else Color("332e27")
+				brass=Color("a19166" if team==0 else "777b72")
 				st=SurfaceTool.new()
 				st.begin(Mesh.PRIMITIVE_TRIANGLES)
 				uniform()
@@ -54,6 +57,7 @@ func _initialize():
 					quit(2)
 					return
 				print(file,"  vertices ",mesh.surface_get_array_len(0)," faces ",mesh.surface_get_array_index_len(0)/3)
+		if "--uniforms" in OS.get_cmdline_user_args():continue
 		channel=0
 		for i in 8:
 			if "--duo" in OS.get_cmdline_user_args() and i not in [3,5]:continue
@@ -107,11 +111,12 @@ func vertex(p:Vector3,n:Vector3,c:Color):
 
 func label(part:int,s:int,mat:int):
 	st.set_uv(Vector2(channel+part,s))
-	st.set_uv2(Vector2(mat,0.))
+	# Only the M1 shell may carry a net. Keep the medic's marking legible.
+	st.set_uv2(Vector2(mat,1. if part==6 and mat==3 and side_id==0 and kind!=2 else .0))
 
 # Cross sections (height, half depth, half width, local offset, shade).
 # The exponent interpolates between an ellipse and a rounded rectangle.
-func shell(base:Vector3,rows:Array,c:Color,part=0,s=0,mat=0,count=10,power=1.,basis=Basis.IDENTITY,wrinkle=0.):
+func shell(base:Vector3,rows:Array,c:Color,part=0,s=0,mat=0,count=10,power=1.,basis=Basis.IDENTITY,wrinkle=0.,skirt=false):
 	label(part,s,mat)
 	var loops=[]
 	var norm=[]
@@ -138,7 +143,12 @@ func shell(base:Vector3,rows:Array,c:Color,part=0,s=0,mat=0,count=10,power=1.,ba
 			n.y=-(n.x*((hi[1]-lo[1])*dx+hi[3]-lo[3])+n.z*(hi[2]-lo[2])*dz)*slope
 			if wrinkle>0:
 				n.y+=.087*sin(7.*u+row[0]*21.)
-			positions.append(base+basis*Vector3(px,row[0]+ripple*.45,pz))
+			var y=row[0]+ripple*.45
+			if skirt:
+				# Pressed helmet skirt: clear the brow, drop over ears and nape.
+				var drop=1.-smoothstep(.20,.75,x)
+				y-=(.052*drop+.02*maxf(-x,.0))*(1.-smoothstep(1.71,1.796,y))
+			positions.append(base+basis*Vector3(px,y,pz))
 			normals.append((basis*n).normalized())
 			tones.append(tint(c,row[4]*clampf(1.+ripple*8.,.83,1.15)))
 		loops.append(positions)
@@ -195,6 +205,15 @@ func uniform():
 	var rows=[[.795,.155,.191,0.,.84],[.93,.164,.19,0.,.88],[1.10,.167,.195,.0,1.],[1.33,.16,.215,.0,1.02],[1.448,.135,.232,-.014,1.],[1.51,.1,.135,-.004,1.03]]
 	if near_view:
 		rows=[[.782,.135,.167,-.019,.69],[.807,.165,.20,-.009,.85],[.862,.16,.202,-.003,.98],[.921,.168,.192,.0,.87],[.991,.149,.182,-.006,.69],[1.042,.163,.189,.0,.98],[1.072,.177,.196,.008,.94],[1.098,.159,.186,.004,.81],[1.123,.163,.192,-.003,1.],[1.158,.156,.186,0.,.93],[1.246,.155,.198,.0,1.],[1.336,.164,.216,.0,1.],[1.42,.156,.23,-.01,.99],[1.478,.126,.217,-.012,1.02],[1.508,.094,.141,-.004,.94]]
+	if side_id==0:
+		# Short, bloused field jacket closed below the web belt.
+		for row in rows:
+			if row[0]<.95:row[0]=.95-(.95-row[0])*.56
+		shell(Vector3.ZERO,[[.78,.149,.171,0.,.77],[.901,.166,.197,0.,.85]],pant,0,0,2,10)
+	else:
+		# Longer tunic skirt, visible below the ammunition pouches.
+		for row in rows:
+			if row[0]<.95:row[0]=.95-(.95-row[0])*1.34
 	shell(Vector3.ZERO,rows,jacket,0,0,2,16,.91,Basis.IDENTITY,.008)
 	shell(Vector3.ZERO,[[.961,.167,.20,-.003,.82],[1.031,.163,.199,-.003,1.]],belt,0,0,2,16,.82)
 	slab(Vector3(.171,.995,0.),Vector3(.027,.059,.084),brass,0,0,3)
@@ -203,19 +222,30 @@ func uniform():
 	shell(Vector3.ZERO,[[1.478,.092,.09,0.,.67],[1.63,.085,.081,.017,1.]],flesh,0,0,1,10)
 	for s in [-1,1]:
 		var rot=Basis(Vector3.UP,-s*.44)
-		pouch(Vector3(.155,.959,.128*s),Vector3(.09,.135,.13),belt.lightened(.061),0,0,rot)
+		if kind!=2:
+			# Separate web pockets and three-cell dark leather boxes.
+			var cells=2 if side_id==0 else 3
+			var width=.086 if side_id==0 else .058
+			for i in cells:
+				var pos=Vector3(.153,.977,.117*s)+rot*Vector3(.0,.0,(i-(cells-1)*.5)*width*s)
+				pouch(pos,Vector3(.096,.132,width-.004),tint(harness,.8 if side_id==0 else 1.12),0,0,rot)
+		else:pouch(Vector3(.154,.948,.127*s),Vector3(.087,.149,.151),canvas,0,0,rot)
+		if side_id==1:
+			pouch(Vector3(.138,.83,.115*s),Vector3(.045,.151,.139),tint(jacket,.92),0,0,rot)
+			pouch(Vector3(.148,1.288,.085*s),Vector3(.047,.132,.107),tint(jacket,1.06))
+		elif near_view:
+			strap(Vector3(.155,1.03,.095*s),Vector3(.097,1.125,.167*s),.024,.018,tint(jacket,.79),0,0,2,Vector3.UP)
 		if not near_view:
-			strap(Vector3(.155,1.022,.117*s),Vector3(.147,1.406,.156*s),.049,.030,canvas,0,0,12)
-			strap(Vector3(.147,1.406,.156*s),Vector3(.017,1.501,.158*s),.049,.030,canvas,0,0,12)
-			strap(Vector3(-.171,1.326,.149*s),Vector3(.017,1.501,.158*s),.049,.030,canvas,0,0,12)
+			strap(Vector3(.155,1.022,.117*s),Vector3(.147,1.406,.156*s),.049,.030,harness,0,0,12)
+			strap(Vector3(.147,1.406,.156*s),Vector3(.017,1.501,.158*s),.049,.030,harness,0,0,12)
+			strap(Vector3(-.171,1.326,.149*s),Vector3(.017,1.501,.158*s),.049,.030,harness,0,0,12)
 		if near_view:
 			slab(Vector3(.175,1.303,.146*s),Vector3(.018,.023,.056),tint(canvas,.84),0,0,12)
 			strap(Vector3(.107,1.482,.143*s),Vector3(-.06,1.479,.174*s),.051,.023,tint(jacket,.92),0,0,2,Vector3.UP)
-			pouch(Vector3(.148,1.288,.085*s),Vector3(.047,.132,.107),tint(jacket,1.06))
 			slab(Vector3(.167,1.37,.157*s),Vector3(.028,.075,.061),belt,0,0,2)
 			slab(Vector3(.179,1.376,.158*s),Vector3(.013,.035,.066),brass,0,0,3)
 			slab(Vector3(.184,1.376,.158*s),Vector3(.01,.021,.042),canvas,0,0,2)
-			slab(Vector3(.175,1.22,.137*s),Vector3(.02,.136,.045),belt.lightened(.19),0,0,2)
+			slab(Vector3(.175,1.22,.137*s),Vector3(.02,.136,.045),tint(harness,.93),0,0,12)
 	if near_view:
 		slab(Vector3(.163,1.242,0.),Vector3(.02,.38,.032),tint(jacket,.92),0,0,2)
 		for y in [1.124,1.203,1.285,1.365]:
@@ -233,7 +263,7 @@ func tailoring():
 	# Scarf folds at the base of the neck, and a doubled, open lapel.
 	var wool=Color("716745") if side_id==0 else Color("495552")
 	var seam=tint(jacket,.59)
-	var dark=tint(canvas,.57)
+	var dark=tint(harness,.57)
 	var trim=tint(canvas,1.08)
 	shell(Vector3.ZERO,[[1.443,.115,.111,.013,.7],[1.468,.131,.126,.016,.91],[1.474,.121,.121,.017,.66],[1.485,.132,.122,.019,1.],[1.50,.116,.114,.022,.86],[1.513,.121,.118,.023,1.],[1.526,.114,.116,.013,.72],[1.535,.118,.113,.017,.95],[1.542,.1,.098,.012,.82]],wool,0,0,2,24,1.,Basis.IDENTITY,.004)
 	for s in [-1,1]:
@@ -254,7 +284,7 @@ func tailoring():
 		for i in range(1,len(path)):
 			var head=path[i-1]
 			var tail=path[i]
-			strap(head,tail,.051,.021,canvas,0,0,12)
+			strap(head,tail,.051,.021,harness,0,0,12)
 			var n=(tail-head).cross(Vector3.BACK).normalized()*-.0115
 			for side in [-.019,.019]:
 				var offset=n+Vector3.BACK*side
@@ -279,11 +309,11 @@ func tailoring():
 			piping(b+Vector3(.092+.018*dy,.105,i*.019-.057),b+Vector3(.092+.018*sin((i+1)*PI/6.),.105,(i+1)*.019-.057),Vector3.RIGHT,.004,tint(boot,1.53),1,s,6)
 		for i in 5:
 			slab(b+Vector3(.061+i*.026,.008,0.),Vector3(.015,.014,.134-i*.006),tint(coal,.69),1,s,6)
-		for h in [.161,.322]:
+		for h in ([.161,.322] if side_id==0 else [.175,.239]):
 			slab(b+Vector3(-.018,h+.011,.083*s),Vector3(.026,.013,.006),belt,2,s,6)
 			slab(b+Vector3(.012,h+.011,.082*s),Vector3(.056,.016,.007),tint(belt,1.12),2,s,6)
 		# Very shallow stitched pleats lie on top of the rucksack flap.
-		if kind!=2:
+		if kind!=2 and side_id==0:
 			var backplate=Vector3(-.336,1.186,.0)
 			for i in [-1,1]:
 				slab(backplate+Vector3(-.003,0.,s*.073+i*.024),Vector3(.007,.161,.006),dark,0,0,12)
@@ -315,14 +345,15 @@ func trousers(s):
 		lower=[[.139,.072,.062,.0,.68],[.28,.083,.073,-.006,.93],[.345,.087,.076,.0,.78],[.374,.104,.086,.0,.94],[.399,.095,.08,.0,.75],[.431,.106,.086,.0,1.],[.474,.096,.089,.0,.88],[.518,.093,.081,.0,.95]]
 	shell(center,upper,pant,3,s,2,10,.96,Basis.IDENTITY,.007)
 	shell(center,lower,pant,2,s,2,10,.98,Basis.IDENTITY,.005)
-	var gaiter=Color("887651") if side_id==0 else Color("403832")
-	shell(center,[[.108,.085,.071,0.,.7],[.19,.079,.065,0.,.87],[.348,.092,.078,-.01,1.]],gaiter,2,s,6,9)
+	var gaiter=Color("a38f5f") if side_id==0 else Color("655d45")
+	var cuff=.348 if side_id==0 else .267
+	shell(center,[[.108,.085,.071,0.,.7],[.19,.079,.065,0.,.87],[cuff,.092,.078,-.01,1.]],gaiter,2,s,12,9)
 	if near_view:
-		for h in [.161,.322]:
-			shell(center,[[h,.091,.078,-.006,.9],[h+.022,.093,.08,-.006,1.]],tint(gaiter,.76),2,s,6,9)
+		for h in ([.161,.322] if side_id==0 else [.175,.239]):
+			shell(center,[[h,.091,.078,-.006,.9],[h+.022,.093,.08,-.006,1.]],tint(gaiter,.76) if side_id==0 else belt,2,s,6,9)
 			slab(Vector3(-.015,h+.011,z+.079*s),Vector3(.035,.022,.005),brass,2,s,3)
 		# Canvas leggings, metal eyelets, crossed laces and folded side seams.
-		for h in [.193,.216,.239,.262,.285]:
+		for h in ([.193,.216,.239,.262,.285] if side_id==0 else []):
 			for d in [-1,1]:
 				oval(Vector3(.078,h,z+d*.030),Vector3(.005,.007,.007),tint(brass,.73),2,s,3,5)
 				strap(Vector3(.086,h,z+d*.03),Vector3(.084,h+.022,z-d*.03),.005,.006,tint(hide,1.31),2,s,6,Vector3.UP)
@@ -350,15 +381,23 @@ func sleeves(s):
 	shell(a,top,jacket,4,s,2,10,1.,Basis.IDENTITY,.004)
 	shell(a,fore,jacket,5,s,2,10,1.,Basis.IDENTITY,.005)
 	shell(a,[[.867,.074,.066,0.,.77],[.918,.076,.067,.0,.93]],jacket,5,s,2,9)
-	var trim=ivory if kind==2 else badge
-	shell(a,[[1.306,.099,.091,.0,.84],[1.40 if kind==2 else (1.349 if near_view else 1.362),.111,.099,.0,1.]],trim,4,s,0,10)
 	if kind==2:
+		shell(a,[[1.30,.101,.094,0.,.91],[1.405,.112,.101,0.,1.]],ivory,4,s,0,10)
 		slab(Vector3(.0,1.353,s*.334),Vector3(.079,.022,.012),green,4,s)
 		slab(Vector3(.0,1.353,s*.335),Vector3(.024,.078,.012),green,4,s)
-	elif near_view:
-		slab(Vector3(.01,1.338,s*.329),Vector3(.064,.061,.012),tint(steel,.74),4,s,2)
-		strap(Vector3(-.012,1.331,s*.337),Vector3(.01,1.345,s*.337),.006,.009,ivory,4,s)
-		strap(Vector3(.01,1.345,s*.337),Vector3(.031,1.331,s*.337),.006,.009,ivory,4,s)
+	elif side_id==0 and s<0:
+		# Woven shoulder patch replaces the coloured identification band.
+		oval(Vector3(.0,1.387,s*.322),Vector3(.045,.055,.009),Color("384838"),4,s,12,8)
+		if near_view:
+			for dir in [-1,1]:
+				strap(Vector3(dir*.026,1.382,s*.332),Vector3(0.,1.405,s*.332),.009,.008,canvas,4,s,12,Vector3.UP)
+	elif side_id==1 and near_view:
+		var board=Vector3(.012,1.49,.195*s)
+		slab(board,Vector3(.064,.017,.106),Color("3c4945"),0,0,2)
+		for edge in [-1,1]:
+			slab(board+Vector3(edge*.029,.01,0.),Vector3(.005,.006,.105),Color("afa886"),0,0,12)
+		for n in [0,1]:
+			strap(Vector3(.156,1.436+n*.012,.065*s),Vector3(.123,1.461+n*.012,.125*s),.005,.006,Color("c4c0a3"),0,0,12,Vector3.UP)
 	if near_view:
 		shell(a,[[.878,.075,.067,0.,.78],[.885,.076,.068,0.,1.02]],tint(jacket,.97),5,s,2,11)
 		slab(Vector3(.0,.899,s*.30),Vector3(.036,.024,.009),tint(jacket,.85),5,s,2)
@@ -584,22 +623,21 @@ func helmet():
 			var turn=float(i)*PI/20.
 			var ring=maxf(.041,cos(turn))
 			rows.append([middle[0]+sin(turn)*radii.z,radii.x*ring,radii.y*ring,c,.92+.13*sin(turn)])
-	shell(Vector3.ZERO,rows,col,6,0,3,34)
-	var brim_size=.182 if side_id==0 else .19
+	var skirt=side_id==1
+	shell(Vector3.ZERO,rows,col,6,0,3,34,1.,Basis.IDENTITY,.0,skirt)
+	var brim_size=.182 if side_id==0 else .195
 	var brim_x=.012 if side_id==0 else -.012
-	shell(Vector3.ZERO,[[1.695,brim_size,.157,brim_x,.82],[1.705,brim_size+.002,.157,brim_x,1.]],brim,6,0,3,38)
-	shell(Vector3.ZERO,[[1.705,brim_size+.002,.158,brim_x,.91],[1.717,.161,.147,.0,1.]],col,6,0,3,38)
-	if side_id==1:
-		shell(Vector3.ZERO,[[1.658,.098,.145,-.079,.8],[1.717,.109,.156,-.077,1.]],col,6,0,3,14)
-	if side_id==0 or kind==1:
-		shell(Vector3.ZERO,[[1.723,.16,.149,.0,.81],[1.749,.16,.147,.0,1.]],canvas if kind==1 else belt,6,0,6,32)
+	shell(Vector3.ZERO,[[1.695,brim_size,.157,brim_x,.82],[1.705,brim_size+.002,.157,brim_x,1.]],brim,6,0,3,38,1.,Basis.IDENTITY,.0,skirt)
+	shell(Vector3.ZERO,[[1.705,brim_size+.002,.158,brim_x,.91],[1.717,.161,.147,.0,1.]],col,6,0,3,38,1.,Basis.IDENTITY,.0,skirt)
+	if side_id==0:
+		shell(Vector3.ZERO,[[1.723,.16,.149,.0,.81],[1.749,.16,.147,.0,1.]],tint(canvas,.81),6,0,12,32)
 	if kind==2:
 		slab(Vector3(-.006,1.886,0.),Vector3(.119,.008,.035),green,6)
 		slab(Vector3(-.006,1.887,0.),Vector3(.034,.009,.12),green,6)
 		slab(Vector3(.159,1.769,0.),Vector3(.012,.029,.091),green,6)
 		slab(Vector3(.157,1.769,0.),Vector3(.014,.098,.031),green,6,0,0,Basis(Vector3.BACK,.2))
 	if not near_view:return
-	shell(Vector3.ZERO,[[1.695,.185,.1575,brim_x,.82],[1.698,.185,.1575,brim_x,.91]],tint(steel,.86),6,0,3,36)
+	shell(Vector3.ZERO,[[1.695,brim_size+.002,.1575,brim_x,.82],[1.698,brim_size+.002,.1575,brim_x,.91]],tint(steel,.86),6,0,3,36,1.,Basis.IDENTITY,.0,skirt)
 	for s in [-1,1]:
 		# Thin rim, chin-strap adjusters and the retaining loops.
 		var y=1.682 if side_id==0 else 1.665
@@ -617,7 +655,36 @@ func helmet():
 		slab(Vector3(-.044,1.738,s*.141),Vector3(.044,.023,.009),tint(col,.73),6,0,3)
 	slab(Vector3(.095,1.525,0.),Vector3(.019,.014,.081),belt,6,0,6)
 
+# Lightweight marching kit. The Y straps meet above a diagonal, ribbed
+# filter canister. The bread bag hangs separately from the belt.
+func field_gear():
+	var ring=Vector3(-.183,1.294,.0)
+	for s in [-1,1]:
+		strap(Vector3(-.166,1.363,.144*s),ring,.042,.026,harness,0,0,6)
+	strap(ring,Vector3(-.179,1.002,.0),.044,.022,harness,0,0,6)
+	oval(ring,Vector3(.018,.031,.029),brass,0,0,3)
+	pouch(Vector3(-.185,.905,.093),Vector3(.126,.242,.226),tint(canvas,.89),0,0,Basis(Vector3.UP,.23),-1.)
+	var axis=Basis(Vector3.RIGHT,1.06)
+	var c=Vector3(-.249,1.163,-.028)
+	var enamel=Color("515944")
+	shell(c,[[-.189,.068,.068,0.,.75],[-.177,.079,.079,0.,1.],[.148,.079,.079,0.,.92],[.152,.087,.087,0.,.78],[.193,.087,.087,0.,1.]],enamel,0,0,3,12,1.,axis)
+	for h in [-.159,.146]:
+		shell(c+axis.y*h,[[-.01,.087,.087,0.,.76],[.01,.087,.087,0.,1.]],harness,0,0,6,12,1.,axis)
+	if near_view:
+		for i in range(-5,6):
+			var rib=axis*Vector3(-cos(i*.264),.0,sin(i*.264))
+			strap(c+rib*.08-axis.y*.137,c+rib*.08+axis.y*.12,.008,.009,tint(enamel,1.2),0,0,3,rib)
+		slab(c+axis.y*.17+Vector3(-.088,0.,0.),Vector3(.011,.046,.026),brass,0,0,3,axis)
+		strap(Vector3(-.086,1.478,.168),c+axis.y*.14,.021,.022,tint(canvas,.68),0,0,12)
+	var canteen=Vector3(-.176,.933,-.153)
+	oval(canteen,Vector3(.082,.116,.067),Color("68533b"),0,0,6)
+	strap(canteen+Vector3(-.082,-.094,0.),canteen+Vector3(-.082,.086,0.),.024,.013,belt,0,0,6)
+	shell(canteen,[[.052,.083,.061,0.,.85],[.115,.063,.05,0.,1.]],steel,0,0,3,9)
+
 func pack():
+	if side_id==1 and kind!=2:
+		field_gear()
+		return
 	var cover=tint(canvas,.72) if kind!=2 else ivory
 	var dy=.34 if kind!=1 else .432
 	pouch(Vector3(-.239,1.203,.0),Vector3(.169,dy,.352),cover,0,0,Basis.IDENTITY,-1.)

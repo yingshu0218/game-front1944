@@ -34,3 +34,10 @@ float cover_weight(float support, float kick, float recovery) {
 float cover_knee(float top, float style, float plant) {
 	return plant*(1.-smoothstep(1.22,1.36,top))*step(.58,style);
 }
+
+// Fold a little deeper behind a short lip, leaving the feet planted.
+// Local height includes trench depth and the variation in soldier scale.
+float cover_fold(vec3 lip,float scale_y,float tuck) {
+	float h=lip.z*(255./127.)/scale_y;
+	return tuck*lip.x*(1.-smoothstep(.88,1.31,h));
+}

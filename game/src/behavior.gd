@@ -36,6 +36,7 @@ func add(s,p:Vector2,label:String,unique,normal=Vector2.ZERO,boundary=Rect2(),bu
 	var key=Vector2i((p/1.36).round())
 	if window!=null:
 		windows[spots.size()]=window
+		window.front.slots.append(spots.size())
 	elif unique.has(key):return
 	unique[key]=true
 	var b=Vector2i((p/BIN).floor())
@@ -182,6 +183,7 @@ func fit_posture(s,m,ground:bool)->bool:
 	return true
 
 func release(m):
+	m.parapet.leave()
 	m.movement.leave()
 	m.exposed_since=-1
 	Corner.clear(m)
@@ -589,6 +591,7 @@ func reconsider(s,u):
 		if m.seat<0 or m.lost or m.wounded>0. or m.job or m.vault or m.avoiding() or m.yielding:continue
 		if m.settled and m.movement.arrived<0:m.movement.arrived=s.tick
 		var focus=cover_focus(s,u,m)
+		if m.parapet.adjust(s,u,m,focus):continue
 		if not blocked_approach(s,m):
 			if not focus.is_finite() or faces(m,focus):
 				m.exposed_since=-1

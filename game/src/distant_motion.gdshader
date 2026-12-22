@@ -125,6 +125,9 @@ void vertex(){
 	vec4 feet=texelFetch(pose_palette,ivec2(26,row),0);
 	vec3 sole=wall_base(feet,side);
 	float active_base=(1.-fall)*(1.-work)*(1.-ground);
+	vec3 lip=texelFetch(pose_palette,ivec2(27,row),0).rgb;
+	float low_rest=shelter.b*active_base*(1.-smoothstep(.0,.94,shelter.g));
+	float duck_lip=cover_fold(lip,max(.9,length(MODEL_MATRIX[1].xyz)),low_rest);
 	float plant=max(other.x,sole.x*active_base);
 	float top=cap.r*(255./127.);
 	float kneeling_wall=cover_knee(top,style,plant);
@@ -140,7 +143,8 @@ void vertex(){
 	hip-=vec3(.0,.135-.091*sit,.081*hurt_side)*weak_leg*(1.-ground)*(1.-contacts.x);
 	hip.y=mix(hip.y,clamp(support_y-.56,.379,.932),other.x);
 	hip+=brake_weight(feet)*active_base;
-	hip.x+=brace_load-.067*shelter.b*active_base*(1.-shelter.g);
+	hip.x+=brace_load-.225*low_rest;
+	hip.y-=.118*low_rest+.055*duck_lip;
 	hip.z+=.016*kneeling_wall*(feet.y*2.-1.);
 	hip=mix(hip,vec3(-.059,.455+.195*shoulder_up,.0),haul);
 	hip=mix(hip,vec3(.0,.175+.052*shoulder_up,.0),trail_body);
@@ -229,6 +233,7 @@ void vertex(){
 		float handling=draw_in(refill,focus,max(max(work,fall),max(jump,max(throwing,shield_head))));
 		float study=check_hand(refill.x,profile)*handling;
 		bow-=.24*shield_head*(1.-ground)+abs(study)*(.113-.103*ground);
+		bow-=(.486-.137*handling)*low_rest+.171*duck_lip;
 		turn+=.088*study*(1.-ground);
 		roll-=.081*study;
 		roll-=.13*shield_head;
@@ -260,7 +265,6 @@ void vertex(){
 			vec3 loading=loading_angles(profile,ground,refill.x);
 			float yaw=mix(-.679+.42*turn,.0,max(focus,ground));
 			float pitch0=mix(-.405+.245*sit,.031*hand.y*(1.-.67*other.x)+.073*placing,max(focus,ground));
-			vec3 lip=texelFetch(pose_palette,ivec2(27,row),0).rgb;
 			pass_lip(holder,yaw,pitch0,lip,max(.9,length(MODEL_MATRIX[1].xyz)),shelter.b*active_base*(1.-jump),shelter.g,focus,active_base*(1.-jump)*(1.-throwing));
 			loading.x+=clamp((lip.y*255.-127.)/127.,-.44,.17)*lip.x;
 			holder=mix(holder,loading_rest(hip,chest,ground,profile),handling);

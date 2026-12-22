@@ -52,7 +52,9 @@ void pass_lip(inout vec3 handle,inout float turn,inout float angle,vec3 lip,floa
 	float nearby=lip.x*free_arm;
 	float offset=(lip.y*255.-127.)/127.;
 	float height=lip.z*(255./127.)/scale_y;
-	float tucked=max(nearby,active_wall)*(1.-smoothstep(.42,.919,rise))*(1.-smoothstep(.55,.89,aim));
+	// The shoulder can retain its sight memory while the fore-end folds
+	// clear of the obstacle. Do not swivel a supported barrel between shots.
+	float tucked=max(nearby,active_wall)*(1.-smoothstep(.26,.77,rise))*(1.-smoothstep(.55,.89,aim)*smoothstep(.16,.68,rise));
 	float raise=nearby*smoothstep(.04,.77,rise)*(1.-smoothstep(.81,1.,aim));
 	// Keep the stock down at chest height until the muzzle clears the
 	// obstruction. Turn along the wall even during an oblique approach.

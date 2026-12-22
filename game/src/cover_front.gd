@@ -15,6 +15,7 @@ var along:Vector2
 var half:float
 var normal:Vector2
 var depth:float
+var slots=PackedInt32Array()
 var occupied={} # index -> Vector2(projected centre, collision radius)
 
 class Interval:

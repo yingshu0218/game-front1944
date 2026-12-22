@@ -235,6 +235,14 @@ static func low_pose(s,u,m,_index):
 	m.was_rise=m.rise
 	var b=s.behavior
 	var t=s.tick
+	if m.parapet.sliding:
+		if m.settled or m.avoiding() or m.preference!=s.Pose.FREE or not m.parapet.along_face(s,m):
+			m.parapet.sliding=false
+			m.rest_until=t+2
+		else:
+			m.expose_at=0
+			m.rise=move_toward(m.rise,.0,.32)
+			return
 	if not m.settled or not b.low_cover(m.seat) or u.kind!=0 or not u.auto or m.job or m.yielding or m.preference!=s.Pose.FREE:
 		m.barrier=0
 		m.rise=move_toward(m.rise,.0,.25)
@@ -252,12 +260,14 @@ static func low_pose(s,u,m,_index):
 		var lag=0 if urgent else (m.identity*5+int(m.stamina*31.)+m.seat*3)%8
 		m.rest_until=maxi(t+1+lag,m.rest_until)
 		m.expose_at=0
+	elif not m.parapet.observe(s,m):
+		m.expose_at=0
 	elif t>=m.rest_until and m.expose_at==0:
 		m.expose_at=t
 		m.next_scan=mini(m.next_scan,t+3)
 	m.rise=move_toward(m.rise,1. if m.expose_at>0 else .0,.205*m.stamina if m.expose_at>0 else .29)
 	if m.barrier==2:
-		var sign0=1. if m.identity%2==0 else -1.
+		var sign0=m.parapet.shoulder(s,u,m)
 		m.peek=lerpf(m.was_peek,.79*sign0*m.rise,.54)
 
 static func screened(s,m,from:Vector2):
@@ -268,6 +278,8 @@ static func screened(s,m,from:Vector2):
 		if s.Relief.Evac.protection(s,m.at,from,h)==s.Relief.Evac.SOLID:return true
 	if m.edge==TUCKED and m.settled and m.seat>=0:
 		return s.behavior.screens(m.seat,m.at,from)
-	if not m.barrier or m.rise>.53 or not m.settled or m.seat<0:return false
+	if not m.barrier or m.rise>.53 or m.seat<0:return false
+	if not m.settled:
+		return m.parapet.along_face(s,m) and s.behavior.screens(m.seat,m.at,from)
 	if s.behavior.pits.has(m.seat):return s.behavior.faces(m,from)
 	return s.behavior.bounds[m.seat].intersects_segment(Vector3(m.at.x,0.,m.at.y),Vector3(from.x,0.,from.y))!=null
