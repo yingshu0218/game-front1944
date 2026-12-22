@@ -247,6 +247,9 @@ static func label(u,m,t=-1):
 	if m.cast!=null:return "投掷手榴弹"
 	if m.refilling:return "换弹中"
 	if m.cover_for>=0 and m.aim_at.is_finite():return "掩护投弹"
+	if m.movement.checking and m.movement.called==t and m.settled:return "等候掩护"
+	if m.movement.assisting>=0 and m.movement.assisting in [m.mark,m.watching] and t>=0 and t-m.movement.help_tick<19:
+		return "接替掩护"
 	if m.seat>=0 and not m.settled and m.spread_until<=0:return "赶往掩体"
 	if m.bolt>=2 and m.bolt<12 and m.lift>.8:return "拉栓复进"
 	if m.action.mode and m.lift>.67 and (m.action.held or m.aim_at.is_finite() or m.kick>.0):

@@ -24,6 +24,7 @@ var rolling_id=-1
 var rolling_until=-1
 
 static func clear_member(m):
+	m.movement.cancel()
 	if m.relay_role!=FREE:m.detour.clear()
 	m.relay_side=-1
 	m.relay_role=FREE
@@ -210,7 +211,12 @@ func reserve_bound(s,u):
 	candidates.sort_custom(func(a,b):return a[0]<b[0])
 	for pair in candidates:
 		var runner=pair[1]
-		if s.behavior.choose(s,u,runner,pair[2],true) and (s.behavior.spots[runner.seat]-runner.at).dot(front)>=.5:
+		if runner.movement.can_stage(s,u,runner):
+			var p=s.behavior.preview(s,u,runner,pair[2],true)
+			if p.is_finite() and (p-runner.at).dot(front)>=.5:
+				runner.movement.stage(s,u,runner,pair[2],p,s.behavior.NORMAL)
+				reserved[runner.identity]=true
+		elif s.behavior.choose(s,u,runner,pair[2],true) and (s.behavior.spots[runner.seat]-runner.at).dot(front)>=.5:
 			reserved[runner.identity]=true
 	if reserved.is_empty():
 		if not fallback:return
@@ -242,6 +248,7 @@ func start_step(s,u,swap:bool):
 		if m.relay_side<0:continue
 		if m.seat<0 or m.settled:m.detour.clear()
 		if m.relay_side!=moving_side:
+			if m.movement.proposal.is_finite():m.movement.cancel()
 			# Preserve a finished foot plant and action across the handoff.
 			if m.relay_role!=SUPPORT:
 				if m.seat>=0 and not m.settled:
@@ -256,7 +263,8 @@ func start_step(s,u,swap:bool):
 			continue
 		m.relay_stop=0
 		var front=s.Assault.direction(u)
-		if m.seat>=0 and (m.settled or (s.behavior.spots[m.seat]-m.at).dot(front)<.5):
+		var staged=m.movement.can_stage(s,u,m)
+		if not staged and m.seat>=0 and (m.settled or (s.behavior.spots[m.seat]-m.at).dot(front)<.5):
 			s.behavior.release(m)
 		m.relay_start=m.at
 		m.relay_depart=m.decision.depart(s,m)
@@ -278,7 +286,12 @@ func start_step(s,u,swap:bool):
 			move+=front*clampf(lag-2.-move.dot(front),.0,4.25)
 		var goal=m.at+(destination-u.pos)+move
 		m.relay_point=goal if s.valid(goal) else s.nearest(goal)
-		if u.auto:
+		if staged:
+			if not m.movement.proposal.is_finite():
+				var p=s.behavior.preview(s,u,m,m.relay_point,true)
+				m.movement.stage(s,u,m,m.relay_point,p,s.behavior.NORMAL)
+			m.relay_point=s.behavior.spots[m.seat]
+		elif u.auto:
 			if m.seat<0:s.behavior.choose(s,u,m,m.relay_point,true)
 			if m.seat>=0:m.relay_point=s.behavior.spots[m.seat]
 			elif u.spread.deployed(s,u):
@@ -311,7 +324,7 @@ func covering_peer(s,u)->bool:
 			if not u.link.other.is_finite() or m.aim_at.distance_to(u.link.other)<=18.:return true
 	return false
 
-func link_up(s,u,enter:bool):
+func link_up(s,u,enter:bool,posted=false):
 	var t=s.tick
 	if linking:
 		var covered=covering_peer(s,u)
@@ -327,6 +340,11 @@ func link_up(s,u,enter:bool):
 				if cancelled and m.seat>=0 and not m.settled:s.behavior.release(m)
 				clear_member(m)
 				continue
+			if m.movement.proposal.is_finite():
+				m.movement.depart(s,u,m)
+				if m.movement.proposal.is_finite():
+					travelling+=1
+					continue
 			if m.relay_role==TRAVEL:
 				if m.at.distance_squared_to(m.relay_point)<(m.arrival_sq(.19) if m.seat>=0 else .46):
 					m.relay_role=SETTLE
@@ -345,7 +363,7 @@ func link_up(s,u,enter:bool):
 	retry_at=t+4
 	var task=u.mission
 	var front=s.Assault.direction(u) if task.plan_state.active else u.pos.direction_to(task.center)
-	var pressing=not enter and u.link.blocked and u.link.gap>s.Coordination.SCREENED_BOUND+1. and u.lead>=0
+	var pressing=not enter and (posted or u.link.blocked) and u.link.gap>s.Coordination.SCREENED_BOUND+1. and u.lead>=0
 	var candidates=[]
 	var anchors=[]
 	for m in u.people:
@@ -357,12 +375,19 @@ func link_up(s,u,enter:bool):
 			if task.contains(m.at) or m.at.distance_to(task.center)>task.radius+10.:continue
 		else:
 			if m.cover_for>=0 or s.Assault.posted(s,u,m) or not m.decision.willing(s,m,true):continue
+			if posted:
+				# Keep the base in place. A single rifleman who cannot
+				# contribute from his current bay may improve his angle.
+				if not pressing or not m.settled or m.seat<0 or s.Assault.gun(s,m):continue
+				if t-m.fired<=24 or m.movement.arrived<0 or t-m.movement.arrived<24:continue
+				if m.aim_at.is_finite() or not m.movement.can_stage(s,u,m):continue
 			if not pressing and (u.pos-m.at).dot(front)<5.8:continue
 		candidates.append(m)
 	if candidates.is_empty() or (anchors.is_empty() and not outside):return
 	var count=0
 	var limit=mini(2,maxi(1,u.alive/3))
-	if anchors.is_empty():limit=1
+	if posted and anchors.size()<2:return
+	if posted or anchors.is_empty():limit=1
 	while not candidates.is_empty() and count<limit:
 		var best=-INF
 		var chosen=null
@@ -383,10 +408,15 @@ func link_up(s,u,enter:bool):
 			goal=m.at.move_toward(task.center,clampf(depth,2.,8.6))
 		var at=Vector2.INF
 		var intent=s.behavior.REJOIN
-		if pressing and (u.pos-m.at).dot(front)<5.8:
+		if posted or (pressing and (u.pos-m.at).dot(front)<5.8):
 			intent=s.behavior.COVER_BOUND
 			goal=m.at+front*7.
-		if s.behavior.choose(s,u,m,goal,true,Vector2.INF,false,intent):
+		if not enter and m.movement.can_stage(s,u,m):
+			var p=s.behavior.preview(s,u,m,goal,true,false,intent)
+			if not p.is_finite():continue
+			m.movement.stage(s,u,m,goal,p,intent)
+			at=s.behavior.spots[m.seat]
+		elif s.behavior.choose(s,u,m,goal,true,Vector2.INF,false,intent):
 			at=s.behavior.spots[m.seat]
 		else:
 			# Do not pull the rear guard across open ground on a hold.
@@ -430,7 +460,9 @@ func update(s,u,blocked:bool):
 	var recover=ordered and blocked and not u.mission.catch_up
 	if linking and not (enter if closing else recover):reset(u,t)
 	if u.mission and u.mission.command.anchor(s,u):
-		if active:reset(u,t)
+		if active and not linking:reset(u,t)
+		if recover and (linking or u.mission.command.base):link_up(s,u,false,true)
+		elif active:reset(u,t)
 		return
 	if enter or recover:
 		if active and not linking:reset(u,t)
@@ -462,6 +494,7 @@ func update(s,u,blocked:bool):
 		if m.relay_role==FREE:
 			reserve=true
 			continue
+		if m.movement.proposal.is_finite():m.movement.depart(s,u,m)
 		# A teammate may have vacated a usable spot since the handoff.
 		# Look again without interrupting a reserved path or a corner.
 		var en_route=m.relay_role==TRAVEL and remaining>.9 and m.at.distance_squared_to(m.relay_point)>1.
@@ -490,7 +523,7 @@ func update(s,u,blocked:bool):
 			if m.relay_role==TRAVEL and m.seat>=0 and not m.settled and gap<m.arrival_sq(.19):
 				m.settled=true
 				s.behavior.count_arrived+=1
-			if m.relay_role==TRAVEL and t>=m.relay_depart and gap<(m.arrival_sq(.19) if m.seat>=0 else .62):
+			if m.relay_role==TRAVEL and not m.movement.proposal.is_finite() and t>=m.relay_depart and gap<(m.arrival_sq(.19) if m.seat>=0 else .62):
 				m.relay_role=SETTLE
 				m.next_scan=mini(t+1,m.next_scan)
 			if m.relay_role==SETTLE and m.relay_stop>=2 and gap<(.23 if m.seat>=0 else .62):
@@ -568,6 +601,8 @@ static func label(m) -> String:
 	match m.relay_role:
 		SUPPORT:return "留步掩护" if ready(m) else "掩护就位"
 		WAIT:return "等待队友"
-		TRAVEL:return "交替前进" if m.walking.x>.28 else "准备起步"
+		TRAVEL:
+			if m.movement.checking:return "等待掩护"
+			return "交替前进" if m.walking.x>.28 else "准备起步"
 		SETTLE:return "接替掩护" if ready(m) else "收步就位"
 	return ""

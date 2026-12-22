@@ -182,6 +182,7 @@ func fit_posture(s,m,ground:bool)->bool:
 	return true
 
 func release(m):
+	m.movement.leave()
 	m.exposed_since=-1
 	Corner.clear(m)
 	m.barrier=0
@@ -210,8 +211,10 @@ func reset_unit(u,t,keep_reaction=false):
 		# Replanning the route for the same order must not snap a
 		# prone member upright or give away a reserved shelter.
 		if keep_reaction and m.avoiding():continue
-		if keep_reaction and m.seat>=0 and m.settled and u.contact and u.mission and not u.mission.direct and not u.mission.defending and not u.mission.catch_up:
-			continue
+		if keep_reaction and m.seat>=0 and (u.contact or u.alert>t) and u.mission and not u.mission.direct and not u.mission.defending and not u.mission.catch_up:
+			# Same objective, different squad route. Keep a short final
+			# approach that is still making progress, not just the sentry.
+			if m.settled or (t<m.stalled and t<m.seat_until and m.best_gap<36.):continue
 		release(m)
 		if not keep_reaction:m.shoulder_until=-1
 		if not keep_reaction:Reflex.cancel(self,m)
@@ -315,9 +318,9 @@ static func reach_limit(s,u)->float:
 	return 15.*15. if s.Default.attacking(u) else 91.
 
 # Check offers without releasing a seat or claiming one during selection.
-func preview(s,u,m,q:Vector2,arrival=false,spreading=false)->Vector2:
+func preview(s,u,m,q:Vector2,arrival=false,spreading=false,intent=NORMAL)->Vector2:
 	var offer=Offer.new()
-	find_cover(s,u,m,q,arrival,Vector2.INF,spreading,NORMAL,offer)
+	find_cover(s,u,m,q,arrival,Vector2.INF,spreading,intent,offer)
 	return offer.point
 
 func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false,intent=NORMAL,offer=null):
@@ -337,7 +340,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 	var focus=from_point if from_point.is_finite() else cover_focus(s,u,m)
 	# Before contact use the route ahead, never a hidden opponent. This
 	# direction only tests geometry, it does not create a contact report.
-	if marching:focus=u.pos+s.Assault.direction(u)*35. if s.Assault.wing(u) or u.mission.plan_state.active else u.dest
+	if marching and not focus.is_finite():focus=u.pos+s.Assault.direction(u)*35. if s.Assault.wing(u) or u.mission.plan_state.active else u.dest
 	if joining and not focus.is_finite():focus=q+m.at.direction_to(q)*22.
 	var advance=(joining or marching or arrival) and not relief and not from_point.is_finite() and s.Default.attacking(u) and not u.mission.catch_up
 	var checks=0
@@ -355,6 +358,14 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 	var supported=bound and intent==COVER_BOUND
 	var buffer=s.Coordination.SCREENED_BOUND if supported else s.Coordination.BUFFER
 	buffer=s.Assault.buffer(u,buffer)
+	# The running best already includes bonuses. Use an upper bound on
+	# every possible discount for this query before pruning by distance.
+	# Otherwise the first bin visited can hide a nearer or safer offer.
+	var continuing=advance and (joining or m.settled or u.relay.handoffs>0 or u.mission.plan_state.active)
+	var discount=.8
+	if advance and s.Assault.applies(s,u):discount+=2.1+1.6
+	if continuing:discount+=1.45+1.8
+	if joining:discount+=MARCH_REACH*.34
 	var selected=-1
 	var body_radius=m.collision_radius(m.preference==s.Pose.GROUND)
 	for x in range(first.x,last.x+1):
@@ -370,7 +381,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 				if window!=null:
 					var face=window.front
 					if intent==OVERWATCH and windows.has(m.seat) and windows[m.seat].front==face:continue
-					if m.at.distance_squared_to(p)>(minf(reach,best+(2.1 if advance else .4))+Front.WINDOW)**2:continue
+					if m.at.distance_squared_to(p)>(minf(reach,best+discount)+Front.WINDOW)**2:continue
 					if focus.is_finite() and normals[i].dot(focus-p)>=.0:continue
 					var placement=face.fit(window,(m.at-face.center).dot(face.along),body_radius,focus)
 					if not placement.is_finite():continue
@@ -410,6 +421,8 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 					if absf((p-m.at).cross(forward))>6.5:continue
 				if supported:
 					if gain<2. or (not edge and not low_cover(i)):continue
+					if u.mission.command.base and not edge and focus.is_finite():
+						if not s.sight.clear(p,focus) or not s.Assault.Command.channel(s,p,focus,i):continue
 					if absf((p-m.at).cross(forward))>gain+2.:continue
 				if relief and (gain<1.4 or offset>80. or d>132.25):continue
 				if arrival and (d<.8 or gain<(.85 if bound and forward!=Vector2.ZERO else .0)):continue
@@ -418,12 +431,12 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 				# to a formation marker. Break near ties by firing angle,
 				# spacing and the direction of the next bound.
 				var score=sqrt(d)+packing
-				if selected>=0 and score>best+(2.1 if advance else .4):continue
+				if selected>=0 and score>best+discount:continue
 				if advance and s.Assault.applies(s,u):
 					if pits.has(i):score-=1.7
 					elif low_cover(i) or corner.exits.has(i):score-=2.1
 					score-=minf(5.,gain)*.32
-				if advance and (joining or m.settled or u.relay.handoffs>0 or u.mission.plan_state.active):
+				if continuing:
 					score+=u.mission.trail.continuation(s,p,forward)
 					# Finishing the last protected leg is worth more than another
 					# step alongside the objective.
@@ -483,6 +496,8 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 						score+=last_point.distance_to(step)
 						last_point=step
 					score+=.75
+				if organized and not from_point.is_finite() and (not u.mission or not u.mission.direct):
+					score+=m.movement.risk(s.tick,m.at,p,via)
 				if m.decision.gun and focus.is_finite() and s.Assault.fire_base(s,u) and not edge and not from_point.is_finite():
 					# Stay in cover, but prefer a gun position with a clear
 					# channel to the observed contact over a blind bay.
@@ -559,6 +574,7 @@ func reconsider(s,u):
 	for j in u.people.size():
 		var m=u.people[j]
 		if m.seat<0 or m.lost or m.wounded>0. or m.job or m.vault or m.avoiding() or m.yielding:continue
+		if m.settled and m.movement.arrived<0:m.movement.arrived=s.tick
 		var focus=cover_focus(s,u,m)
 		if not blocked_approach(s,m):
 			if not focus.is_finite() or faces(m,focus):
@@ -605,6 +621,7 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 				m.recheck=s.tick+2+index%3
 			elif place.distance_squared_to(q)<m.at.distance_squared_to(q) and s.tick<m.stalled:return place
 		if m.settled and (s.tick<m.recheck or s.Relay.in_burst(s,m)):return spots[m.seat]
+		if m.settled and m.movement.wait_for_gap(s,u,m,q,false):return spots[m.seat]
 		if s.tick>=m.recheck and m.hesitate<=s.tick:
 			m.recheck=s.tick+6+index%4
 			if choose(s,u,m,q,false,Vector2.INF,false,FOLLOW):return spots[m.seat]
@@ -657,6 +674,11 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 		# can wait for a real handoff while still within the formation.
 		var posted=m.settled and s.Default.attacking(u) and u.spread.deployed(s,u)
 		if p.distance_squared_to(u.pos)>reach_limit(s,u) or (waiting and not posted and s.tick>=m.seat_until) or stale or lagging or outside or (waiting and behind_lane and not s.Relay.in_burst(s,m)):
+			if m.movement.can_stage(s,u,m) and (lagging or behind_lane) and s.tick>=m.start_at:
+				if m.movement.wait_for_gap(s,u,m,q,false):return p
+				# Try one reachable intermediate shelter before an open
+				# catch-up step. Never give up the old slot during a check.
+				if choose(s,u,m,q,false,Vector2.INF,false,FOLLOW):return spots[m.seat]
 			release(m)
 			m.recheck=s.tick+3+index%4
 			return q

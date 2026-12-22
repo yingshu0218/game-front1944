@@ -59,6 +59,7 @@ const Reactions=preload("res://src/companions.gd")
 var resting=[]
 class Trooper:
 	var decision=Orders.Decision.new()
+	var movement=preload("res://src/individual_move.gd").new()
 	var action=ShotPose.new()
 	var bypass=null
 	var vault=null
@@ -1240,6 +1241,7 @@ func apply_pressure(other,person,points,force,strain=.47,heavy_stagger=false,clo
 	if person.hp<=0:
 		# Preserve the contact pose before releasing the cover slot, target
 		# or vault. A grenade can arrive before follow(), a bullet after it.
+		person.movement.witness(self,other,person,person.at)
 		var physical=flight!=null and flight.surface==Contact.Landing.ACTOR and not blast and not person.on_bed
 		person.body=null
 		var pose=person.action.pose(person,1.)

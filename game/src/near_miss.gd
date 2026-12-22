@@ -74,6 +74,9 @@ func notice(s,a:Vector2,b:Vector2,team:int,wall:bool):
 				m.notice_until=s.tick+14
 				if u.auto and u.kind==s.Roster.INF:u.alert=maxi(u.alert,m.notice_until)
 				m.near_point=source
+				if u.auto and u.kind==s.Roster.INF and amount>.35:
+					m.movement.impact=source
+					m.movement.impact_tick=s.tick
 			m.near_load=minf(1.6,m.near_load+amount*.63)
 
 static func available(u,m) -> bool:

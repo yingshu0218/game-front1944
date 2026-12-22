@@ -183,6 +183,7 @@ static func infantry_quality(d:float,reach:float)->float:
 	return (1.-.49*f*f)*(1.-.54*edge)
 
 func release(m,t:int):
+	m.movement.assisting=NONE
 	m.pressing=false
 	m.observed_at=-100
 	m.sight_ticks=0
@@ -317,6 +318,40 @@ static func urgent(m)->bool:
 	var old=m.at.distance_squared_to(m.aim_at)
 	return (old>CLOSE*CLOSE and old>gap*1.44) or (gap<15.*15. and old>gap*2.25 and old>gap+32.)
 
+# A short local handoff. Only called during a free scan. A buddy's last
+# shot suggests a direction, but the relief shooter must see the target
+# for himself. Never pull a man out of an ongoing shot or a close fight.
+func relieve(s,u,m,origin:Vector2,reach:float)->int:
+	if u.kind!=Roster.INF or not u.auto or u.alive<2 or (u.mission and u.mission.direct):return NONE
+	if m.mark!=NONE or m.watching!=NONE or m.cover_for>=0 or m.cover_mark>=0 or m.refill_left or m.cast:return NONE
+	if m.at.distance_squared_to(m.prev)>.002 or (not m.settled and m.motion.y<.75):return NONE
+	if m.hide_until>s.tick or m.hesitate>s.tick or not eligible(u,m):return NONE
+	var best=INF
+	var choice=NONE
+	for peer in u.people:
+		if peer==m or not peer.settled or peer.job or not s.Coordination.standing(peer):continue
+		var waiting=peer.movement.called==s.tick and peer.rival>=0
+		if not waiting and (peer.refill_left<=0 or s.tick-peer.fired>14 or peer.movement.last_target<0):continue
+		var tag=peer.rival if waiting else peer.movement.last_target
+		var cost=m.at.distance_squared_to(peer.at)
+		if cost>12.*12. or cost>=best or not s.sight.clear(m.at,peer.at):continue
+		var p=point(s,u.team,tag,origin)
+		if not p.is_finite() or not legal(s,origin,p,reach) or masked(s,m,tag):continue
+		if p.distance_squared_to(peer.rival_pos if waiting else peer.fired_at)>8.*8.:continue
+		if m.seat>=0 and not s.behavior.faces(m,p):continue
+		if Vector2.from_angle(m.heading).dot(origin.direction_to(p))<.57:continue
+		if not s.Assault.Command.channel(s,origin,p,m.seat):continue
+		var covered=false
+		for other in u.people:
+			if other==m or other==peer or other.refill_left or other.hide_until>s.tick:continue
+			if tag in [other.mark,other.watching] and eligible(u,other):
+				covered=true
+				break
+		if covered:continue
+		best=cost
+		choice=tag
+	return choice
+
 func advance(s,u):
 	u.contact=u.shock>s.tick
 	u.range_now=-1.
@@ -365,8 +400,13 @@ func advance(s,u):
 				if report.is_finite() and not masked(s,m,u.link.reported) and legal(s,origin,report,reach) and (m.seat<0 or s.behavior.faces(m,report)) and Vector2.from_angle(m.heading).dot(origin.direction_to(report))>.74:
 					pick=u.link.reported
 					u.link.assigned=m.identity
+			if pick==NONE and not nearby and not cover_friend:
+				pick=relieve(s,u,m,origin,reach)
+				if pick>=0:
+					m.movement.assisting=pick
+					m.movement.help_tick=s.tick
 			var p=point(s,u.team,pick,origin) if pick!=NONE and not masked(s,m,pick) else Vector2.INF
-			if s.Assault.applies(s,u) and m.cover_mark==NONE and (not nearby or m.at.distance_squared_to(m.rival_pos)>17.*17.):
+			if s.Assault.applies(s,u) and m.movement.help_tick!=s.tick and m.cover_mark==NONE and (not nearby or m.at.distance_squared_to(m.rival_pos)>17.*17.):
 				var priority=u.mission.command.priority(s,u,m,origin,reach,pick)
 				if priority!=NONE:
 					pick=priority
@@ -519,6 +559,7 @@ func fire_round(s,u,m,origin,pose,tip,dist,reach,height,level):
 	m.last_span=dist
 	m.fired=s.tick
 	m.fired_at=m.aim_at
+	m.movement.last_target=NONE if m.pressing else m.mark
 	m.ready=s.tick+Gear.interval(m.kit,m.series_step)
 	Gear.spend(m)
 	if m.refill_left and (m.barrier or m.edge==Corner.LOOK):

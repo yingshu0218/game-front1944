@@ -27,7 +27,8 @@ class Space:
 				squad[m.identity]=u.id
 				radii[m.identity]=maxf(m.cover_radius,m.collision_radius())
 				feet[u.team][m.identity]=m.at
-				if m.seat>=0:claim(u.team,m.identity,s.behavior.spots[m.seat])
+				if m.movement.landing.is_finite():claim(u.team,m.identity,m.movement.landing)
+				elif m.seat>=0:claim(u.team,m.identity,s.behavior.spots[m.seat])
 				elif m.escape:claim(u.team,m.identity,m.escape.goal)
 				elif m.spread_until>s.tick:claim(u.team,m.identity,m.spread_goal)
 				elif m.relay_role==s.Relay.TRAVEL:claim(u.team,m.identity,m.relay_point)
@@ -91,6 +92,7 @@ static func open_place(s,u,m,center:Vector2,goal:Vector2,advance:bool,commit=tru
 		if advance and room<5.29:continue
 		var move=p-goal
 		var score=minf(19.,room)-.31*move.length_squared()-.77*absf(move.dot(front))+.71*move.dot(lateral)
+		if not u.mission or not u.mission.direct:score-=m.movement.risk(s.tick,m.at,p)
 		if score<=best or not s.sight.clear(m.at,p):continue
 		if not s.valid(m.at.lerp(p,.25)) or not s.valid(m.at.lerp(p,.5)) or not s.valid(m.at.lerp(p,.75)):continue
 		result=p
