@@ -94,18 +94,21 @@ func converge(s,u)->bool:
 func rating(s,u,peers)->float:
 	var c=u.link
 	var task=u.mission
-	if s.Assault.applies(s,u) and (task.command.anchor(s,u) or task.command.following(s,u) or task.wing and not turned and s.tick-gained<113):return -INF
+	var need=task.support
+	var urgent=s.tick<need.lift_until or need.urgency>0. and (s.tick-need.last_gain>=55 or need.losses.size()>=2)
+	if task.command.anchor(s,u) or (not urgent and (task.command.following(s,u) or task.wing and not turned and s.tick-gained<113)):return -INF
 	if not eligible(s,u) or active or s.tick<next_review or c.breach or u.alive<2 or u.evading*2>u.alive or u.morale<35. or task.catch_up:return -INF
 	if not c.other.is_finite() or not u.contact or u.path.is_empty():return -INF
 	if u.lead<0 or not s.Coordination.standing(u.people[u.lead]) or u.people[u.lead].pressure.pinned:return -INF
 	if u.relay.active and u.relay.started and s.tick-u.relay.since<25:return -INF
 	var stalled=s.tick-gained
-	if stalled<55 or c.gap<17.:return -INF
-	if s.Assault.wing(u) and c.gap>24. and stalled<113:return -INF
+	if urgent:stalled=maxi(stalled,s.tick-need.last_gain)
+	if (stalled<55 and not urgent) or c.gap<17.:return -INF
+	if not urgent and s.Assault.wing(u) and c.gap>24. and stalled<113:return -INF
 	if c.gap>40. and stalled<103:return -INF
 	# Do not replace a successful team handoff with a detour.
 	if u.relay.linking and u.relay.started and s.tick-u.relay.since<40:return -INF
-	if not c.blocked and stalled<84:return -INF
+	if not urgent and not c.blocked and stalled<84:return -INF
 	var help=.0
 	for peer in peers:
 		if peer==u or not eligible(s,peer) or peer.alive<2:continue
@@ -115,7 +118,7 @@ func rating(s,u,peers)->float:
 	# A supporting element stays put while its partner is committed.
 	if c.partner_until>s.tick and c.guns and stalled<112:return -INF
 	var urgency=clampf((s.age+s.HOLD_TIME+55.-s.FIGHT_TIME)/55.,.0,1.)
-	return minf(stalled,170)*.12+help+u.alive*.55-u.evading+urgency*7.-changes*1.8
+	return need.urgency+minf(stalled,170)*.12+help+u.alive*.55-u.evading+urgency*7.-changes*1.8
 
 # A real piece of cover, off the stalled axis. Compare both sides of
 # the current approach, avoiding another squad's path and the last bend.
@@ -124,6 +127,9 @@ func redirect(s,u,peers)->bool:
 	var task=u.mission
 	var c=u.link
 	var axis=u.pos.direction_to(task.center)
+	var need=task.support
+	var pressured=need.urgency>0. or s.tick<need.lift_until
+	var bypass=pressured and not turned and task.wing and task.command.depth(c.center)<0.
 	var support=null
 	var reinforce=false
 	for peer in peers:
@@ -132,6 +138,10 @@ func redirect(s,u,peers)->bool:
 		if peer.link.guns==0 or peer.link.breach or peer.link.center.distance_to(c.center)>55.:continue
 		if not support or peer.link.guns>support.link.guns:support=peer
 	var covered=c.guns>0 or support!=null
+	if pressured:
+		covered=need.supported>=0 and s.tick-need.supported<=18
+		for m in u.people:
+			if s.Coordination.Support.in_sector(s,u,m,need.focus):covered=true
 	var from=u.pos
 	var front=from.direction_to(c.other)
 	var b=s.behavior
@@ -147,7 +157,14 @@ func redirect(s,u,peers)->bool:
 		if previous.is_finite() and p.distance_squared_to(previous)<42.:continue
 		var gain=(p-from).dot(axis)
 		var width=absf((p-from).cross(front))
-		if width<3.2 or gain<.5 or p.distance_to(task.center)>from.distance_to(task.center)+.5:continue
+		if width<3.2:continue
+		if bypass:
+			# An outside move may temporarily increase the range. It must
+			# advance along the order and preserve the assigned side.
+			var forward=(p-from).dot(task.command.forward)
+			if forward<2. or not s.Assault.corridor(u,p) or gain< -5.:continue
+			gain=maxf(gain,forward*.7)
+		elif gain<.5 or p.distance_to(task.center)>from.distance_to(task.center)+.5:continue
 		if p.distance_to(c.other)<min_range or not b.screens(id,p,c.other):continue
 		if not covered and (p-from).dot(front)>2.5 and s.sight.clear(p,c.other):continue
 		var cell=s.cell(p)
@@ -169,15 +186,15 @@ func redirect(s,u,peers)->bool:
 	var lead=s.grid.get_point_path(s.cell(from),s.cell(bend))
 	var join=u.dest
 	# Keep the rest of an assigned flank until it has rounded the post.
-	if s.Assault.wing(u) and task.command.depth(from)< -18. and u.path.size()>12:join=u.path[11]
+	if (bypass or s.Assault.wing(u) and task.command.depth(from)< -18.) and u.path.size()>12:join=u.path[11]
 	var back=s.grid.get_point_path(s.cell(bend),s.cell(join))
 	if lead.size()<2 or back.is_empty() or lead.size()*2.>from.distance_to(bend)*1.6+5.:return false
 	var path=task.trail.follow(s,u,lead,bend)
 	var tail=task.trail.follow(s,u,back,u.dest)
 	path.append_array(tail.slice(1))
-	for j in path.size():task.trail.steps[s.cell(path[j])]=j
 	if join!=u.dest:path.append_array(u.path.slice(12))
-	elif path[-1]!=u.dest:path.append(u.dest)
+	if path[-1]!=u.dest:path.append(u.dest)
+	for j in path.size():task.trail.steps[s.cell(path[j])]=j
 	u.path=path.slice(1)
 	active=true
 	mode=REINFORCE if reinforce else (MOVE_UP if (bend-from).dot(axis)>8. else TURN)
@@ -214,7 +231,14 @@ static func review(s,peers):
 # Final entry remains subject to the ordinary one-leader permission.
 func supported(s,u):
 	if not active:return
-	if u.link.guns:support_until=s.tick+19
+	if u.link.guns:
+		var need=u.mission.support
+		if need.urgency<=0.:support_until=s.tick+19
+		else:
+			for m in u.people:
+				if s.Coordination.Support.in_sector(s,u,m,need.focus):
+					support_until=s.tick+19
+					break
 	if s.tick>=support_until:support_until=-1
 	if support_until<0 and u.link.other.is_finite() and s.sight.clear(via,u.link.other):
 		active=false

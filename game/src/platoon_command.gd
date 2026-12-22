@@ -157,7 +157,9 @@ static func valid(s,u)->bool:
 	return s.Assault.applies(s,u) and not u.waiting and not u.aboard and u.alive>0 and not u.medwork and not u.dug and not u.entrench and u.stance!=s.Pose.GROUND
 
 func anchor(s,u)->bool:
-	return base and valid(s,u) and not u.link.breach
+	if not valid(s,u) or u.link.breach:return false
+	var support=u.mission.support
+	return support.providing(s,u) or (base and not support.relocating(s,u))
 
 func in_pursuit(u)->bool:
 	return (follow!=0 or opening and not u.mission.wing) and u.auto and not u.waiting and not u.mission.entered and not u.mission.direct and not u.mission.defending and u.retreat<=0.
@@ -259,10 +261,13 @@ static func coordinate(s,peers):
 	var cmd=center.mission.command
 	if cmd.follow and not cmd.opening and cmd.follow not in viable and s.tick-cmd.decided>90:
 		cmd.follow=0
+		cmd.decided=s.tick
 		cmd.trailhead=Vector2.INF
 		center.mission.needs_route=true
-	if s.tick%6==0 and lead and cmd.follow==0 and center.alive>=2 and not center.link.breach and not center.mission.catch_up:
-		cmd.attach(s,center,lead)
+	var relief_job=center.mission.support
+	if s.tick%6==0 and lead and cmd.follow==0 and s.tick-cmd.decided>60 and center.alive>=2:
+		if not center.link.breach and not center.mission.catch_up and not relief_job.providing(s,center) and not relief_job.relocating(s,center):
+			cmd.attach(s,center,lead)
 	if cmd.follow or cmd.opening or not moving or center.mission.catch_up:return
 	var c=center.link
 	if cmd.depth(c.center)>=-29.:return
@@ -326,6 +331,7 @@ static func priority(s,u,m,origin:Vector2,reach:float,reported:int)->int:
 	var pick=-1
 	var gun=s.Assault.gun(s,m)
 	var flank=0
+	var job=u.mission.support
 	for peer in s.groups[u.team]:
 		if peer.id==u.link.covering:flank=peer.mission.wing if peer.mission else 0
 	for group in s.groups[1-u.team]:
@@ -341,6 +347,9 @@ static func priority(s,u,m,origin:Vector2,reach:float,reported:int)->int:
 			if actor.fired>0 and s.tick-actor.fired<23:score+=9.-.29*(s.tick-actor.fired)
 			if s.Assault.gun(s,actor):score+=13.
 			if id==reported:score+=3.
+			if job.receiver>=0 and distance>17. and (gun or u.link.assigned==m.identity):
+				if id==job.contact:score+=31.
+				elif p.distance_to(job.focus)<10.:score+=12.
 			if distance<23.:score+=15.
 			if gun and flank and u.mission.command.width(p)*flank>10.:score+=8.
 			if score<=best:continue

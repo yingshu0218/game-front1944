@@ -252,6 +252,7 @@ class Trooper:
 	var pressing:=false
 	var observed_at:=-100
 	var fired := -100
+	var fired_at := Vector2.INF
 	var rest := 0
 	var lift := 0.
 	var kick := 0.

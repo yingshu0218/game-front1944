@@ -518,6 +518,7 @@ func fire_round(s,u,m,origin,pose,tip,dist,reach,height,level):
 	m.series_step=TRAIN[m.kit]-m.sequence_left
 	m.last_span=dist
 	m.fired=s.tick
+	m.fired_at=m.aim_at
 	m.ready=s.tick+Gear.interval(m.kit,m.series_step)
 	Gear.spend(m)
 	if m.refill_left and (m.barrier or m.edge==Corner.LOOK):

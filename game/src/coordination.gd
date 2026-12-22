@@ -2,6 +2,7 @@ extends RefCounted
 ## All squads read the same pre-move positions. Retain numbers and points only,
 ## never references back to the match or squad.
 const Roster=preload("res://src/roster.gd")
+const Support=preload("res://src/assault_support.gd")
 const Plan=preload("res://src/assault_plan.gd")
 const HOLD=56.
 const RELEASE=64.
@@ -303,6 +304,7 @@ static func support(s,peers):
 	if peers.size()<2:return
 	for guard in peers:
 		var c=guard.link
+		if Support.cover(s,guard,peers):continue
 		if c.guns==0 or not c.hold or guard.medwork>0:continue
 		var best=-INF
 		var target=null
@@ -460,6 +462,7 @@ func decide(s,side):
 	for peers in orders.values():
 		if not peers[0].mission.direct and not peers[0].mission.defending:
 			s.Assault.Command.coordinate(s,peers)
+			if s.tick%6==side:Support.review(s,peers)
 		if s.tick%6==side:Plan.review(s,peers)
 		schedule(s,peers)
 		support(s,peers)

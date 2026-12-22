@@ -184,9 +184,13 @@ func issue(s,u,officer,next:int):
 		if kind in [COVER,EXPECT] and command.anchor(s,u):
 			if s.Assault.providing(s,u):spoken="机枪压制，掩护友班！"
 			elif u.link.guns:spoken="步枪接替掩护！"
+		if kind in [COVER,EXPECT] and u.mission.support.providing(s,u):
+			for peer in s.groups[u.team]:
+				if peer.id==u.mission.support.receiver:spoken="掩护"+s.Roster.title(peer)+"！"
 		if kind in [ADVANCE,BOUND,RELIEVE]:
 			if command.opening and (not u.mission.wing or u.mission.plan_state.turned):spoken="突破口，跟上！"
-			elif command.follow:spoken="接应左翼！" if command.follow<0 else "接应右翼！"
+			elif u.mission.support.relocating(s,u):spoken="换位，找掩护！"
+			elif command.follow and not u.mission.plan_state.active:spoken="接应左翼！" if command.follow<0 else "接应右翼！"
 	if relief:spoken="我接替，"+spoken
 	if kind in [BOUND,RELIEVE]:last_bound=u.relay.steps
 	for m in u.people:

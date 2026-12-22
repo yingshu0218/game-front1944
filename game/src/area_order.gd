@@ -29,6 +29,7 @@ var catch_up=false
 var wing=0
 var needs_route=false
 var command=preload("res://src/platoon_command.gd").new()
+var support=preload("res://src/assault_support.gd").new()
 var plan_state=preload("res://src/assault_plan.gd").new()
 var trail=preload("res://src/cover_path.gd").new()
 
