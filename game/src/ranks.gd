@@ -1,7 +1,7 @@
 extends Node3D
 ## Two mesh densities per uniform share a single procedural pose layout.
 const Gear=preload("res://src/gear.gd")
-const ROW_BYTES=112
+const ROW_BYTES=116
 const Body=preload("res://src/ragdoll.gd")
 const BODY_STRIDE=Body.COUNT*4
 var bones=PackedFloat32Array()
@@ -353,6 +353,11 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 			var w=shade*ROW_BYTES
 			m.action.write(pixels,w,m,alpha)
 			write_lip(pixels,w+108,sim,m,p,angle)
+			var shift=m.previous_transfer.lerp(m.stance_transfer,alpha)
+			pixels[w+112]=127+roundi(127.*shift.x)
+			pixels[w+113]=roundi(255.*shift.y)
+			pixels[w+114]=roundi(255.*shift.z)
+			pixels[w+115]=roundi(255.*shift.w)
 			var time=now-(m.cast.start if m.cast else m.threw-sim.Grenades.WINDUP)
 			var windup=sim.Grenades.WINDUP
 			var recover=sim.Grenades.RECOVER

@@ -4,6 +4,38 @@ extends RefCounted
 ## Impulse = drive, braking load, bank, vertical follow-through.
 ## Follow  = pitch lag, turn lag, stance change, recovery from impact.
 
+## Signed lead boot, entry speed, press up from the floor, travelling low.
+## Keep the lead through interrupted drops and changes of facing. Choosing
+## from the current step every frame would swap knees under a planted body.
+static func transfer(m,pace:float,disabled:bool):
+	m.previous_transfer=m.stance_transfer
+	if disabled:
+		m.stance_transfer=Vector4.ZERO
+		return
+	var state:Vector4=m.previous_transfer
+	var flat:float=m.motion.y
+	var entering:bool=m.motion.x>.17 or flat>.01
+	if not entering and m.motion.x<=.14:
+		state.x=0.
+		state.y=0.
+	elif entering and state.x==0.:
+		var incoming=maxf(m.last_pace,pace)
+		var front=cos(m.visible_stride(0.)-.48) if incoming>.36 else sin(float(m.identity)*2.4+.66)
+		state.x=1. if front>=0. else -1.
+		state.y=smoothstep(1.35,5.6,incoming)
+	elif flat<.01:
+		# A pause on one knee dissipates running momentum.
+		state.y=move_toward(state.y,smoothstep(1.35,5.6,pace),.27)
+	if flat<m.previous_pose.y-.001:
+		state.z=move_toward(state.z,1.,.64)
+	elif flat>m.previous_pose.y+.001 or flat<.01:
+		state.z=move_toward(state.z,0.,.56)
+	# Actual translation matters here. A pivot also animates the feet but
+	# must not lift a kneeling soldier off the ground.
+	var moving=smoothstep(.14,1.52,pace)*(1.-smoothstep(.02,.47,flat))
+	state.w=move_toward(state.w,moving,.46 if moving>state.w else .34)
+	m.stance_transfer=state
+
 static func sample(s,u,m,pace:float,turn:float,dead:bool):
 	var delta:Vector2=m.at-m.prev
 	m.old_travel=m.travel_sample
@@ -25,6 +57,7 @@ static func sample(s,u,m,pace:float,turn:float,dead:bool):
 		m.travel_sample=Vector4(delta.x,delta.y,m.step_cycle-m.previous_step,turn)
 	m.was_impulse=m.impulse
 	m.was_follow=m.follow
+	transfer(m,pace,dead or m.hand==2)
 	if dead or m.hand==2:
 		m.impulse=Vector4.ZERO
 		m.follow=Vector4.ZERO

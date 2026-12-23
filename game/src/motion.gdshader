@@ -188,9 +188,6 @@ void vertex(){
 	float sit=mix(fold,layer.x,porter?1.:0.)*(1.-smoothstep(.44,.84,fall));
 	sit=max(sit,knee_in*.89);
 	float sink=smoothstep(.055,.972,prone_input);
-	float palm=smoothstep(.045,.44,prone_input)*(1.-smoothstep(.70,1.,prone_input));
-	float brace_arm=smoothstep(.017,.32,prone_input)*(1.-smoothstep(.69,.998,prone_input));
-	float trunk=smoothstep(.0,.72,prone_input);
 	float gather=sin(PI*sink);
 	float knee_bend=sin(PI*sit)*(1.-prone);
 	float push=weight_shift.x*(1.-prone);
@@ -316,13 +313,31 @@ void vertex(){
 	float support=gait_support(run);
 	float swing_phase=phase-PI*support;
 	float load=cos(swing_phase);
-	float transfer=sin(swing_phase);
 	float favour=sore*speed*smoothstep(-.38,.79,falling_side*load);
 	float pant_guard=sore*(.78+.22*sin(breath_phase));
 	float style=.84+.26*seed;
 
-	float travel=speed*(1.-prone)*(1.-sit*.93)*(1.-pivot);
+	vec4 toss=texelFetch(pose_palette,ivec2(22,row),0);
+	float throwing=toss.r*(1.-work)*(1.-down)*(1.-jump);
+	float shield_head=rescue.r*(1.-work)*(1.-down)*(1.-jump)*(1.-throwing);
+	vec2 refill=texelFetch(pose_palette,ivec2(20,row),0).rg;
+	float unavailable=max(max(work,down),max(jump,max(throwing,shield_head)));
+	float handling=draw_in(refill,aim,unavailable);
+	// Carry the stepping leg through a low run. When speed drops to zero
+	// the same foot stays forward while the opposite knee takes the load.
+	float free_base=(1.-work)*(1.-down)*(1.-jump)*(1.-max(haul,trail_body));
+	free_base*=1.-clamp(max(feet.x,resting)+tall+lunge+squat+paired+reverse_knee,0.,1.);
+	vec4 transfer=stance_sample(texelFetch(pose_palette,ivec2(28,row),0),free_base);
+	float dive=transfer.y*(1.-transfer.z);
+	float palm=floor_load(prone_input,transfer);
+	float brace_arm=palm*free_base;
+	float trunk=chest_drop(prone_input,transfer);
+	float underfoot=sit*transfer.w;
+	float travel=speed*(1.-prone)*(1.-.93*(sit-underfoot))*(1.-pivot);
 	float running=run*travel;
+	float sprint=running*free_base*(1.-aim)*(1.-handling);
+	float gather_leg=knee_bend*free_base*(1.-transfer.w);
+	float stance_load=transfer.x*gather_leg*(smoothstep(.21,.64,sit)*2.-1.);
 	float gathered=aim*(1.-prone)*(1.-down)*(1.-work);
 	float walk_focus=gathered*travel;
 	float side_base=abs(slide)*gathered;
@@ -336,18 +351,23 @@ void vertex(){
 	// Double-support rise in a walk, suspension and landing in a run.
 	float bob=travel*mix(.022*cos(swing_phase*2.+.05),-.029*cos(2.*swing_phase+.17),run);
 	bob*=1.-.49*walk_focus;
+	bob-=.016*sprint*cos(2.*swing_phase-.21);
 	float landing=travel*smoothstep(.08,.97,cos(2.*swing_phase+.17));
 	float compression=(.018+.015*run)*travel+.013*landing+.023*abs(swivel);
-	weight+=.079*shift+.046*tuck+.052*bank+.055*knee_bend*(1.-align_body);
+	weight+=.079*shift+.046*tuck+.052*bank+.055*knee_bend*(1.-align_body)*(1.-free_base);
+	weight+=.077*stance_load+.022*transfer.x*sit*(1.-prone);
 	compression+=.047*squeeze_body+.021*abs(shift)+.068*stop_load+.041*push+.033*trail.w;
 	// Lead with the hips on the way down. On the way up load the planted leg
 	// before the trunk comes upright. The knee stays down through the reach.
 	compression+=.044*walk_focus+.039*crossing+.023*back_step;
 	weight+=.033*load*crossing+.023*slide*walk_focus;
 	float hip_y=.909+breathing*.32+(bob-compression)*(1.-.86*sit)-.396*sit-.126*low*(1.-sit)*(1.-.58*running);
+	hip_y+=.182*underfoot+.102*dive*gather-.022*gather_leg;
 	hip_y-=.034*knee_bend+.025*max(change,.0)*(1.-prone);
 	hip_y=mix(hip_y,.192+.036*crawl*sin(2.*phase-.67),smoothstep(.19,.984,prone_input));
-	hip_y+=.065*gather+.026*rising*gather;
+	hip_y+=gather*(.041+.066*dive+.043*transfer.z);
+	// Flex through the elbows on landing. Settle only after the ribs arrive.
+	hip_y-=.028*dive*sin(PI*smoothstep(.67,.997,prone_input));
 	hip_y-=buckle*(.139-.096*arrival.x);
 	hip_y-=.078*reflex+.045*reflect+.044*ease;
 	hip_y-=.118*low_rest+.055*duck_lip;
@@ -363,7 +383,8 @@ void vertex(){
 	fore-=.158*low_rest;
 	fore+=.047*back_step-.039*walk_focus;
 	fore+=knee_bend*(.028+.115*rising)+.129*gather-.031*crawl*sin(phase*2.);
-	float cross_weight=weight*(1.-prone)+.068*crawl*twist_crawl+.024*sit*(1.-prone)*(1.-align_body)-gather*.041;
+	fore+=gather_leg*(.147*rising-.086)+gather*(.102*dive-.075*transfer.z);
+	float cross_weight=weight*(1.-prone)+.068*crawl*twist_crawl+.024*sit*(1.-prone)*(1.-align_body)-gather*(.041+.057*palm);
 	float coast=.198*travel_in*smoothstep(.0,.681,fall);
 	fore+=.158*coast*stumble-.119*sitting_load-.08*knee_brake+.068*catch_arm;
 	fore+=travel_in*.07*loss*(1.-already_low);
@@ -391,8 +412,9 @@ void vertex(){
 	torso_angle+=.025*cycle_lean+.038*accent-.41*job*(.69+.31*labor);
 	torso_angle-=align_body*(.11-.055*sit)+.004*poise;
 	if(porter)torso_angle=mix(torso_angle,-.04-.37*sit,work);
+	torso_angle-=.147*gather_leg+.106*underfoot+(.047+.062*seed)*sprint;
 	torso_angle=mix(torso_angle,-1.322+.038*crawl*cos(phase*2.),trunk);
-	torso_angle+=.078*gather*(1.-rising);
+	torso_angle+=gather*(.062*(1.-dive)+.117*transfer.z-.114*dive);
 	torso_angle+=.124*buckle*(1.-travel_in)-.169*curve*(1.-already_low);
 	torso_angle-=.224*reflex+.099*reflect+.346*ease+.071*brace_hit;
 	torso_angle-=.198*knee_brake+.131*sitting_load+.094*pant_guard+.092*favour;
@@ -412,20 +434,16 @@ void vertex(){
 	yaw+=align_body*(1.-.84*prone)*(.173+.086*seed+.022*accent)+.006*poise;
 	// A planted sole drives the pelvis. Carry only part of that rotation
 	// through the chest, keeping both wrists on the same animated frame.
+	yaw+=.071*sprint*cos(phase-.35)+.095*brace_arm;
 	yaw-=walk_focus*(.086*reach_swing+.097*slide);
 	torso_angle+=walk_focus*(.091*run+.048*landing)+.068*back_step;
 	if(porter)yaw*=.26;
 	float tilt_body=.085*swivel-.042*load*travel+.022*slide+.135*tuck+.05*shift;
 	tilt_body+=walk_focus*(.038*load-.046*slide)+.034*back_step*load;
+	tilt_body+=.055*stance_load-.051*brace_arm-.026*sprint*load;
 	tilt_body+=.175*bank+.152*crawl*crawl_wave-.12*palm+.029*stop_load;
 	yaw+=.431*glance_turn+falling_side*.167*brace_hit+tend*(.082-.164*assist_change);
 	yaw+=.153*checking-.11*falling_side*favour;
-	vec4 toss=texelFetch(pose_palette,ivec2(22,row),0);
-	float throwing=toss.r*(1.-work)*(1.-down)*(1.-jump);
-	float shield_head=rescue.r*(1.-work)*(1.-down)*(1.-jump)*(1.-throwing);
-	vec2 refill=texelFetch(pose_palette,ivec2(20,row),0).rg;
-	float unavailable=max(max(work,down),max(jump,max(throwing,shield_head)));
-	float handling=draw_in(refill,aim,unavailable);
 	float bolt_hold=wrist_curve;
 	if(profile==1.) {
 		bolt=mix(bolt,loader_bolt(refill.x),handling);
@@ -555,18 +573,9 @@ void vertex(){
 		float sample_h=.006+.102*cos(foot_tilt)-radius*sin(foot_tilt);
 		vec3 foot=vec3(place.x,sample_h+raise*settle+.074*hop,place.y);
 		float rear=side<0.?1.:0.;
-		// Split the change of base. The forward boot steps out, then the
-		// back toe tucks as the knee descends. Neither boot slides prone_input.
-		float step_out=mix(smoothstep(.0,.68,sit),smoothstep(.22,.93,sit),rear);
-		// Avoid entering the generic right-foot kneel en route to a left-foot stop.
-		step_out*=1.-smoothstep(.0,.49,feet.x)*living;
-		if(porter)step_out=sit;
-		float tuck_toe=-1.145*rear*smoothstep(.25,.97,sit);
-		float ankle_high=.007+.102*cos(tuck_toe)-.204*sin(tuck_toe);
-		vec3 set_foot=vec3(mix(.393,-.478,rear),ankle_high,side*.159);
-		foot=mix(foot,set_foot,step_out);
-		foot.y+=sin(step_out*PI)*mix(.088,.064,rear)*(1.-speed*.84)*(1.-prone);
-		foot_tilt=mix(foot_tilt,tuck_toe,step_out);
+		float back=trailing_boot(side,transfer);
+		float free_foot=1.-smoothstep(.0,.49,feet.x)*living;
+		kneel_step(foot,foot_tilt,side,back,sit,transfer.w,speed,prone,free_foot);
 		// Separate endpoint pairs for each stance before solving the knee.
 		// The two crouching heels stay flat, unlike the rear foot of a kneel.
 		foot=mix(foot,vec3(-.15*side,.108,.195*side),tall);
@@ -586,15 +595,14 @@ void vertex(){
 		toe_yaw=mix(toe_yaw+side*(.351*squat+.139*lunge),sole.z+.169*side,planted_wall);
 		float rc=fract(phase/TWOPI+(side>0.?.5:0.));
 		float fold_leg=clamp(.5+pull_stroke(rc)*2.23,0.,1.)*speed;
-		float slide_knee=smoothstep(.245,.937,prone_input);
-		float shoe_drag=mix(smoothstep(.35,.91,prone_input),smoothstep(.28,.91,prone_input),rear);
+		float shoe_drag=slide_boot(prone_input,back,transfer);
+		float slide_knee=smoothstep(.01,.91,shoe_drag);
 		float clear_ground=sin(shoe_drag*PI);
 		float return_leg=sin(PI*smoothstep(.5,.996,rc))*speed;
 		vec3 crawling=vec3(-.846+.352*fold_leg,.19+.084*return_leg,side*(.21+.171*fold_leg));
 		foot=mix(foot,crawling,shoe_drag);
-		foot.y+=.097*clear_ground*(1.-rear);
-		foot.y-=.008*rear*clear_ground;
-		foot.z+=side*.149*clear_ground;
+		foot.y+=mix(.104,.016,back)*clear_ground;
+		foot.z+=side*(.223-.149*back)*clear_ground;
 		foot_tilt=mix(foot_tilt,-1.97+.19*return_leg,shoe_drag);
 		foot=mix(foot,mix(vec3(-.733,.122,.485),vec3(-.843,.209,-.123),rear),on_side);
 		// The first leg clears the cap before the trailing foot leaves.
@@ -635,7 +643,7 @@ void vertex(){
 		foot.z+=side*(.109*weak_leg*same_side*prone+.089*slack*slide0*trail_leg);
 		foot_tilt=mix(foot_tilt,mix(1.237,-1.84,forward_fall)+.14*side,slide0);
 		foot=mix(foot,vec3(-fall_dir*(.741-.05*side),.103,side*.206),trail_body);
-		vec3 pelvis=hip+vec3(.053*side*reach_swing-.041*side*crawl*twist_crawl,-.014*side*load*travel,.109*side);
+		vec3 pelvis=hip+vec3((.053+.026*sprint)*side*reach_swing-.041*side*crawl*twist_crawl,-.014*side*load*travel,.109*side);
 		pelvis.x-=side*crossing*(.048+.035*reach_swing);
 		pelvis.z+=.023*crossing*load;
 		pelvis.y+=.073*side_roll*(1.-2.*trail_leg);
@@ -655,14 +663,14 @@ void vertex(){
 		pole.z+=.51*side*same_side*sag;
 		vec3 knee=joint(pelvis,foot,.444,.398,pole);
 		// Rear knee keeps a contact patch until both arms take the load.
-		vec3 pad=vec3(hip.x+.039,.099,side*.18);
+		vec3 pad=shin_contact(foot,side,slide_knee);
 		float normal_knee=1.-clamp(squat+paired+reverse_knee+planted_wall+jump,0.,1.);
 		knee=mix(knee,rear_knee(foot,hip.y,side,sole.z,lift_boot),sole.y*planted_wall*(1.-jump));
-		knee=mix(knee,pad,rear*smoothstep(.63,.98,sit)*(1.-smoothstep(.33,.66,prone_input))*(1.-smoothstep(.22,.62,fall))*normal_knee);
+		knee=mix(knee,pad,back*(1.-transfer.w)*smoothstep(.64,.97,sit)*(1.-smoothstep(.22,.62,fall))*normal_knee);
 		knee=mix(knee,vec3(.01,.096,.18*side),paired);
 		knee=mix(knee,vec3(-.042,.096,.192),reverse_knee*(1.-rear));
 		vec3 track=vec3(-.448+.379*fold_leg,.108+.096*return_leg,side*(.214+.303*fold_leg));
-		knee=mix(knee,track,smoothstep(.48,.99,prone_input)*(1.-down));
+		knee=mix(knee,track,smoothstep(.27,.997,shoe_drag)*(1.-down));
 		knee=mix(knee,mix(vec3(-.217,.274,.464),vec3(-.443,.111,-.12),rear),on_side);
 		knee.y=max(.092-.024*sole.y*planted_wall*(1.-jump),knee.y);
 		float knee_plant=(1.-slack)*smoothstep(.27,.384,fall)*(1.-smoothstep(.53,.773,fall));
@@ -693,6 +701,7 @@ void vertex(){
 		nod+=-.176*reply+.055*attention.w-.048*squeeze_body-.083*brake*upright;
 		float level=(.71+.11*aim+.165*prone)*(-torso_angle)*(1.-down)+nod;
 		level-=.036*landing+.032*push-.044*trail.w+.065*gather;
+		level+=.043*sprint*cos(2.*swing_phase-.55)-.074*gather_leg;
 		look-=.086*reach_swing+.09*bank;
 		vec3 base=SKULL_PIVOT;
 		// Blend toward the same line of attention in standing and kneeling.
@@ -832,12 +841,15 @@ void vertex(){
 		// The same short arc draws both wrists in as the torso tucks.
 		yaw0-=.36*close_in+.13*low_rest;
 		pitch0+=.207*close_in-.296*low_rest;
+		yaw0-=(.195+.096*seed-.044*heft)*sprint;
+		pitch0+=sprint*(.182+.084*weight_lag-.058*sway);
 		float lift_arc=sin(PI*aim);
 		vec3 approach=vec3(.284,1.211+.102*sit+.058*short_form,.124);
 		vec3 held=focus_at+axis_frame*vec3(-.029*kick+.008*recovery,.002*poise-.004*heft,0.);
 		approach+=vec3(-.057,.068,-.041)*close_in;
 		approach-=vec3(.07,.09,.0)*low_rest;
 		vec3 holder=center+chest*(approach-waist);
+		holder+=carry_stride(phase,sprint,seed);
 		holder=mix(holder,center+chest*vec3(.179,.333,.216),jump);
 		vec3 lift_path=vec3(.064*lift_arc-.016*seat,.024*lift_arc-.009*seat,.025*lift_arc);
 		holder+=vec3(-.034*sway+.038*stop_load-.027*push,.016*weight_lag+.019*surge-.014*landing,.03*bank-.033*sway)*free_arm;
@@ -846,15 +858,16 @@ void vertex(){
 		float arm_pull=pull_stroke(elbow_r)*speed;
 		float arm_return=sin(PI*smoothstep(.5,.996,elbow_r))*speed;
 		vec3 cradle=vec3(.843+.71*arm_pull,.165+.137*arm_return+.209*aim,.312-.112*aim);
-		cradle+=vec3(.031*gather,.26*gather,.094*gather);
+		cradle+=vec3(.031+.047*dive,.19-.055*dive,.098)*gather;
 		cradle+=vec3(-.028*kick,.012*echo+.004*pant,-.008*echo)*aim;
-		float transfer_prop=smoothstep(.082,.805,prone_input);
+		float transfer_prop=smoothstep(.082,.805-.211*dive,prone_input);
 		holder=mix(mix(holder,cradle,transfer_prop),held,aim)+lift_path*(1.-.8*prone);
 		holder+=vec3(-.045*reflex,-.064*shrink-.086*reflect-.062*recoil0,.073*glance_turn);
 		vec3 loading=loading_angles(profile,prone,refill.x,lip);
 		holder+=throwing*vec3(-.073,-.097+.14*prone,-.153);
 		float turn_prop=mix(mix(yaw0+.42*yaw,target_yaw+axial_sway,aim),-.035-.094*arm_pull,transfer_prop*(1.-aim));
 		float incline=mix(pitch0,.014+.07*arm_return,transfer_prop*(1.-aim));
+		incline=mix(incline,.069,brace_arm*(1.-aim));
 		pass_lip(holder,turn_prop,incline,lip,scale_y,shelter.b*living*(1.-jump),shelter.g,aim,living*(1.-jump)*(1.-throwing));
 		holder=mix(holder,loading_rest(center,chest,prone,profile),handling);
 		turn_prop=mix(mix(turn_prop,-.38,jump),loading.x,handling);
@@ -894,6 +907,7 @@ void vertex(){
 			vec3 rest=mix(vec3(.269+.037*heft-.009*short_form,-.029-.018*heft,-.047),vec3(.012,-.047,.041),lead);
 			vec3 socket=mix(rest,mix(offset_a,offset_b,lead),palm_lock);
 			vec3 hand=prop*socket+holder;
+			if(!medic)palm_lock=max(palm_lock,max(.84*sprint,brace_arm*lead)*(1.-throwing));
 			if(medic)hand=shoulder+vec3(.119+.115*travel*run-.314*side*sway+.146*squeeze,-.585+(.192+.167*run)*travel+.084*sit+.244*squeeze-.096*side*sway,.046*side-.055*side*reach_swing);
 			hand.y+=squeeze*.051;
 			if(profile==1. && lead>.5){
@@ -936,10 +950,13 @@ void vertex(){
 			float folded_arm=sin(PI*smoothstep(.5,.999,rc))*speed;
 			vec3 crawl_hand=vec3(.836+pull_stroke(rc)*speed,.092+.154*folded_arm,.301*side);
 			if(!medic && side>.5)crawl_hand=holder+vec3(.015,-.029,.034);
-			vec3 ground_hand=vec3(.688-.067*rising,.067,.331*side);
 			float hands_free=medic||side<0.?1.:0.;
-			hand=mix(hand,ground_hand,brace_arm*hands_free*(1.-work)*(1.-join_pose));
+			// Unload the fore-end before impact, keep the firing hand on
+			// the grip. Do not pry a hand loose during aimed fire or reload.
+			float palm_support=brace_arm*hands_free*(1.-join_pose)*(1.-handling)*(1.-throwing);
 			hand=mix(hand,crawl_hand,smoothstep(.52,.951,prone_input)*(1.-join_pose));
+			hand=mix(hand,planted_palm(side,transfer),palm_support);
+			palm_lock*=1.-palm_support;
 			// Resolve both hands from the same local track as the removable parts.
 			// A vault, protective reflex or casualty pose still owns the arms.
 			if(handling>.0){
@@ -1070,6 +1087,7 @@ void vertex(){
 			shoulder+=reach*(min(.059,excess)*palm_lock/max(.001,length(reach)));
 			reach=hand-shoulder;
 			hand=shoulder+reach*min(1.,mix(.663,.638,palm_lock)/max(.001,length(reach)));
+			pole=mix(pole,vec3(-.56,-.78,.76*side),palm_support);
 			pole+=walk_focus*vec3(.091*reach_swing,-.076*landing,.127*side+.083*slide);
 			pole=mix(pole,vec3(-.69,-.61,side*(.56+.42*abs(study))),handling);
 			pole+=lead*handling*vec3(-.21,.37,.26)*bolt_hold;
@@ -1081,10 +1099,10 @@ void vertex(){
 			elbow.y=max(.081,elbow.y);
 			// A planted elbow travels backward as the shoulder moves over it.
 			vec3 on_ground=vec3(crawl_hand.x-.275,.095+.156*folded_arm,.328*side);
-			elbow=mix(elbow,on_ground,.65*prone*(1.-aim)*(1.-down)*(1.-free_throw-shelter_arm));
+			elbow=mix(elbow,on_ground,.65*prone*(1.-palm_support)*(1.-aim)*(1.-down)*(1.-free_throw-shelter_arm));
 			if(mat_id==16.){
 				float along=clamp((.801-p.y)/.089,0.,1.1);
-				float close=(1.-lead*max(wave,offer))*(1.-.61*job)*(1.-.81*prone)*(1.-.61*down)*(1.-brace_arm*hands_free);
+				float close=(1.-lead*max(wave,offer))*(1.-.61*job)*(1.-.81*prone)*(1.-.61*down)*(1.-palm_support);
 				float release=4.*bolt_hold*(1.-bolt_hold);
 				float thumb=profile<1.5?handling*stroke_window(refill.x,vec4(.50,.621,.743,.80)):0.;
 				close=mix(close,.89-lead*(.52*release+.34*thumb),palm_lock)*(1.-plant_hand);
@@ -1113,7 +1131,7 @@ void vertex(){
 				bone(p,n,vec3(0.,1.135,.232*side),elbow,hand,.302);
 				// Separate wrist from forearm during the push. Palm and fingers
 				// turn towards the ground while the elbow passes above them.
-				float planted=hands_free*max(brace_arm,prone*(1.-folded_arm))*(1.-join_pose)*(1.-work)*(1.-down);
+				float planted=max(palm_support,hands_free*prone*(1.-folded_arm)*(1.-join_pose)*(1.-work)*(1.-down));
 				planted=max(planted,max(planting*(1.-slow_hand),reaching)*(1.-smoothstep(.11,.29,hand.y)));
 				float skin=(mat_id==1.)?1.:0.;
 				if(skin*palm_lock>.001){

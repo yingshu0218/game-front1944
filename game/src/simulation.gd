@@ -197,6 +197,8 @@ class Trooper:
 
 	var impulse := Vector4.ZERO
 	var was_impulse := Vector4.ZERO
+	var stance_transfer := Vector4.ZERO
+	var previous_transfer := Vector4.ZERO
 	var follow := Vector4.ZERO
 	var was_follow := Vector4.ZERO
 	var load_pose := Vector4(0.,0.,0.,1.)

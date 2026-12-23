@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never;
 #include "res://src/rest_pose.gdshaderinc"
+#include "res://src/locomotion.gdshaderinc"
 // A ground projection of the interpolated posture. This soft shadow is also
 // available in the Web and lightweight renderers without a shadow-map pass.
 uniform float winter=0.;
@@ -43,6 +44,23 @@ void vertex(){
 		support_points.xy=mix(stride*lead,toe,seat.x);
 		support_points.zw=mix(-stride*lead,heel,seat.y);
 		knee_patch=vec3(frame*wall_yaw(vec3(.045,.0,-.194*lead),back.z).xz,weight.y*low);
+	}else if(height>1.1){
+		vec4 pose=texelFetch(pose_palette,ivec2(1,INSTANCE_ID),0);
+		vec4 transfer=stance_sample(texelFetch(pose_palette,ivec2(28,INSTANCE_ID),0),1.);
+		float strength=abs(transfer.x)*(1.-transfer.w)*(1.-pose.w)*smoothstep(1.1,1.44,height);
+		if(strength>.001){
+			vec4 custom=texelFetch(pose_palette,ivec2(17,INSTANCE_ID),0);
+			vec4 alternate=texelFetch(pose_palette,ivec2(18,INSTANCE_ID),0);
+			strength*=1.-clamp(dot(custom,vec4(1.))+alternate.x+alternate.y,0.,1.);
+			float sit=smoothstep(.092,.91,pose.x);
+			float lead=sign(transfer.x);
+			mat2 frame=mat2(shape.xy,vec2(-shape.y,shape.x))*1.14;
+			vec2 reach=vec2(kneel_reach(sit,0.),kneel_reach(sit,1.));
+			weight=strength*smoothstep(vec2(.64),vec2(.98),reach);
+			support_points.xy=mix(stride*lead,frame*vec2(.393,.176*lead),weight.x);
+			support_points.zw=mix(-stride*lead,frame*vec2(-.417,-.176*lead),weight.y);
+			knee_patch=vec3(frame*vec2(-.039,-.18*lead),weight.y);
+		}
 	}
 }
 float bone(vec2 p,vec2 a,vec2 b,float radius,float blur){

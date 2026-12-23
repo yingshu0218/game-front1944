@@ -16,6 +16,8 @@ func check_terrain():
 		var depressed=0
 		var flat=0
 		var planted=0
+		var leads={}
+		var mobile=0
 		for tick in 23:
 			sim.step()
 			sim.events.clear()
@@ -31,8 +33,12 @@ func check_terrain():
 						assert(absf(view.pads[index+7]-ground-.022)<.001)
 						if ground<-.08:depressed+=1
 						elif absf(ground)<.001:flat+=1
-						if view.pixels[i*People.ROW_BYTES+104]>201:planted+=1
+						var row=i*People.ROW_BYTES
+						if view.pixels[row+104]>201:planted+=1
+						leads[view.pixels[row+112]]=true
+						if view.pixels[row+115]>192:mobile+=1
 		assert(depressed>0 and flat>0 and planted>0)
+		assert(leads.has(0) and leads.has(254) and mobile>0)
 		print("Terrain ",scenario," contact rows over depressions ",depressed,", flat ",flat,", planted ",planted," PASS")
 	view.queue_free()
 	await process_frame
