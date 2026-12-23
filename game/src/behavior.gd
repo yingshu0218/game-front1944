@@ -458,6 +458,9 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 					elif low_cover(i) or corner.exits.has(i):score-=2.1
 					score-=minf(5.,gain)*.32
 				if continuing:
+					var route=u.mission.plan_state
+					if route.turning():
+						score+=clampf((p.distance_to(route.via)-m.at.distance_to(route.via))*.6,-5.,6.)
 					score+=u.mission.trail.continuation(s,p,forward)
 					# Finishing the last protected leg is worth more than another
 					# step alongside the objective.

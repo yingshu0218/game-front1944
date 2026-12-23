@@ -49,6 +49,7 @@ static func gun(s,m)->bool:
 	return m.kit in [s.Roster.AUTO,s.Roster.US_SUPPORT,s.Roster.SUPPORT]
 
 static func posted(s,u,m)->bool:
+	if u.mission and u.mission.support.posting(s,u,m):return true
 	if not gun(s,m) or not fire_base(s,u) or u.alive<3 or u.mission.catch_up:return false
 	if m.at.distance_squared_to(u.pos)>13.*13. and not u.mission.command.anchor(s,u):return false
 	if not m.settled and m.motion.y<.75:return false

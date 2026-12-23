@@ -191,6 +191,7 @@ func has_cover(s,u)->bool:
 	# Test the element staying behind, not a rifleman about to depart.
 	for guard in u.people:
 		if guard.relay_side!=1-moving_side or not s.Coordination.provides_fire(s,u,guard):continue
+		if u.mission.plan_state.active and not s.Coordination.Support.in_sector(s,u,guard,u.mission.plan_state.sector):continue
 		if not u.link.other.is_finite() or guard.aim_at.distance_to(u.link.other)<=18.:return true
 	return covering_peer(s,u)
 
@@ -333,6 +334,7 @@ func covering_peer(s,u)->bool:
 		if not agreed and not handoff:continue
 		for m in peer.people:
 			if not s.Coordination.provides_fire(s,peer,m):continue
+			if u.mission.plan_state.active and not s.Coordination.Support.in_sector(s,peer,m,u.mission.plan_state.sector):continue
 			# A distant exchange in the opposite direction cannot release
 			# a runner crossing this fire lane.
 			if not u.link.other.is_finite() or m.aim_at.distance_to(u.link.other)<=18.:return true
@@ -340,10 +342,14 @@ func covering_peer(s,u)->bool:
 
 func link_up(s,u,enter:bool,posted=false):
 	var t=s.tick
+	# An exposed close approach needs fire on the reported lane. A
+	# distant pair returning to the line can use its own local cover.
+	var crossing=u.mission.plan_state.turning() and u.link.gap<=s.Coordination.BUFFER
 	if linking:
 		var covered=covering_peer(s,u)
 		for m in u.people:
 			if m.relay_role==SUPPORT and s.Coordination.provides_fire(s,u,m):
+				if crossing and not s.Coordination.Support.in_sector(s,u,m,u.mission.plan_state.sector):continue
 				covered=true
 				break
 		var travelling=0
@@ -385,7 +391,8 @@ func link_up(s,u,enter:bool,posted=false):
 	for m in u.people:
 		if not available(m,t) or m.cast:continue
 		if s.Coordination.provides_fire(s,u,m):
-			anchors.append(m)
+			if not crossing or s.Coordination.Support.in_sector(s,u,m,task.plan_state.sector):
+				anchors.append(m)
 		if in_burst(s,m) or m.refill_left or (m.seat>=0 and not m.settled):continue
 		if enter:
 			if task.contains(m.at) or m.at.distance_to(task.center)>task.radius+10.:continue

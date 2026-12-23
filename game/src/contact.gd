@@ -249,12 +249,22 @@ func update_focus(s,u,m,i,allow,reach):
 		m.mark=NONE
 		m.until=0
 	if m.watching!=NONE and s.tick>=m.rest:
-		# The entry animation has already played. Don't charge it twice.
+		# Switch sectors only between bursts. Keep the old weapon clock
+		# and let the ordinary aim and muzzle checks gate the first shot.
+		var change=NONE
+		if u.mission and s.Assault.gun(s,m) and m.cover_mark==NONE:
+			change=u.mission.support.reorient(s,u,m,Corner.origin(s,m),reach)
+		if change!=NONE:
+			m.watching=change
+			m.aim_at=point(s,u.team,change,Corner.origin(s,m))
+			m.observed_at=s.tick
+			m.sight_ticks=0
+			m.pressing=false
 		m.mark=m.watching
 		m.watching=NONE
 		m.sequence_left=TRAIN[m.kit]
-		m.ready=s.tick
-		m.until=s.tick+9
+		m.ready=s.tick+(2 if change!=NONE else 0)
+		m.until=m.ready+9
 
 func target_height(tag:int) -> float:
 	if tag<0:return 1.53

@@ -175,7 +175,7 @@ func can_suppress(s,u,m,origin:Vector2,tag:int)->bool:
 	if s.Relay.in_burst(s,m) and s.tick-m.fired<=3:return true
 	if not valid(s,u) or m.refill_left or not m.ammo or m.pressure.pinned or m.avoiding() or m.relay_role in [s.Relay.WAIT,s.Relay.TRAVEL]:return false
 	if not m.settled or m.seat<0 or not s.behavior.faces(m,m.aim_at):return false
-	if not (base or u.link.covering>=0 or u.relay.active or u.link.guns or u.link.covered_by>=0):return false
+	if not (base or u.link.covering>=0 or u.relay.active or u.link.guns or u.link.covered_by>=0 or u.mission.support.posting(s,u,m)):return false
 	if m.rival>=0 and m.rival!=tag and m.at.distance_squared_to(m.rival_pos)<18.*18.:return false
 	if origin.distance_squared_to(m.aim_at)<16.*16.:return false
 	# Avoid committing the next burst down a lane the bounds team is using.
@@ -183,21 +183,22 @@ func can_suppress(s,u,m,origin:Vector2,tag:int)->bool:
 
 # Leave space for a crossing before ordering fresh fire. Recheck
 # from the actual muzzle before starting the new burst.
-static func clear_lane(s,u,m,origin:Vector2,muzzle_height=INF)->bool:
+static func clear_lane(s,u,m,origin:Vector2,muzzle_height=INF,target=Vector2.INF)->bool:
 	var initial=not is_finite(muzzle_height)
-	var delta=m.aim_at-origin
+	if not target.is_finite():target=m.aim_at
+	var delta=target-origin
 	for peer in s.groups[u.team]:
 		for buddy in peer.people:
 			if buddy==m or not s.Coordination.standing(buddy):continue
 			var along=(buddy.at-origin).dot(delta)
 			if along<=0.:continue
-			var near=Geometry2D.get_closest_point_to_segment(buddy.at,origin,m.aim_at)
+			var near=Geometry2D.get_closest_point_to_segment(buddy.at,origin,target)
 			var margin=buddy.collision_radius()+.18
 			if buddy.at.distance_squared_to(near)>=(1.7 if initial else margin*margin):continue
 			if initial:return false
 			# A teammate down in a shell hole may be below the muzzle.
 			# Use the same terrain and body posture as the projectile path.
-			var h=lerpf(muzzle_height,s.site.ground(m.aim_at)+1.16,clampf(along/delta.length_squared(),.0,1.))
+			var h=lerpf(muzzle_height,s.site.ground(target)+1.16,clampf(along/delta.length_squared(),.0,1.))
 			if h<=s.site.ground(buddy.at)+s.contact_system.target_height(buddy.identity)+.56:return false
 	return true
 
@@ -366,6 +367,8 @@ static func priority(s,u,m,origin:Vector2,reach:float,reported:int)->int:
 			if actor.fired>0 and s.tick-actor.fired<23:score+=9.-.29*(s.tick-actor.fired)
 			if s.Assault.gun(s,actor):score+=13.
 			if id==reported:score+=3.
+			if distance>17. and job.posting(s,u,m):
+				score+=maxf(.0,1.-p.distance_to(job.sector)/14.)*26.
 			if job.receiver>=0 and distance>17. and (gun or u.link.assigned==m.identity):
 				if id==job.contact:score+=31.
 				elif p.distance_to(job.focus)<10.:score+=12.

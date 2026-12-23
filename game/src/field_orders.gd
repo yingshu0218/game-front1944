@@ -179,6 +179,7 @@ func issue(s,u,officer,next:int):
 	if u.mission and u.mission.plan_state.active and kind in [ADVANCE,BOUND,RELIEVE]:
 		var task=u.mission.plan_state
 		spoken=["","换路，绕过去！","接应友班！","跟上，逐段推进！"][task.mode]
+		if task.turning():spoken="掩护，左侧推进！" if task.flank<0 else "掩护，右侧推进！"
 	if s.Assault.applies(s,u):
 		var command=u.mission.command
 		if kind in [COVER,EXPECT] and command.anchor(s,u):

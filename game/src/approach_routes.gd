@@ -155,3 +155,73 @@ static func relay(s,u,lead,side:int)->Vector2:
 			pivot=p
 			best=cost
 	return pivot
+
+# Compare a lateral bound and a second protected landing before
+# abandoning the current axis. Use the feet for reach, the order for
+# progress and the reported fire for the exposed side of each wall.
+static func turn(s,u,peers,focus:Vector2,covered:bool)->PackedVector2Array:
+	var none=PackedVector2Array()
+	var task=u.mission
+	var plan=task.plan_state
+	var at=u.link.center
+	var axis=at.direction_to(focus)
+	var distance=at.distance_to(task.center)
+	if not focus.is_finite() or distance<task.radius+5.:return none
+	var frame=task.command
+	var outside=task.wing and not plan.turned and absf(frame.width(at))>task.radius*1.55
+	var b=s.behavior
+	var places=[]
+	var first=[]
+	var cells={}
+	var buffer=s.Coordination.SCREENED_BOUND if covered else s.Coordination.COVER_BUFFER
+	for id in b.spots.size():
+		var p=b.spots[id]
+		if p.distance_squared_to(at)>28.*28. or b.taken.has(id) or b.corner.reserved.has(id):continue
+		if not (b.low_cover(id) or b.corner.exits.has(id)) or not b.screens(id,p,focus):continue
+		if p.distance_to(focus)<buffer or not s.valid(p):continue
+		if outside and frame.width(p)*task.wing<task.radius*.65:continue
+		var cell=s.cell(p)
+		if cells.has(cell):continue
+		cells[cell]=true
+		places.append(p)
+		var step=p-at
+		if step.length_squared()<16. or step.length_squared()>15.*15. or p.distance_squared_to(u.pos)>17.*17.:continue
+		if absf(step.cross(axis))<3.2 or p.distance_to(task.center)>distance+4.:continue
+		if plan.previous.is_finite() and p.distance_to(plan.previous)<5.:continue
+		if not covered and step.dot(axis)>2.5 and s.sight.clear(p,focus):continue
+		first.append(p)
+	var best=-INF
+	var result=none
+	for p in first:
+		var step=p-at
+		var width=step.cross(axis)
+		var value=absf(width)*.61-step.length()*.31
+		if not s.sight.clear(at.lerp(p,.5),focus):value+=4.
+		for peer in peers:
+			if peer==u or peer.alive==0:continue
+			value-=maxf(.0,13.-p.distance_to(peer.link.center))
+			var other=peer.mission.plan_state
+			if other.active:value-=maxf(.0,14.-p.distance_to(other.via))*1.5
+		for q in places:
+			var leg=q-p
+			if leg.length_squared()<20. or leg.length_squared()>14.*14.:continue
+			# A short sidestep is useful only if it opens a way in.
+			var gain=distance-q.distance_to(task.center)
+			if gain<4. or p.distance_to(task.center)-q.distance_to(task.center)<1.5:continue
+			if (q-at).cross(axis)*signf(width)<2. or step.normalized().dot(leg.normalized())<-.38:continue
+			if not covered and leg.dot(axis)>2.5 and s.sight.clear(q,focus):continue
+			var score=value+gain*.97-leg.length()*.24
+			if score<=best-4.:continue
+			if not s.sight.clear(p.lerp(q,.5),focus):score+=4.
+			if score<=best:continue
+			if not reachable(s,at,p) or not reachable(s,p,q) or not reachable(s,u.pos,p):continue
+			best=score
+			result=PackedVector2Array([p,q])
+	return result
+
+static func reachable(s,a:Vector2,p:Vector2)->bool:
+	var walk=s.grid.get_point_path(s.cell(a),s.cell(p))
+	if walk.is_empty():return false
+	var d=.0
+	for i in range(1,walk.size()):d+=walk[i].distance_to(walk[i-1])
+	return d<a.distance_to(p)*1.4+3.

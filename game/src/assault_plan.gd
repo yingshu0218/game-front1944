@@ -18,6 +18,21 @@ var last_push=-100
 var support_until=-1
 var best_range=INF
 var active=false
+var sector=Vector2.INF
+var next_cover=Vector2.INF
+var flank=0
+var turns=0
+var exchanges=0
+
+func turning()->bool:
+	return active and flank!=0
+
+func reached(s,u)->bool:
+	if not turning():return u.link.center.distance_squared_to(via)<7.
+	for m in u.people:
+		if not s.Coordination.standing(m) or not m.settled or m.seat<0 or m.at.distance_to(via)>4.5:continue
+		if s.behavior.faces(m,sector):return true
+	return false
 
 static func eligible(s,u)->bool:
 	return s.Default.attacking(u) and u.kind==s.Roster.INF and not u.waiting and not u.aboard and not u.medwork and not u.entrench and not u.dug and u.stance!=s.Pose.GROUND
@@ -41,7 +56,16 @@ func observe(s,u):
 		landmark=c.center
 		gained=s.tick
 		u.mission.last_progress=s.tick
-	if active and (s.tick>=until or c.center.distance_squared_to(via)<7. or u.mission.catch_up or u.alive<2 or u.morale<26.):
+	if not active:return
+	var arrived=reached(s,u)
+	if arrived and next_cover.is_finite():
+		via=next_cover
+		next_cover=Vector2.INF
+		exchanges+=1
+		until=s.tick+82
+		arrived=false
+	if s.tick>=until or arrived or u.mission.catch_up or u.alive<2 or u.morale<26. or u.link.breach:
+		if turning():next_review=s.tick+22
 		active=false
 		mode=NORMAL
 		partner=-1
@@ -120,28 +144,11 @@ func rating(s,u,peers)->float:
 	var urgency=clampf((s.age+s.HOLD_TIME+55.-s.FIGHT_TIME)/55.,.0,1.)
 	return need.urgency+minf(stalled,170)*.12+help+u.alive*.55-u.evading+urgency*7.-changes*1.8
 
-# A real piece of cover, off the stalled axis. Compare both sides of
-# the current approach, avoiding another squad's path and the last bend.
-func redirect(s,u,peers)->bool:
-	next_review=s.tick+23
+# A single usable angle remains a fallback where a pair of
+# consecutive positions does not exist.
+func single_cover(s,u,peers,axis:Vector2,bypass:bool,covered:bool)->Vector2:
 	var task=u.mission
 	var c=u.link
-	var axis=u.pos.direction_to(task.center)
-	var need=task.support
-	var pressured=need.urgency>0. or s.tick<need.lift_until
-	var bypass=pressured and not turned and task.wing and task.command.depth(c.center)<0.
-	var support=null
-	var reinforce=false
-	for peer in peers:
-		if peer==u or not peer.auto or peer.waiting or peer.aboard or peer.retreat>0. or peer.alive<1 or peer.mission.direct or peer.mission.defending:continue
-		if peer.mission.present>0 and not peer.mission.secured:reinforce=true
-		if peer.link.guns==0 or peer.link.breach or peer.link.center.distance_to(c.center)>55.:continue
-		if not support or peer.link.guns>support.link.guns:support=peer
-	var covered=c.guns>0 or support!=null
-	if pressured:
-		covered=need.supported>=0 and s.tick-need.supported<=18
-		for m in u.people:
-			if s.Coordination.Support.in_sector(s,u,m,need.focus):covered=true
 	var from=u.pos
 	var front=from.direction_to(c.other)
 	var b=s.behavior
@@ -182,15 +189,55 @@ func redirect(s,u,peers)->bool:
 		if value>best:
 			bend=p
 			best=value
+	return bend
+
+# A real piece of cover, off the stalled axis. Compare both sides of
+# the current approach, avoiding another squad's path and the last bend.
+func redirect(s,u,peers)->bool:
+	next_review=s.tick+23
+	var task=u.mission
+	var c=u.link
+	var axis=u.pos.direction_to(task.center)
+	var need=task.support
+	var pressured=need.urgency>0. or s.tick<need.lift_until
+	var bypass=pressured and not turned and task.wing and task.command.depth(c.center)<0.
+	var support=null
+	var reinforce=false
+	for peer in peers:
+		if peer==u or not peer.auto or peer.waiting or peer.aboard or peer.retreat>0. or peer.alive<1 or peer.mission.direct or peer.mission.defending:continue
+		if peer.mission.present>0 and not peer.mission.secured:reinforce=true
+		if peer.link.guns==0 or peer.link.breach or peer.link.center.distance_to(c.center)>55.:continue
+		if not support or peer.link.guns>support.link.guns:support=peer
+	var covered=c.guns>0 or support!=null
+	if pressured:
+		covered=need.supported>=0 and s.tick-need.supported<=18
+		for m in u.people:
+			if s.Coordination.Support.in_sector(s,u,m,need.focus):covered=true
+	var confirmed=false
+	for guard in peers:
+		if guard!=u and (not eligible(s,guard) or guard.link.center.distance_to(c.center)>96.):continue
+		for m in guard.people:
+			if not s.Coordination.Support.in_sector(s,guard,m,c.other):continue
+			if guard!=u:support=guard
+			confirmed=true
+			break
+	var path_turn=s.Assault.Routes.turn(s,u,peers,c.other,confirmed)
+	var from=u.pos
+	var bend=path_turn[0] if not path_turn.is_empty() else single_cover(s,u,peers,axis,bypass,covered)
 	if not bend.is_finite():return false
 	var lead=s.grid.get_point_path(s.cell(from),s.cell(bend))
 	var join=u.dest
 	# Keep the rest of an assigned flank until it has rounded the post.
-	if (bypass or s.Assault.wing(u) and task.command.depth(from)< -18.) and u.path.size()>12:join=u.path[11]
-	var back=s.grid.get_point_path(s.cell(bend),s.cell(join))
+	if path_turn.is_empty() and (bypass or s.Assault.wing(u) and task.command.depth(from)< -18.) and u.path.size()>12:join=u.path[11]
+	var end=bend if path_turn.is_empty() else path_turn[1]
+	var back=s.grid.get_point_path(s.cell(end),s.cell(join))
 	if lead.size()<2 or back.is_empty() or lead.size()*2.>from.distance_to(bend)*1.6+5.:return false
 	var path=task.trail.follow(s,u,lead,bend)
-	var tail=task.trail.follow(s,u,back,u.dest)
+	if not path_turn.is_empty():
+		var across=s.grid.get_point_path(s.cell(bend),s.cell(end))
+		if across.size()<2:return false
+		path.append_array(task.trail.follow(s,u,across,end).slice(1))
+	var tail=task.trail.follow(s,u,back,join)
 	path.append_array(tail.slice(1))
 	if join!=u.dest:path.append_array(u.path.slice(12))
 	if path[-1]!=u.dest:path.append(u.dest)
@@ -199,7 +246,15 @@ func redirect(s,u,peers)->bool:
 	active=true
 	mode=REINFORCE if reinforce else (MOVE_UP if (bend-from).dot(axis)>8. else TURN)
 	partner=support.id if support else -1
-	support_until=s.tick+19 if covered else -1
+	support_until=s.tick+19 if confirmed else -1
+	sector=c.other
+	flank=0
+	next_cover=Vector2.INF
+	if not path_turn.is_empty():
+		flank=1 if (bend-c.center).dot(task.command.right)>0. else -1
+		turns+=1
+		next_cover=end
+		mode=TURN
 	via=bend
 	previous=bend
 	until=s.tick+116
@@ -214,32 +269,39 @@ func redirect(s,u,peers)->bool:
 	return true
 
 static func review(s,peers):
-	var best=-INF
-	var choice=null
+	var bids=[]
 	for u in peers:
-		if u.mission.plan_state.active or u.link.breach:return
+		if u.link.breach:return
 	for u in peers:
 		var plan=u.mission.plan_state
+		if plan.active:continue
 		if plan.converge(s,u):return
 		var bid=plan.rating(s,u,peers)
-		if bid>best:
-			best=bid
-			choice=u
-	if choice:choice.mission.plan_state.redirect(s,choice,peers)
+		if bid==-INF:continue
+		# A distant turn on another flank must not lock the front.
+		var busy=false
+		for peer in peers:
+			var other=peer.mission.plan_state
+			if other.active and (other.partner==u.id or u.link.center.distance_to(peer.link.center)<24.):busy=true
+		if not busy:bids.append([bid,u])
+	bids.sort_custom(func(a,b):return a[0]>b[0])
+	for bid in bids:
+		var u=bid[1]
+		if u.mission.plan_state.redirect(s,u,peers):return
 
 # Only a covered move can close inside the open-ground stop distance.
 # Final entry remains subject to the ordinary one-leader permission.
 func supported(s,u):
 	if not active:return
 	if u.link.guns:
-		var need=u.mission.support
-		if need.urgency<=0.:support_until=s.tick+19
-		else:
-			for m in u.people:
-				if s.Coordination.Support.in_sector(s,u,m,need.focus):
-					support_until=s.tick+19
-					break
+		for m in u.people:
+			if s.Coordination.Support.in_sector(s,u,m,sector):
+				support_until=s.tick+19
+				break
 	if s.tick>=support_until:support_until=-1
+	# Give the assigned partner time to take aim. A request alone
+	# never sets support_until or releases a covered runner.
+	if s.tick-last_push<(34 if turning() else s.Coordination.Support.GRACE):return
 	if support_until<0 and u.link.other.is_finite() and s.sight.clear(via,u.link.other):
 		active=false
 		mode=NORMAL

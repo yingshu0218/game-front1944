@@ -950,6 +950,7 @@ func follow(u,m,index):
 		return
 	var evading=m.evade>=Reflex.DUCK
 	var hold_step=m.decision.hold_step(self,u,m)
+	if u.mission and u.mission.support.posting(self,u,m):hold_step=true
 	var spreading=u.spread.moving(self,u,m)
 	var q = formation_point(u,m,index)
 	# The aid team anchor stays at its pre-rescue position. An idle partner

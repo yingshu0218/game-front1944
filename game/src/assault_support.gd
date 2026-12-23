@@ -25,6 +25,78 @@ var request=-1
 var assignments=0
 var supported=-1
 
+# This job belongs to the current area order. The assigned man can
+# be covering his own squad even while its marker is moving.
+var gunner=-1
+var deputy=-1
+var sector=Vector2.INF
+var fire_until=-1
+
+func posting(s,u,m)->bool:
+	if s.tick>=fire_until or (m.identity!=gunner and m.identity!=deputy):return false
+	if not available(s,u) or u.alive<3 or m.at.distance_squared_to(u.pos)>16.*16.:return false
+	if not s.Coordination.standing(m) or m.avoiding() or m.pressure.pinned or m.vault or m.job or m.hand or m.cast:return false
+	if not m.settled or m.seat<0 or not s.behavior.faces(m,sector):return false
+	return m.ammo>0 or m.refill_left>0
+
+# At a burst boundary an assigned gun can take a new, visible report.
+# Do not pull a burst off a live target, track a hidden soldier through
+# a wall or expose a neighbour crossing the muzzle.
+func reorient(s,u,m,origin:Vector2,reach:float)->int:
+	if not posting(s,u,m) or m.identity!=gunner or m.sequence_left>0:return -1
+	if m.aim_at.distance_to(sector)<=SECTOR or m.at.distance_to(m.aim_at)<18.:return -1
+	var contacts=s.contact_system
+	var best=SECTOR
+	var pick=-1
+	for reporter in u.people:
+		if not s.Coordination.standing(reporter) or reporter.rival<0:continue
+		var tag=reporter.rival
+		if contacts.masked(s,m,tag):continue
+		var p=contacts.point(s,u.team,tag,origin)
+		if not p.is_finite() or p.distance_to(sector)>=best:continue
+		if not contacts.legal(s,origin,p,reach) or not s.behavior.faces(m,p):continue
+		if not s.Assault.Command.channel(s,origin,p,m.seat) or not s.Assault.Command.clear_lane(s,u,m,origin,INF,p):continue
+		pick=tag
+		best=p.distance_to(sector)
+	return pick
+
+func assign_fire(s,u):
+	if not available(s,u) or u.alive<3 or not leader(s,u) or not u.contact or u.morale<30.:return
+	var plan=u.mission.plan_state
+	var point=focus if providing(s,u) else (plan.sector if plan.active and plan.sector.is_finite() else u.link.other)
+	if not point.is_finite():return
+	var best=-INF
+	var reserve=-INF
+	var gun=null
+	var relief=null
+	for m in u.people:
+		if not s.contact_system.eligible(u,m) or m.hand or m.cast or not m.settled or m.seat<0 or m.hide_until>s.tick:continue
+		if m.at.distance_squared_to(u.pos)>14.*14. or not s.behavior.faces(m,point):continue
+		var origin=s.behavior.Corner.origin(s,m)
+		var distance=origin.distance_to(point)
+		if distance<16. or not s.contact_system.legal(s,origin,point,s.Gear.REACH[m.kit]):continue
+		if not s.Assault.Command.channel(s,origin,point,m.seat):continue
+		var score=(9. if in_sector(s,u,m,point) else .0)+(3. if m.identity==gunner or m.identity==deputy else .0)-distance*.03
+		if s.Assault.gun(s,m):
+			if not m.ammo and not m.refill_left:continue
+			if m.refill_left:score-=7.
+			if score>best:
+				best=score
+				gun=m
+		elif m.ammo and not m.refill_left and score>reserve:
+			reserve=score
+			relief=m
+	# Do not post a second rifleman for a productive machine gun. If
+	# the weapon is reloading or gone, keep a rifle on this lane.
+	var substitute=not gun or gun.refill_left or s.tick-gun.fired>18
+	if not gun and not (plan.active or providing(s,u) or urgency>0.):return
+	if not gun and not relief:return
+	gunner=gun.identity if gun else -1
+	deputy=relief.identity if relief and substitute else -1
+	sector=point
+	fire_until=s.tick+16
+
+
 static func available(s,u)->bool:
 	return s.Assault.Command.valid(s,u) and not u.link.breach and not u.mission.catch_up and u.alive>=2
 
@@ -192,7 +264,8 @@ static func cover(s,guard,peers)->bool:
 				need.renewals+=1
 			u.link.covered_by=guard.id
 			u.mission.support.supported=s.tick
-			u.mission.plan_state.support_until=s.tick+19
+			var plan=u.mission.plan_state
+			if not plan.active or in_sector(s,guard,m,plan.sector):plan.support_until=s.tick+19
 			break
 		return true
 	job.stop(s.tick)

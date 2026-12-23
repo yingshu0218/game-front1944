@@ -348,7 +348,12 @@ static func support(s,peers):
 			c.partner=target.id
 			c.partner_until=s.tick+24
 		if target.link.covered_by<0:target.link.covered_by=guard.id
-		if target.mission.plan_state.active:target.mission.plan_state.support_until=s.tick+19
+		var plan=target.mission.plan_state
+		if plan.active:
+			for actor in guard.people:
+				if Support.in_sector(s,guard,actor,plan.sector):
+					plan.support_until=s.tick+19
+					break
 		c.role="掩护"+Roster.title(target)
 		var gap=INF
 		for m in target.people:
@@ -488,6 +493,8 @@ func decide(s,side):
 		if s.tick%6==side:Plan.review(s,peers)
 		schedule(s,peers)
 		support(s,peers)
+		if s.tick%6==side and not peers[0].mission.direct and not peers[0].mission.defending:
+			for u in peers:u.mission.support.assign_fire(s,u)
 
 # Limit only motion that would eat into the gap. Sideways movement, yielding,
 # carrying and leaving the area keep their own animation and path.
