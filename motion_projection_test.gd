@@ -1,0 +1,39 @@
+extends SceneTree
+# Use live render rows, including rows recycled when a view changes scale.
+# The boot projection stays at ground level even as the torso rises.
+const Match=preload("res://src/simulation.gd")
+const People=preload("res://src/ranks.gd")
+
+func _initialize():
+	check_terrain.call_deferred()
+
+func check_terrain():
+	var view=People.new()
+	root.add_child(view)
+	for scenario in [Match.VILLAGE,Match.RIDGE]:
+		var sim=Match.new(scenario)
+		sim.start(194407)
+		var depressed=0
+		var flat=0
+		var planted=0
+		for tick in 23:
+			sim.step()
+			sim.events.clear()
+			if not tick in [0,9,22]:continue
+			for compact in [false,true]:
+				view.set_compact(compact)
+				for alpha in [.0,.23,.5,.77,1.]:
+					view.sync(sim,alpha,-1.,Vector2.ZERO,320.,.0 if compact else 295.)
+					for i in view.contacts.visible_instance_count:
+						var index=i*16
+						var at=Vector2(view.pads[index+3],view.pads[index+11])
+						var ground=sim.site.ground(at)
+						assert(absf(view.pads[index+7]-ground-.022)<.001)
+						if ground<-.08:depressed+=1
+						elif absf(ground)<.001:flat+=1
+						if view.pixels[i*People.ROW_BYTES+104]>201:planted+=1
+		assert(depressed>0 and flat>0 and planted>0)
+		print("Terrain ",scenario," contact rows over depressions ",depressed,", flat ",flat,", planted ",planted," PASS")
+	view.queue_free()
+	await process_frame
+	quit()

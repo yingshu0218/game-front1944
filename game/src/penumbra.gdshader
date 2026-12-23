@@ -1,12 +1,17 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never;
+#include "res://src/rest_pose.gdshaderinc"
 // A ground projection of the interpolated posture. This soft shadow is also
 // available in the Web and lightweight renderers without a shadow-map pass.
 uniform float winter=0.;
 uniform vec3 skies=vec3(1.,0.,0.);
+uniform sampler2D pose_palette : filter_nearest, repeat_disable;
 varying vec2 world;
 varying vec4 shape;
 varying vec2 cast_axis;
+varying vec4 support_points;
+varying vec3 knee_patch;
+varying vec2 weight;
 void vertex(){
 	shape=INSTANCE_CUSTOM;
 	cast_axis=mix(vec2(-.794,-1.018),vec2(-1.028,-1.315),winter);
@@ -14,6 +19,31 @@ void vertex(){
 	vec2 size=vec2(2.73+.58*(1.-smoothstep(.43,1.28,height)))+abs(cast_axis)*height;
 	world=VERTEX.xz*size+cast_axis*(height*.49);
 	VERTEX.xz=world;
+	// Contacts use the same dense instance order as the pose rows. Move
+	// the two shadow origins onto the stance when the soldier plants.
+	vec2 stride=shape.xy*shape.z+vec2(-shape.y,shape.x)*.163;
+	support_points=vec4(stride,-stride);
+	weight=vec2(.0);
+	knee_patch=vec3(.0);
+	vec4 feet=texelFetch(pose_palette,ivec2(26,INSTANCE_ID),0);
+	if(feet.x>.0 && height>1.1){
+		vec4 pose=texelFetch(pose_palette,ivec2(1,INSTANCE_ID),0);
+		float active_pose=(1.-pose.w)*smoothstep(1.1,1.44,height);
+		float lead=2.*feet.y-1.;
+		vec3 front=wall_base(feet,lead);
+		vec3 back=wall_base(feet,-lead);
+		float swing=(texelFetch(pose_palette,ivec2(27,INSTANCE_ID),0).a*255.-127.)/127.;
+		vec2 seat=vec2(front.x,back.x)*active_pose;
+		weight=seat*(1.-.72*max(vec2(swing,-swing),vec2(.0)));
+		mat2 frame=mat2(shape.xy,vec2(-shape.y,shape.x))*1.14;
+		vec2 toe=frame*cover_foot(lead,.5,front,.0).xz;
+		vec2 heel=frame*cover_foot(-lead,.5,back,.0).xz;
+		float low=smoothstep(.29,.72,pose.x);
+		heel+=frame*wall_yaw(vec3(.175,0.,-.026*lead),back.z).xz*low;
+		support_points.xy=mix(stride*lead,toe,seat.x);
+		support_points.zw=mix(-stride*lead,heel,seat.y);
+		knee_patch=vec3(frame*wall_yaw(vec3(.045,.0,-.194*lead),back.z).xz,weight.y*low);
+	}
 }
 float bone(vec2 p,vec2 a,vec2 b,float radius,float blur){
 	vec2 ab=b-a;
@@ -26,13 +56,12 @@ void fragment(){
 	float tall=shape.w;
 	float lean=1.-smoothstep(1.47,1.9,tall);
 	float flatness=1.-smoothstep(.41,1.28,tall);
-	vec2 ankle=dir*shape.z+across*.163;
 	vec2 hip=cast_axis*tall*.49-dir*flatness*.26;
 	vec2 neck=cast_axis*tall*.813+dir*(.064+.23*lean+.412*flatness);
 	vec2 head=cast_axis*tall*.941+dir*(.093+.224*lean+.71*flatness);
 	float aa=clamp(fwidth(world.x)+fwidth(world.y),.012,.224);
 	float haze=.071+aa*.73;
-	float limb=max(bone(world,ankle-dir*flatness,hip,.128,haze),bone(world,-ankle-dir*flatness,hip,.128,haze));
+	float limb=max(bone(world,support_points.xy-dir*flatness,hip,.128,haze),bone(world,support_points.zw-dir*flatness,hip,.128,haze));
 	float torso=bone(world,hip-dir*.13,neck-dir*.18,.317,haze+.063);
 	float shoulders=bone(world,neck+across*.206,neck-across*.206,.193,haze+.04);
 	float cap=bone(world,neck,head,.176,haze+.05);
@@ -41,6 +70,12 @@ void fragment(){
 	float root=1.-smoothstep(.06,.791+flatness*.213,length(world-dir*flatness*.16));
 	float base=bone(world,-dir*.89,dir*.866,.329,.28)*flatness;
 	float contact=max(root*root*.514,base*.447);
+	if(weight.x+weight.y>.0){
+		float toe=bone(world,support_points.xy-.09*dir,support_points.xy+.195*dir,.118,haze)*weight.x;
+		float heel=bone(world,support_points.zw-.046*dir,support_points.zw+.09*dir,.105,haze)*weight.y;
+		float pad=bone(world,support_points.zw,knee_patch.xy,.127,haze)*knee_patch.z;
+		contact=max(contact,max(max(toe,heel)*.62,pad*.53));
+	}
 	ALBEDO=mix(vec3(.108,.105,.087),vec3(.189,.257,.368),winter);
 	ALPHA=contact+shadow*(1.-contact);
 }

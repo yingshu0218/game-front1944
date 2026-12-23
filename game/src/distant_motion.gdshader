@@ -50,6 +50,7 @@ void vertex(){
 	float sit=smoothstep(.08,.92,posture.x)*(1.-ground);
 	float work=posture.w*(1.-fall);
 	float focus=smoothstep(.137,.956,hand.x)*(1.-fall)*(1.-work);
+	vec3 impulse=firing_response(1.-hand.y,focus);
 	float run=step0.y;
 	float pace=step0.x*(1.-fall)*(1.-ground)*(1.-sit*.93);
 	float support=gait_support(run);
@@ -125,13 +126,13 @@ void vertex(){
 	vec4 feet=texelFetch(pose_palette,ivec2(26,row),0);
 	vec3 sole=wall_base(feet,side);
 	float active_base=(1.-fall)*(1.-work)*(1.-ground);
-	vec3 lip=texelFetch(pose_palette,ivec2(27,row),0).rgb;
+	vec4 edge_pose=texelFetch(pose_palette,ivec2(27,row),0);
+	vec3 lip=edge_pose.rgb;
 	float low_rest=shelter.b*active_base*(1.-smoothstep(.0,.94,shelter.g));
 	float duck_lip=cover_fold(lip,max(.9,length(MODEL_MATRIX[1].xyz)),low_rest);
 	float plant=max(other.x,sole.x*active_base);
 	float top=cap.r*(255./127.);
-	float kneeling_wall=cover_knee(top,style,plant);
-	float brace_load=cover_weight(other.x,hand.y,.0);
+	float brace_load=cover_weight(other.x,impulse.x,impulse.z);
 	float placing=sin(3.141593*other.x)*focus;
 	float support_y=(top+.087)/max(.9,length(MODEL_MATRIX[1].xyz));
 	hip=mix(hip,vec3(.107,.735,.057),legs.y);
@@ -145,7 +146,8 @@ void vertex(){
 	hip+=brake_weight(feet)*active_base;
 	hip.x+=brace_load-.225*low_rest;
 	hip.y-=.118*low_rest+.055*duck_lip;
-	hip.z+=.016*kneeling_wall*(feet.y*2.-1.);
+	float shuffle=(edge_pose.a*255.-127.)/127.*active_base;
+	hip.z+=(.026*other.x-.039*shuffle)*(feet.y*2.-1.)-.017*low_rest;
 	hip=mix(hip,vec3(-.059,.455+.195*shoulder_up,.0),haul);
 	hip=mix(hip,vec3(.0,.175+.052*shoulder_up,.0),trail_body);
 	light=0.;
@@ -179,10 +181,13 @@ void vertex(){
 		knee=mix(knee,vec3(.0,.099,.183*side),legs.w);
 		foot=mix(foot,vec3(mix(-.467,.383,rear),mix(.229,.108,rear),.215*side),other.y);
 		knee=mix(knee,vec3(mix(-.042,.316,rear),mix(.096,.495,rear),.192*side),other.y);
-		foot=mix(foot,cover_foot(side,style,sole,cover_knee(top,style,1.)),plant);
+		float toe_roll=rear_angle(hip.y,style)*sole.y;
+		float lift_boot=shuffle_lift(edge_pose.a,sole.y)*plant;
+		foot=mix(foot,cover_foot(side,style,sole,toe_roll),plant);
+		foot.y+=.039*lift_boot;
 		foot.y+=sole.x*(1.-sole.x)*active_base*mix(.176,.376,sole.y)*(1.-.86*step0.x);
 		knee=mix(knee,wall_yaw(vec3(.31-.24*sole.y,.395,.23*side),sole.z),plant);
-		knee=mix(knee,wall_yaw(vec3(.054,.099,side*.194),sole.z),sole.y*kneeling_wall);
+		knee=mix(knee,rear_knee(foot,hip.y,side,sole.z,lift_boot),sole.y*plant);
 		foot=mix(foot,vec3(.35*side,.342,.35*side),jump);
 		knee=mix(knee,vec3(.24+.22*side,.412,.294*side),jump);
 		float laid=max(ground,fall);
@@ -197,8 +202,8 @@ void vertex(){
 		foot.x=mix(foot.x,-.358*wave-.048*side,haul*shoulder_up);
 		foot=mix(foot,vec3(-heading*(.741-.05*side),.103,side*.206),trail_body);
 		if(part<1.5){
-			float tuck=sole.y*kneeling_wall+rear*sit*max(.0,1.-legs.z-legs.w-other.y-plant)+legs.w+(1.-rear)*other.y;
-			mat3 boot=spin(sole.z*plant)*lean(mix(rocker*(1.-sit)*(1.-plant)*(1.-jump)-1.145*tuck,-1.47*heading,laid));
+			float tuck=rear*sit*max(.0,1.-legs.z-legs.w-other.y-plant)+legs.w+(1.-rear)*other.y;
+			mat3 boot=spin((sole.z+.169*side)*plant)*lean(mix(rocker*(1.-sit)*(1.-plant)*(1.-jump)-1.145*tuck+toe_roll*plant,-1.47*heading,laid));
 			p=foot+boot*(p-vec3(0.,.107,.111*side));
 			n=boot*n;
 		}else if(part<2.5){
@@ -215,7 +220,7 @@ void vertex(){
 		float edge=(texelFetch(pose_palette,ivec2(15,row),0).r*255.-127.)/127.*(1.-fall);
 		turn+=.075*legs.x-.20*legs.y+.172*other.y-.11*legs.w;
 		bow+=.26*sideways-.103*other.w+.074*legs.x-.271*legs.y-.135*legs.z+.208*legs.w-.18*other.y;
-		bow=mix(bow,cover_bend(top,style)+.036*hand.y,other.x);
+		bow=mix(bow,cover_bend(top,style)+.046*impulse.y-.014*impulse.z,other.x);
 		turn+=other.x*(.039+.086*style);
 		bow=mix(bow,-.76,jump);
 		float roll=other.x*rest_bank(style,placing)+.398*edge-.344*jump+.057*legs.y-.09*other.y;
@@ -229,12 +234,18 @@ void vertex(){
 		vec2 refill=texelFetch(pose_palette,ivec2(20,row),0).rg;
 		vec4 toss=texelFetch(pose_palette,ivec2(22,row),0);
 		float throwing=toss.r*(1.-work)*(1.-fall)*(1.-jump);
-		vec2 bolt=bolt_track(fract(INSTANCE_CUSTOM.z)*2.)*focus;
-		float handling=draw_in(refill,focus,max(max(work,fall),max(jump,max(throwing,shield_head))));
+		float transition=fract(INSTANCE_CUSTOM.z)*2.;
+		vec2 bolt=bolt_track(transition)*focus;
+		float wrist=bolt_contact(transition)*focus;
+		float cycle_lean=(.21*wrist+.51*bolt.x+.28*bolt.y)*(1.-ground*.64);
+		float unavailable=max(max(work,fall),max(jump,max(throwing,shield_head)));
+		float handling=draw_in(refill,focus,unavailable);
+		if(profile==1.)bolt=mix(bolt,loader_bolt(refill.x),handling);
 		float study=check_hand(refill.x,profile)*handling;
 		bow-=.24*shield_head*(1.-ground)+abs(study)*(.113-.103*ground);
-		bow-=(.486-.137*handling)*low_rest+.171*duck_lip;
+		bow-=(.486-.294*handling)*low_rest+.171*duck_lip;
 		turn+=.088*study*(1.-ground);
+		turn+=(.067*cycle_lean+.041*bolt.y*(1.-handling)+.022*impulse.y)*(1.-.79*ground);
 		roll-=.081*study;
 		roll-=.13*shield_head;
 		bow=mix(bow,-.936+.218*shoulder_up,haul);
@@ -252,6 +263,7 @@ void vertex(){
 			mat3 look=spin(.215*study)*lean(limp_run*neck_lag(hand.z)+bow*mix(.19,1.,fall)-shield_head*mix(.36,.58,ground)-.321*abs(study));
 			vec3 neck=chest*NECK_REST;
 			vec3 cheek=chest*vec3(.0,.516,.193)+vec3(.086,.074,-.161+.014*style);
+			cheek+=vec3(-.033,.032,-.012)*cycle_lean;
 			neck=mix(neck,cheek,focus*(1.-ground)*(1.-handling));
 			vec3 socket_pos=head_socket(hip,chest,hip+neck);
 			if(!upper)p-=SKULL_PIVOT;
@@ -259,27 +271,26 @@ void vertex(){
 		}else{
 			vec3 holder=hip+chest*vec3(.284,.294+.102*sit,.124);
 			holder=mix(holder,vec3(.84,.165,.312),ground);
-			holder=mix(holder,hip+chest*vec3(.0,.516,.193)+vec3(.294-.024*hand.y,.091-.05*ground,-.076),focus);
+			holder=mix(holder,hip+chest*vec3(.0,.516,.193)+vec3(.294-.029*impulse.x-.019*impulse.y+.008*impulse.z,.091-.05*ground,-.076),focus);
 			holder.y=mix(holder.y,support_y,other.x*focus)+.081*placing;
 			holder+=throwing*vec3(-.073,-.097+.14*ground,-.153);
-			vec3 loading=loading_angles(profile,ground,refill.x);
+			vec3 loading=loading_angles(profile,ground,refill.x,lip);
 			float yaw=mix(-.679+.42*turn,.0,max(focus,ground));
-			float pitch0=mix(-.405+.245*sit,.031*hand.y*(1.-.67*other.x)+.073*placing,max(focus,ground));
+			float pitch0=mix(-.405+.245*sit,barrel_rise(impulse,profile,other.x,cycle_lean)+.073*placing,max(focus,ground));
 			pass_lip(holder,yaw,pitch0,lip,max(.9,length(MODEL_MATRIX[1].xyz)),shelter.b*active_base*(1.-jump),shelter.g,focus,active_base*(1.-jump)*(1.-throwing));
-			loading.x+=clamp((lip.y*255.-127.)/127.,-.44,.17)*lip.x;
 			holder=mix(holder,loading_rest(hip,chest,ground,profile),handling);
 			mat3 orient=spin(mix(yaw,loading.x,handling))*lean(mix(pitch0,loading.y,handling)+1.03*jump)*cant_gun(loading.z*handling);
 			holder.y+=slip.x*(.45-.37*ground);
 			orient=spin(slip.y)*orient*lean(slip.x);
+			holder+=stock_seat(orient,mat3(1.),profile,other.x)*focus*(1.-unavailable)*(1.-handling)*(1.-sideways);
 			if(part<5.5){
 				float right=step(.0,side);
 				vec3 a=hip+chest*vec3(.0,.516,.227*side);
 				vec3 grip=mix(vec3(.29,-.048,-.02),vec3(-.017,-.032,.05),right);
 				if(profile==1. && right>.5) {
-					float wrist=stroke_window(fract(INSTANCE_CUSTOM.z)*2.,vec4(.0,.122,.81,.984))*focus;
-					grip=mix(grip,move_bolt(vec3(.05,.024,.115),bolt),wrist);
+					grip=cycle_hand(grip,bolt,wrist);
 				}
-				if(handling>.0)grip=mix(grip,working_hand(grip,profile,right,refill.x,ground),handling);
+				if(handling>.0)grip=mix(grip,working_hand(grip,profile,right,refill.x,ground,bolt),handling);
 				vec3 b=holder+orient*grip;
 				if(UV.x>15.5)b=a+vec3(-side*.315*slide,-.52,.04*side);
 				b=mix(b,hip+vec3(.459,-.233,.21*side),work);
@@ -300,6 +311,9 @@ void vertex(){
 				b=mix(b,vec3(-.069*heading,.158+.075*shoulder_up,.339*side),trail_body);
 				b.y=max(.095,b.y);
 				vec3 joint0=(a+b)*.5+vec3(-.111,-.197,.084*side);
+				vec3 pole=mix(vec3(-.18,-.98,-.31),vec3(-.51,-.89,.59+.41*style),right);
+				pole+=right*vec3(-.38,.38,.32)*bolt.y;
+				joint0=mix(joint0,joint(a,b,.316,.329,pole),max(focus,handling)*(1.-unavailable));
 				joint0=mix(joint0,a+chest*vec3(.223,.11,-.167),shelter_arm);
 				joint0.y=max(.082,joint0.y);
 				if(part<4.5)segment(p,n,vec3(.0,1.433,.232*side),a,joint0,.298);
@@ -308,6 +322,7 @@ void vertex(){
 				float tag=round(UV2.x);
 				light=tag==24.?1.:0.;
 				if(tag>=26.)handle_part(p,n,tag,profile,refill.x,handling,ground,bolt);
+				if(profile<=1.)p.yz*=.844;
 				if(light>.5)p=vec3(UV2.y,.036,0.)+(p-vec3(UV2.y,.036,0.))*hand.y*focus;
 				vec3 pos=mix(holder+orient*p,hip+chest*vec3(-.29,.095,-.23)+lean(1.19)*p,work);
 				vec3 sling=mix(vec3(drift,.074,.55*lie),vec3(-.12*heading,.141+.071*shoulder_up,.37*sign(lie)),trail_body);

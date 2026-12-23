@@ -188,12 +188,12 @@ func setup_contacts():
 	inst.multimesh=contacts
 	inst.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	shadow.shader=preload("res://src/penumbra.gdshader")
+	shadow.set_shader_parameter("pose_palette",palette)
 	inst.material_override=shadow
 	pads.resize(580*16)
 	for k in 580:
 		pads[k*16]=1.
 		pads[k*16+5]=1.
-		pads[k*16+7]=.022
 		pads[k*16+10]=1.
 	add_child(inst)
 
@@ -318,7 +318,8 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 			data[j+2]=-width*sn
 			data[j+3]=p.x
 			data[j+5]=1.14+float(id%9-4)*.009
-			data[j+7]=sim.site.ground(p)+lerpf(m.was_arc.y,m.arc.y,alpha)+(.205 if m.on_bed else 0.)+.752*lerpf(m.old_height,m.height,alpha)
+			var ground_height=sim.site.ground(p)
+			data[j+7]=ground_height+lerpf(m.was_arc.y,m.arc.y,alpha)+(.205 if m.on_bed else 0.)+.752*lerpf(m.old_height,m.height,alpha)
 			data[j+8]=width*sn
 			data[j+10]=width*c
 			data[j+11]=p.y
@@ -382,7 +383,7 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 			pixels[w+60]=127+roundi(127.*lerpf(m.was_peek,m.peek,alpha))
 			pixels[w+61]=roundi(255.*lerpf(m.was_rise,m.rise,alpha))
 			var shelter=m.was_shelter.lerp(m.shelter_pose,alpha)
-			Footing.write_brake(pixels,w+104,m,angle,alpha)
+			pixels[w+111]=Footing.write_brake(pixels,w+104,m,angle,alpha)
 			pixels[w+62]=roundi(255.*shelter.x)
 			pixels[w+63]=127+roundi(127.*shelter.y)
 			var cue=m.previous_cue.lerp(m.cue,alpha)
@@ -476,6 +477,7 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 			if shade<580:
 				var k=shade*16
 				pads[k+3]=p.x
+				pads[k+7]=ground_height+.022
 				pads[k+11]=p.y
 				pads[k+12]=c
 				pads[k+13]=sn

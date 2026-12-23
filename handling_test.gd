@@ -105,9 +105,71 @@ func parts():
 		assert(ids.has(30)==(index==9))
 	print("16 instanced props and moving part tags PASS")
 
+func shuffle():
+	var data=PackedByteArray([0,0,0,0])
+	for side in [-1,1]:
+		for direction in [-1,1]:
+			var m=Match.Trooper.new()
+			m.step_cycle=PI if side<0 else .0
+			m.heading=direction*(PI-.09)
+			for step in 6:Feet.brake(m,true)
+			m.heading=wrapf(m.heading+direction*.99,-PI,PI)
+			var moved={}
+			for step in 9:
+				Feet.brake(m,true)
+				var before=m.was_wall_step
+				var after=m.wall_step
+				assert(before.z==after.z or before.w==after.w)
+				var swing=signi(Feet.write_brake(data,0,m,m.heading,.5)-127)
+				if swing!=0:moved[swing]=true
+				assert(swing==(1 if before.z!=after.z else (-1 if before.w!=after.w else 0)))
+				for sample in 21:
+					var a=sample/20.
+					var lift=Feet.write_brake(data,0,m,m.heading,a)-127
+					if sample in [0,20] or swing==0:assert(lift==0)
+					if sample==10 and swing!=0:assert(abs(lift)>110)
+					for i in [2,3]:
+						if sample in [0,20] or before[i]==after[i]:
+							var expected=after[i] if sample==20 else before[i]
+							assert(absf(angle_difference(m.heading+(data[i]-127.)/127.,expected))<.004)
+			assert(moved.size()==2 and m.was_wall_step==m.wall_step and m.wall_step.x==1.)
+			Feet.brake(m,false)
+			assert(Feet.write_brake(data,0,m,m.heading,.5)==127)
+	print("Front and rear corrections, signed swing and planted soles across both angle seams PASS")
+
+func action_clocks():
+	var m=Match.Trooper.new()
+	Gear.equip(m,Gear.Roster.LONG)
+	m.fired=10
+	Gear.spend(m)
+	var s=Match.new()
+	s.tick=10
+	var last=0.
+	for step in 13:
+		for sample in 11:
+			var a=sample/10.
+			var phase=Ranks.wrist_phase(m,s.tick,a)
+			assert(phase>=last or step==12)
+			last=phase
+		s.tick+=1
+		Gear.cycle_bolt(s,m,false)
+		for a in [.0,.47,1.]:assert(is_equal_approx(Ranks.wrist_phase(m,s.tick,a),last))
+		s.tick+=1
+		Gear.cycle_bolt(s,m,true)
+		assert(is_equal_approx(Ranks.wrist_phase(m,s.tick,.0),last))
+	assert(m.bolt==-1 and last==.0)
+	Gear.equip(m,Gear.Roster.SUPPORT)
+	m.series_step=3
+	m.fired=s.tick
+	for a in [.0,.125,.25,.375]:
+		assert(is_equal_approx(Ranks.response_phase(m,s.tick,a),Ranks.response_phase(m,s.tick,a+.5)))
+	print("Bolt freezes between ticks and both automatic impulses share the shot clock PASS")
+
 func _initialize():
 	reloads()
 	planted()
+	shuffle()
+	action_clocks()
 	approach()
 	parts()
 	quit()

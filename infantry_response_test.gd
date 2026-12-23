@@ -90,22 +90,25 @@ func open_ground():
 func screening():
 	var s=Sim.new()
 	s.tick=80
-	var u=squad(s,0,[Vector2(15.38,-5.16)])
+	# Register the same wall with the stance and obstruction systems.
+	# A village remodel must not remove the protected side of this test.
+	var p0=Vector2(-40.,-96.)
+	var wall=Rect2(p0-Vector2(1.55,4.),Vector2(.7,8.))
+	s.behavior=preload("res://src/behavior.gd").new()
+	s.behavior.add_front(s,p0,Vector2.RIGHT,"矮墙旁",wall,{})
+	s.behavior.corner.index_slots(s.behavior)
+	s.grenades.add(wall,1.198,Bomb.STONE)
+	var u=squad(s,0,[p0])
 	var m=u.people[0]
-	var seat=-1
-	for k in s.behavior.spots.size():
-		if m.at.distance_squared_to(s.behavior.spots[k])<.01:seat=k
-	assert(seat>=0)
+	var seat=s.behavior.windows.size()/2
+	s.behavior.occupy(m,seat,p0)
 	m.settled=true
-	m.seat=seat
-	s.behavior.taken[seat]=true
-	s.behavior.corner.reserve(seat,1)
-	var g=land(s,Vector2(13.,-4.))
+	var g=land(s,p0+Vector2(-2.38,1.16))
 	observe(s,u)
 	assert(m.escape and m.escape.sheltered and m.escape.goal==m.at and m.seat==seat)
 	assert(m.hide_until>g.due and m.seat_until>g.due)
 	# Roll around the wall. A previous warning must not mask this change.
-	g.position=Vector3(16.,.09,-3.)
+	g.position=Vector3(p0.x+.62,.09,p0.y+2.16)
 	s.tick+=1
 	observe(s,u)
 	assert(not m.escape.sheltered and m.seat<0 and not s.behavior.taken.has(seat))

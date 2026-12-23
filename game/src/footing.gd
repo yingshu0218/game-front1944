@@ -99,18 +99,29 @@ static func brake(m,at_wall:bool):
 	else:
 		var leading=angle_difference(base.z,m.heading)
 		var trailing=angle_difference(base.w,m.heading)
-		if absf(trailing)>.51 or absf(leading)>.76:
+		# Keep one contact while the other boot clears the ground. Don't
+		# keep selecting the rear boot once it has followed a wide turn.
+		if absf(trailing)>.51 or (absf(leading)>.76 and absf(trailing)>.12):
 			base.w=rotate_toward(base.w,m.heading,.26)
-		if absf(leading)>.66 and absf(trailing)<.50:
+		elif absf(leading)>.66 and absf(trailing)<.50:
 			base.z=rotate_toward(base.z,m.heading,.215)
 	m.wall_step=base
 
-static func write_brake(data:PackedByteArray,w:int,m,yaw:float,alpha:float):
+# The unused alpha of the lip texel carries a signed swing. Positive is
+# the front foot. Old/new yaws are absolute, unaffected by camera angle.
+static func write_brake(data:PackedByteArray,w:int,m,yaw:float,alpha:float)->int:
 	var old:Vector4=m.was_wall_step
 	var base:Vector4=m.wall_step
 	data[w]=roundi(255.*lerpf(old.x,base.x,alpha))
 	data[w+1]=255 if base.y>=.0 else 0
 	if old.x<=.0:old=base
+	var swing=0.
 	for i in [2,3]:
-		var angle=lerp_angle(old[i],base[i],alpha)
+		var phase=alpha
+		if minf(base.x,old.x)>.55 and base[i]!=old[i]:
+			var size=smoothstep(.018,.22,absf(angle_difference(old[i],base[i])))
+			phase=lerpf(alpha,smoothstep(.095,.905,alpha),size)
+			swing=(1. if i==2 else -1.)*size*16.*alpha*alpha*(1.-alpha)*(1.-alpha)
+		var angle=lerp_angle(old[i],base[i],phase)
 		data[w+i]=127+roundi(127.*clampf(angle_difference(yaw,angle),-1.,1.))
+	return 127+roundi(127.*swing)
