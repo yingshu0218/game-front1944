@@ -187,10 +187,15 @@ func next_place(u):
 		if remaining>=span-.001:break
 	destination=p
 
-# Assign the next pieces of cover before anyone vacates a firing position.
-# The nearest runner gets first refusal. If a teammate takes that place,
-# search again against the new reservations. Only men with a landing place
-# depart, unless the whole element needs to cross a gap in the cover.
+func has_cover(s,u)->bool:
+	# Test the element staying behind, not a rifleman about to depart.
+	for guard in u.people:
+		if guard.relay_side!=1-moving_side or not s.Coordination.provides_fire(s,u,guard):continue
+		if not u.link.other.is_finite() or guard.aim_at.distance_to(u.link.other)<=18.:return true
+	return covering_peer(s,u)
+
+# Reserve the next piece of cover before a rifleman vacates his wall.
+# The nearest available soldier gets first refusal on contested spaces.
 func reserve_bound(s,u):
 	if not u.spread.deployed(s,u) or not u.mission or u.mission.direct or u.mission.defending:return
 	var front=s.Assault.direction(u)
@@ -198,14 +203,19 @@ func reserve_bound(s,u):
 	var reserved={}
 	var fallback=null
 	var cost=INF
+	var screened=s.Default.attacking(u) and not u.link.breach and not u.mission.catch_up and u.lead>=0 and has_cover(s,u)
 	for m in u.people:
 		if m.relay_side!=moving_side:continue
 		if m.seat>=0 and not m.settled and (s.behavior.spots[m.seat]-m.at).dot(front)>=.5:
 			reserved[m.identity]=true
 			continue
 		var goal=m.at+front*maxf(3.,remaining)
-		var p=s.behavior.preview(s,u,m,goal,true)
-		if p.is_finite():candidates.append([m.at.distance_squared_to(p),m,goal])
+		var intent=s.behavior.COVER_BOUND if screened else s.behavior.NORMAL
+		var p=s.behavior.preview(s,u,m,goal,true,false,intent)
+		if screened and not p.is_finite():
+			intent=s.behavior.NORMAL
+			p=s.behavior.preview(s,u,m,goal,true)
+		if p.is_finite():candidates.append([m.at.distance_squared_to(p),m,goal,intent])
 		# If the next patch really is bare, expose just one volunteer.
 		# Prefer someone already in the open to a posted gun.
 		var value=fire_value(s,m)+(8. if m.settled else .0)-m.decision.bid(m)
@@ -216,11 +226,11 @@ func reserve_bound(s,u):
 	for pair in candidates:
 		var runner=pair[1]
 		if runner.movement.can_stage(s,u,runner):
-			var p=s.behavior.preview(s,u,runner,pair[2],true)
+			var p=s.behavior.preview(s,u,runner,pair[2],true,false,pair[3])
 			if p.is_finite() and (p-runner.at).dot(front)>=.5:
-				runner.movement.stage(s,u,runner,pair[2],p,s.behavior.NORMAL)
+				runner.movement.stage(s,u,runner,pair[2],p,pair[3])
 				reserved[runner.identity]=true
-		elif s.behavior.choose(s,u,runner,pair[2],true) and (s.behavior.spots[runner.seat]-runner.at).dot(front)>=.5:
+		elif s.behavior.choose(s,u,runner,pair[2],true,Vector2.INF,false,pair[3]) and (s.behavior.spots[runner.seat]-runner.at).dot(front)>=.5:
 			reserved[runner.identity]=true
 	if reserved.is_empty():
 		if not fallback:return
@@ -366,8 +376,10 @@ func link_up(s,u,enter:bool,posted=false):
 	if not outside and u.aiming==0:return
 	retry_at=t+4
 	var task=u.mission
-	var front=s.Assault.direction(u) if task.plan_state.active else u.pos.direction_to(task.center)
-	var pressing=not enter and (posted or u.link.blocked) and u.link.gap>s.Coordination.SCREENED_BOUND+1. and u.lead>=0
+	var front=s.Assault.direction(u) if not enter else u.pos.direction_to(task.center)
+	# A single forward scout does not set the range for every rifle.
+	# Each volunteer still needs a screened, unreserved landing.
+	var pressing=not enter and (posted or u.link.blocked) and u.lead>=0 and not u.people[u.lead].pressure.pinned
 	var candidates=[]
 	var anchors=[]
 	for m in u.people:
@@ -383,8 +395,9 @@ func link_up(s,u,enter:bool,posted=false):
 				# Keep the base in place. A single rifleman who cannot
 				# contribute from his current bay may improve his angle.
 				if not pressing or not m.settled or m.seat<0 or s.Assault.gun(s,m):continue
-				if t-m.fired<=24 or m.movement.arrived<0 or t-m.movement.arrived<24:continue
-				if m.aim_at.is_finite() or not m.movement.can_stage(s,u,m):continue
+				if m.movement.arrived<0 or t-m.movement.arrived<17:continue
+				if not m.movement.can_stage(s,u,m):continue
+				if (t-m.fired<=24 or m.aim_at.is_finite()) and (u.link.guns<3 or t-m.movement.arrived<38):continue
 			if not pressing and (u.pos-m.at).dot(front)<5.8:continue
 		candidates.append(m)
 	if candidates.is_empty() or (anchors.is_empty() and not outside):return
@@ -412,7 +425,7 @@ func link_up(s,u,enter:bool,posted=false):
 			goal=m.at.move_toward(task.center,clampf(depth,2.,8.6))
 		var at=Vector2.INF
 		var intent=s.behavior.REJOIN
-		if posted or (pressing and (u.pos-m.at).dot(front)<5.8):
+		if pressing:
 			intent=s.behavior.COVER_BOUND
 			goal=m.at+front*7.
 		if not enter and m.movement.can_stage(s,u,m):
@@ -466,7 +479,13 @@ func update(s,u,blocked:bool):
 	var ordered=s.Default.attacking(u)
 	var enter=ordered and u.mission.catch_up and not blocked and (u.link.breach or u.link.gap>s.Assault.buffer(u,s.Coordination.BUFFER)+2.)
 	var recover=ordered and blocked and not u.mission.catch_up
-	if linking and not (enter if closing else recover):reset(u,t)
+	if linking and not (enter if closing else recover):
+		# Finish a real covered step if the squad's turn changed while
+		# its pair was crossing. Never resurrect a cancelled objective.
+		if ordered and not closing and not u.mission.catch_up and not u.link.breach:
+			link_up(s,u,false)
+			return
+		reset(u,t)
 	if u.mission and u.mission.command.anchor(s,u):
 		if active and not linking:reset(u,t)
 		if recover and (linking or u.mission.command.base):link_up(s,u,false,true)
@@ -480,7 +499,7 @@ func update(s,u,blocked:bool):
 		if active:reset(u,t)
 		return
 	if not active:
-		if t<retry_at or not u.contact or u.aiming==0 or u.gather>t:return
+		if t<retry_at or not u.contact or u.gather>t or (u.aiming==0 and not (ordered and covering_peer(s,u))):return
 		begin(s,u)
 		if not active:return
 	quiet=0 if u.contact or u.aiming>0 else quiet+1
@@ -502,7 +521,14 @@ func update(s,u,blocked:bool):
 		if m.relay_role==FREE:
 			reserve=true
 			continue
-		if m.movement.proposal.is_finite():m.movement.depart(s,u,m)
+		if m.movement.proposal.is_finite():
+			# Keep the old wall if the covering weapon falls silent.
+			# Men already exposed should finish reaching shelter.
+			if m.movement.intent==s.behavior.COVER_BOUND and t>=m.relay_depart and not has_cover(s,u):
+				m.movement.cancel()
+				join(s,m,1-moving_side)
+				if m.seat>=0:s.spacing.claim(u.team,m.identity,s.behavior.spots[m.seat])
+			else:m.movement.depart(s,u,m)
 		# A teammate may have vacated a usable spot since the handoff.
 		# Look again without interrupting a reserved path or a corner.
 		var en_route=m.relay_role==TRAVEL and remaining>.9 and m.at.distance_squared_to(m.relay_point)>1.

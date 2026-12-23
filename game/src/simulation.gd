@@ -711,8 +711,19 @@ func stand_by(u,issuer:int)->bool:
 		u.arriving=false
 		u.order="自主警戒"
 		u.state=u.order
+		u.spread.until=-1
 		for m in u.people:
-			if m.job or m.hand or m.avoiding():continue
+			m.movement.watch_at=m.at
+			m.movement.cancel()
+			m.movement.screened_slot=-1
+			m.movement.approach.clear()
+			m.spread_until=-1
+			m.field_offset=Vector2.INF
+			if m.job or m.hand or m.avoiding() or m.vault:continue
+			if m.seat>=0 and not m.settled:behavior.release(m)
+			m.recheck=tick
+			m.seek_after=tick
+			m.bypass=null
 			m.detour.clear()
 			Stride.reset(m,tick)
 	return true
@@ -732,7 +743,9 @@ func set_objective(group,p:Vector2,issuer:int=0,point_order=false,defending=fals
 			count+=1
 			continue
 		clear_objective(u)
-		for m in u.people:Grenades.cancel(m,tick)
+		for m in u.people:
+			m.movement.watch_at=Vector2.INF
+			Grenades.cancel(m,tick)
 		u.mission=task
 		u.auto=true
 		u.care=false
@@ -802,6 +815,9 @@ func march(u):
 	var braking=behavior.allow_space(self,u)
 	behavior.reconsider(self,u)
 	if u.kind==Roster.INF:u.orders.plan(self,u)
+	if Default.local_watch(self,u):
+		for m in u.people:
+			if not m.movement.watch_at.is_finite():m.movement.watch_at=m.at
 	u.spread.begin(self,u)
 	if tick<u.spread.until:tempo*=.19
 	else:tempo*=Default.pace(self,u)
@@ -947,7 +963,9 @@ func follow(u,m,index):
 	if u.link.hold and u.pos.distance_squared_to(m.at)<144. and not u.mission.catch_up:
 		q=m.at
 		if m.seat<0:m.detour.clear()
-	if u.path.is_empty() and Default.engaged(self,u) and (not u.mission or u.mission.contains(m.at) or (u.mission.entered and not u.mission.defending and not u.mission.direct and u.pos.distance_squared_to(m.at)<144.)):
+	if Default.local_watch(self,u):
+		q=m.at
+	elif u.path.is_empty() and Default.engaged(self,u) and (not u.mission or u.mission.contains(m.at) or (u.mission.entered and not u.mission.defending and not u.mission.direct and u.pos.distance_squared_to(m.at)<144.)):
 		# Keep the clear patch chosen during the scatter. Do not immediately
 		# undo that spacing by returning to the old marching formation.
 		q=m.at

@@ -74,6 +74,8 @@ static func open_place(s,u,m,center:Vector2,goal:Vector2,advance:bool,commit=tru
 	var front=axis(s,u,m)
 	var lateral=flank(u,m,front)
 	var limited=u.mission and u.mission.restrict_position(u,m)
+	var local=s.Default.local_watch(s,u)
+	if local:center=m.at
 	var best=-INF
 	# If every destination is occupied, hold this step. The relay
 	# checks actual displacement before it can complete a handoff.
@@ -85,6 +87,7 @@ static func open_place(s,u,m,center:Vector2,goal:Vector2,advance:bool,commit=tru
 		var p=goal+dir*ring
 		if p.distance_squared_to(center)>114. or p.distance_squared_to(m.at)>86.:continue
 		if limited and not u.mission.contains(p):continue
+		if local and not s.Default.nearby(m,p):continue
 		if u.link.blocked and not u.link.breach and (p-u.pos).dot(u.line_dir)>3.4:continue
 		if m.rival_pos.is_finite() and not u.link.breach and p.distance_squared_to(m.rival_pos)<minf(s.Assault.buffer(u,s.Coordination.BUFFER)**2,m.at.distance_squared_to(m.rival_pos)):continue
 		if advance and ((p-m.at).dot(center-u.pos)<.0 or not s.Assault.corridor(u,p)):continue
@@ -131,7 +134,8 @@ func begin(s,u):
 	var count=0
 	var options=[]
 	for m in u.people:
-		if m.seat>=0 or not s.Relay.available(m,s.tick) or m.relay_role!=s.Relay.FREE or m.evade!=s.Reflex.CLEAR or m.at.distance_squared_to(u.pos)>132.25:continue
+		if m.seat>=0 or not s.Relay.available(m,s.tick) or m.relay_role!=s.Relay.FREE or m.evade!=s.Reflex.CLEAR:continue
+		if m.at.distance_squared_to(u.pos)>132.25 and not s.Default.local_watch(s,u):continue
 		# A member with a clear view can cover the first rush. In a
 		# sudden close contact, stay off the path of the backing men.
 		# Normal cover searches and incoming-round reactions still run.
@@ -144,7 +148,7 @@ func begin(s,u):
 			m.space_after=s.tick+6+m.identity%5
 			if s.spacing.room(u.team,m.identity,m.at,not (u.mission and (u.mission.direct or u.mission.defending)))>=9.:continue
 			if m.fired>=s.tick-5 or m.refill_left>0:continue
-		if fresh and s.Default.attacking(u):
+		if fresh and (s.Default.attacking(u) or s.Default.local_watch(s,u)):
 			# Give the nearest runner first refusal. A soldier further back
 			# must not run across his path just because he is first on the roster.
 			var p=s.behavior.preview(s,u,m,m.at,false,true)

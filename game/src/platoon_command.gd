@@ -9,6 +9,7 @@ var report_id=-1
 var base=false
 var follow=0
 var supported_until=-1
+var relief_until=-1
 var decided=-1
 var trailhead=Vector2.INF
 var last_confirmed=-1
@@ -217,6 +218,23 @@ static func foothold(s,u)->int:
 			if m.settled and m.seat>=0:shoulder+=1
 	return side if feet>=2 and shoulder else 0
 
+# Once a forward squad is firing from retained cover it can take
+# over while the rear guard closes one bound. An explicit support
+# assignment always wins. Use actual feet, not route markers.
+func can_relay(s,unit,peers)->bool:
+	if unit.mission.support.providing(s,unit) or unit.evading*2>unit.alive:return false
+	if s.tick<relief_until:return true
+	for peer in peers:
+		if peer==unit or not valid(s,peer) or peer.link.guns==0 or peer.link.breach:continue
+		var delta=peer.link.center-unit.link.center
+		if delta.dot(forward)<9. or delta.length_squared()>55.*55.:continue
+		for m in peer.people:
+			if not s.Default.covered(s,m) or not s.Coordination.provides_fire(s,peer,m):continue
+			if unit.link.other.is_finite() and m.aim_at.distance_to(unit.link.other)>18.:continue
+			relief_until=s.tick+39
+			return true
+	return false
+
 static func coordinate(s,peers):
 	review(s,peers)
 	var lead=null
@@ -276,6 +294,7 @@ static func coordinate(s,peers):
 		if m.settled and s.tick-m.fired<=20 and m.fired>0:cmd.supported_until=s.tick+64
 		cmd.base=cmd.supported_until>=s.tick
 	if c.guns>=2 and cmd.depth(c.center)<-40.:cmd.base=true
+	if cmd.base and cmd.can_relay(s,center,peers):cmd.base=false
 
 func answer(s,u,lead,side:int):
 	if u.alive<2 or (signal_at>=0 and opening!=side):return

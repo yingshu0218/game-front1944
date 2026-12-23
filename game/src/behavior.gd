@@ -212,6 +212,7 @@ func reset_unit(u,t,keep_reaction=false):
 		var m=u.people[i]
 		# Replanning the route for the same order must not snap a
 		# prone member upright or give away a reserved shelter.
+		if not u.mission:m.movement.watch_at=Vector2.INF
 		if keep_reaction and m.avoiding():continue
 		if keep_reaction and m.seat>=0 and (u.contact or u.alert>t) and u.mission and not u.mission.direct and not u.mission.defending and not u.mission.catch_up:
 			# Same objective, different squad route. Keep a short final
@@ -330,7 +331,9 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 	var joining=intent==FOLLOW
 	var marching=intent==MARCH
 	var deployed=u.spread.deployed(s,u)
+	var local=s.Default.local_watch(s,u) and not from_point.is_finite()
 	var reach=COVER_REACH if deployed else sqrt(85.)
+	if local:reach=s.Default.EXPOSED_REACH if deployed and not m.settled else s.Default.LOCAL_REACH
 	if marching or joining:reach=MARCH_REACH
 	if from_point.is_finite():reach=8. if deployed and not m.pressure.pinned else 5.
 	if intent==ANGLE:reach=8.
@@ -354,6 +357,9 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 	# Assess a handoff relative to where this step ends.
 	var anchor=u.relay.destination if arrival and u.relay.active and u.relay.started else u.pos
 	if joining:anchor=m.at.move_toward(q,7.)
+	if local:
+		anchor=m.at
+		radius=reach
 	if intent==ANGLE:anchor=m.at
 	var limited=u.mission and u.mission.restrict_position(u,m) and not joining and intent!=ANGLE
 	var separate=organized and not limited and not from_point.is_finite() and not (u.mission and (u.mission.defending or u.mission.direct))
@@ -394,6 +400,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 					packing=placement.y
 					if not s.valid(p) or not s.walls.room_for_feet(p,body_radius):continue
 				if limited and not u.mission.contains(p):continue
+				if local and not s.Default.nearby(m,p):continue
 				# Do not send a following rifleman back to the wall his
 				# group just left. Incoming rounds override this preference.
 				if joining:
@@ -404,10 +411,12 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 					if depth< -6.8:continue
 					# A long diagonal run can reach a flank. Do not let a
 					# single reservation outrun the whole supporting line.
-					if depth>14. and not u.link.breach:continue
+					if depth>(16. if supported else 14.) and not u.link.breach:continue
 					if not u.link.breach and absf((p-m.at).cross(forward))>9.:continue
 				if u.contact_hold and not bound and (p-u.pos).dot(u.line_dir)>3.5:continue
-				if m.rival_pos.is_finite() and not u.link.breach and p.distance_squared_to(m.rival_pos)<minf(buffer*buffer,m.at.distance_squared_to(m.rival_pos)):continue
+				if m.rival_pos.is_finite() and not u.link.breach and p.distance_squared_to(m.rival_pos)<minf(buffer*buffer,m.at.distance_squared_to(m.rival_pos)):
+					# Allow a short step behind a nearby wall inside the halt line.
+					if not local or not s.Default.local_screen(s,m,i,p):continue
 				var d=m.at.distance_squared_to(p)
 				if d>reach*reach or p.distance_squared_to(anchor)>radius*radius:continue
 				var edge=corner.exits.has(i)
@@ -430,6 +439,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 					if gain<.85 or gain>m.at.distance_to(u.dest):continue
 					if absf((p-m.at).cross(forward))>6.5:continue
 				if supported:
+					if not focus.is_finite() or p.distance_squared_to(focus)<s.Coordination.SCREENED_BOUND**2:continue
 					if gain<2. or (not edge and not low_cover(i)):continue
 					if u.mission.command.base and not edge and focus.is_finite():
 						if not s.sight.clear(p,focus) or not s.Assault.Command.channel(s,p,focus,i):continue
@@ -441,6 +451,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 				# to a formation marker. Break near ties by firing angle,
 				# spacing and the direction of the next bound.
 				var score=sqrt(d)+packing
+				if local and d>s.Default.LOCAL_REACH**2:score+=4.
 				if selected>=0 and score>best+discount:continue
 				if advance and s.Assault.applies(s,u):
 					if pits.has(i):score-=1.7
@@ -459,6 +470,13 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 					if intent==OVERWATCH:continue
 					if arrival:score+=reach
 				if joining:score+=1.23*absf((p-m.at).cross(forward))-.34*gain
+				if supported:
+					# Avoid leapfrogging into the same narrow lane. Favour
+					# useful depth over the next slot along the current wall.
+					score+=.46*absf((p-m.at).cross(forward))+.83*maxf(0.,6.-gain)
+					var room=s.spacing.room(u.team,m.identity,p,true,body_radius)
+					if room<.0:continue
+					score+=1.6*maxf(.0,3.4-sqrt(room))
 				if arrival or marching:score+=minf(.38,sqrt(offset)*.045)
 				elif bound:score+=clampf(-gain*.09,-.12,.34)
 				if spreading:
@@ -549,6 +567,7 @@ func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false
 		m.exposed_since=-1
 		occupy(m,selected,offer.point,m.preference==s.Pose.GROUND)
 		m.movement.rounding=intent==FOLLOW
+		m.movement.screened_slot=selected if intent==COVER_BOUND else -1
 		m.approach_step=Vector2.ZERO
 		m.reversed_at=-100
 		if deployed or intent==MARCH or m.cover_radius>.0:s.spacing.claim(u.team,m.identity,spots[selected])
@@ -619,7 +638,8 @@ func reconsider(s,u):
 func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 	m.strain=maxf(0.,m.strain-(.032 if m.cover else .021))
 	var advancing=not u.path.is_empty()
-	var catch_up=u.pos.distance_squared_to(m.at)>(reach_limit(s,u) if m.seat>=0 else (144. if u.spread.deployed(s,u) else 78.))
+	var local=s.Default.local_watch(s,u)
+	var catch_up=not local and u.pos.distance_squared_to(m.at)>(reach_limit(s,u) if m.seat>=0 else (144. if u.spread.deployed(s,u) else 78.))
 	var obey=advancing and (not u.auto or u.order in ["撤回","重整","赶往救护","返回队后"])
 	var free=not (obey or u.waiting or u.dug or u.entrench>0. or u.retreat>0 or m.job!=0 or m.down>.01)
 	if free and catch_up and s.Default.attacking(u) and not m.bypass and m.preference==s.Pose.FREE and m.at.distance_squared_to(q)>100.:
@@ -651,7 +671,7 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 		if m.seat<0 and m.hesitate-s.tick<=3 and m.strain>.25:
 			m.hesitate=s.tick
 		else:return m.at
-	var watching=Corner.on_watch(s,u,m) or (s.Default.guarding(u) and u.mission.contains(u.pos))
+	var watching=local or Corner.on_watch(s,u,m) or (s.Default.guarding(u) and u.mission.contains(u.pos))
 	var marching=not watching and advancing and u.auto and u.kind==s.Roster.INF and u.mission and not u.mission.direct and not u.mission.entered and (not u.link.hold or m.seat>=0) and m.preference==s.Pose.FREE
 	if not watching and not marching:
 		m.seek_after=-1
@@ -662,6 +682,7 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 	if m.seat>=0:
 		var p=spots[m.seat]
 		var gap=m.at.distance_squared_to(p)
+		if watching and advancing and m.settled and m.movement.move_up(s,u,m):return spots[m.seat]
 		if marching and not u.link.hold and m.settled and (p-u.pos).dot(s.Assault.direction(u))<=1. and not s.Assault.posted(s,u,m):
 			# The team has caught up. Continue along the original order.
 			# Reserve the next leg before walking away from a good position.
@@ -690,7 +711,7 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 		# A reservation timeout is for a failed approach. A posted shooter
 		# can wait for a real handoff while still within the formation.
 		var posted=m.settled and s.Default.attacking(u) and u.spread.deployed(s,u)
-		if p.distance_squared_to(u.pos)>reach_limit(s,u) or (waiting and not posted and s.tick>=m.seat_until) or stale or lagging or outside or (waiting and behind_lane and not s.Relay.in_burst(s,m)):
+		if (not local and p.distance_squared_to(u.pos)>reach_limit(s,u)) or (waiting and not posted and s.tick>=m.seat_until) or stale or lagging or outside or (waiting and behind_lane and not s.Relay.in_burst(s,m)):
 			if m.movement.can_stage(s,u,m) and (lagging or behind_lane) and s.tick>=m.start_at:
 				if m.movement.wait_for_gap(s,u,m,q,false):return p
 				# Try one reachable intermediate shelter before an open
@@ -728,7 +749,7 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 func leave_open_ground(s,u,m)->bool:
 	if m.seat>=0 or m.relay_role!=s.Relay.FREE or m.cover_for>=0 or m.bypass:return false
 	if m.preference!=s.Pose.FREE or not s.Default.engaged(s,u):return false
-	if m.at.distance_squared_to(u.pos)>144.:return false
+	if not s.Default.local_watch(s,u) and m.at.distance_squared_to(u.pos)>144.:return false
 	if u.order in ["撤回","重整"] or (u.mission and u.mission.direct):return false
 	return choose(s,u,m,m.at)
 

@@ -11,6 +11,24 @@ static func guarding(u)->bool:
 static func attacking(u)->bool:
 	return u.auto and u.mission and not u.mission.direct and not u.mission.defending and not u.mission.entered and u.retreat<=0. and u.order not in ["撤回","重整"]
 
+# Use the soldier's own position when the order ended. Repeated target
+# changes must not advance a line that has no attack assignment.
+const LOCAL_REACH=10.
+const EXPOSED_REACH=14.
+const LOCAL_CLOSE=3.
+
+static func local_watch(s,u)->bool:
+	return u.auto and u.kind==s.Roster.INF and u.mission==null and u.path.is_empty() and not u.waiting and not u.aboard and not u.dug and u.entrench<=0. and u.retreat<=0. and u.order not in ["撤回","重整"]
+
+static func nearby(m,p:Vector2)->bool:
+	var origin:Vector2=m.movement.watch_at
+	return not origin.is_finite() or p.distance_squared_to(origin)<=EXPOSED_REACH*EXPOSED_REACH
+
+static func local_screen(s,m,index:int,p:Vector2)->bool:
+	if not nearby(m,p) or not s.behavior.screens(index,p,m.rival_pos):return false
+	var origin:Vector2=m.movement.watch_at if m.movement.watch_at.is_finite() else m.at
+	return p.distance_to(m.rival_pos)>=maxf(16.,origin.distance_to(m.rival_pos)-LOCAL_CLOSE)
+
 static func engaged(s,u)->bool:
 	return u.kind==s.Roster.INF and u.auto and not u.waiting and not u.aboard and not u.dug and u.retreat<=0. and u.entrench<=0. and (u.contact or u.shock>s.tick or u.alert>s.tick)
 

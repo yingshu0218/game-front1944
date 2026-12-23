@@ -18,6 +18,9 @@ var last_target:=-1
 var assisting:=-1
 var help_tick:=-100
 var rounding:=false
+var watch_at=Vector2.INF
+# Clearance belongs to the selected cover, never to an open destination.
+var screened_slot=-1
 var approach=preload("res://src/close_approach.gd").new()
 
 # A second angle matters only when the soldier has actually seen it or
@@ -38,6 +41,7 @@ func cancel():
 	checking=false
 
 func leave():
+	screened_slot=-1
 	arrived=-1
 	rounding=false
 	cancel()
@@ -111,6 +115,33 @@ static func backed(s,u,m,focus:Vector2)->bool:
 # the open, the last step into an objective or a direct player order.
 func can_stage(s,u,m)->bool:
 	return m.settled and m.seat>=0 and s.Default.attacking(u) and not u.link.breach and not u.mission.catch_up and m.preference==s.Pose.FREE and not m.job and not m.hand and not m.avoiding() and not m.yielding and not m.vault
+
+# A soldier outside the current pair may be stranded on the previous
+# hedge. Keep his shot until another rifle is covering or his lane is
+# quiet. One voluntary departure at a time, always to real forward cover.
+func move_up(s,u,m)->bool:
+	if not can_stage(s,u,m) or u.link.hold or u.contact_hold or u.path.is_empty():return false
+	if m.relay_role!=s.Relay.FREE or u.spread.until>s.tick or u.gather>s.tick or u.shift_after>s.tick:return false
+	if s.tick<m.recheck or arrived<0 or s.tick-arrived<12 or m.cover_for>=0 or s.Assault.posted(s,u,m):return false
+	if m.refill_left or m.cast or s.Relay.in_burst(s,m) or (s.Assault.gun(s,m) and s.tick-m.fired<=18):return false
+	if not s.Relay.available(m,s.tick) or not m.decision.willing(s,m,true) or m.hide_until>s.tick:return false
+	var axis=s.Assault.direction(u)
+	var lead=(m.at-u.pos).dot(axis)
+	# A rifleman still abreast of a moving line keeps covering it.
+	# Take the initiative only when left behind or progress has stopped.
+	if lead>4. or (lead> -4. and u.alive>1 and (u.relay.active or s.tick-u.mission.plan_state.gained<35)):return false
+	m.recheck=s.tick+5+m.identity%4
+	var focus=s.behavior.cover_focus(s,u,m)
+	var support=focus.is_finite() and backed(s,u,m,focus)
+	if not support:
+		if s.tick-m.fired<=13 or m.notice_until>s.tick or s.tick-impact_tick<=14:return false
+		if m.rival_pos.is_finite() and m.at.distance_to(m.rival_pos)<s.Coordination.BUFFER+2.:return false
+		if m.aim_at.is_finite() and u.alive>1:return false
+	var goal=m.at+axis*7.
+	var intent=s.behavior.COVER_BOUND if support else s.behavior.MARCH
+	if not s.behavior.choose(s,u,m,goal,true,Vector2.INF,false,intent):return false
+	u.shift_after=s.tick+9
+	return true
 
 func stage(s,u,m,goal:Vector2,p:Vector2,mode:int):
 	proposal=goal

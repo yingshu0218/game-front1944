@@ -136,6 +136,20 @@ func release_entry(s,c):
 	c.next_entry=s.tick+60
 	next_entry=s.tick+22
 
+# The nearest visible enemy may be facing just one scout. Move the
+# squad marker up behind an established pair, without authorising open
+# steps past the safety line or granting permission to enter.
+static func line_ahead(s,u)->bool:
+	if not s.Default.attacking(u) or u.link.guns==0 or u.alive<2 or u.lead<0 or u.people[u.lead].pressure.pinned:return false
+	var axis=s.Assault.direction(u)
+	var needed=mini(2,u.alive-1)
+	for m in u.people:
+		if not standing(m) or m.job or m.hand or not m.settled or m.seat<0 or m.pressure.pinned:continue
+		if (m.at-u.pos).dot(axis)<3. or not s.Default.covered(s,m):continue
+		needed-=1
+		if not needed:return true
+	return false
+
 func assess(s,u):
 	var c=u.link
 	c.hold=false
@@ -171,11 +185,17 @@ func assess(s,u):
 	# One forward scout at the stop line must not strand everyone else
 	# behind him. Once a firing line is established ahead of the marker,
 	# let the same scheduler bring the rear element up to it.
+	if blocked and not c.breach and c.gap>=SCREENED_BOUND and line_ahead(s,u):
+		blocked=false
 	var follow_line=not u.mission.direct and c.guns>0 and c.gap>SCREENED_BOUND and (c.center-u.pos).dot(u.pos.direction_to(u.dest))>3.
 	if blocked and not c.breach and not u.mission.defending and not u.mission.entered and (c.gap>BUFFER+2. or follow_line):
 		var post=u.mission.post
 		var advancing=post<0 or s.owner[post]!=u.team or u.mission.opposed
-		if advancing and c.blocked and s.tick-c.blocked_at>=TURN:
+		# A covered attack need not sit through the entire observation
+		# interval after real covering fire and the initial dispersal.
+		var ready=s.Default.attacking(u) and c.guns>0 and u.contact and u.lead>=0 and not u.people[u.lead].pressure.pinned and u.spread.until<=s.tick
+		var delay=18 if ready else TURN
+		if advancing and c.blocked and s.tick-c.blocked_at>=delay:
 			c.bound_until=s.tick+TURN
 		if advancing and s.tick<c.bound_until:blocked=false
 	if blocked:
@@ -314,7 +334,9 @@ static func support(s,peers):
 			var d=c.center.distance_to(u.link.center)
 			if d>(96. if s.Assault.applies(s,guard) else 55.):continue
 			var score=(30. if u.link.breach else .0)+u.evading*2.-d*.31
-			if u.link.covered_by>=0:score-=15.
+			# Leave routine support to one squad. A call for relief or a
+			# committed entry can still draw extra fire through Support.cover.
+			if u.link.covered_by>=0 and not u.link.breach:continue
 			if u.id==c.partner and s.tick<c.partner_until:score+=10.
 			if u.mission.plan_state.active and u.mission.plan_state.partner==guard.id:score+=18.
 			if score>best:
@@ -479,6 +501,10 @@ static func limit_step(s,u,m,p:Vector2)->Vector2:
 	if not other.is_finite():return p
 	var buffer=AID_BUFFER if aid else (ENTRY_BUFFER if u.link.breach else BUFFER)
 	if not aid and not u.link.breach:buffer=s.Assault.buffer(u,buffer)
+	if m.seat>=0 and s.Default.local_watch(s,u):
+		var place=s.behavior.spots[m.seat]
+		if s.behavior.taken.has(m.seat) and s.Default.local_screen(s,m,m.seat,place) and (p-m.at).dot(place-m.at)>0.:
+			buffer=minf(buffer,place.distance_to(other)-2.)
 	if not aid and not u.link.breach and m.seat>=0 and s.Default.attacking(u):
 		# A hold stops the formation, not a runner with a real reservation.
 		# Ease into the protected spot, never use it to cross open ground.
@@ -487,7 +513,8 @@ static func limit_step(s,u,m,p:Vector2)->Vector2:
 			# Only the runner holding the checked, screened reservation gets
 			# a smaller stop line. Open fallback positions have no such pass.
 			var minimum=COVER_BUFFER
-			if u.relay.linking and m.relay_role==s.Relay.TRAVEL and s.behavior.screens(m.seat,point,other):
+			var screened=m.movement.screened_slot==m.seat or (u.relay.linking and m.relay_role==s.Relay.TRAVEL)
+			if screened and s.behavior.screens(m.seat,point,other):
 				minimum=SCREENED_BOUND
 			buffer=minf(buffer,clampf(point.distance_to(other)-1.,minimum,BUFFER))
 	var away=m.at-other
