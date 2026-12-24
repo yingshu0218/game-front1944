@@ -454,6 +454,8 @@ class Unit:
 	var until := 0
 	var care := false
 	var retreat := 0.0
+	var crisis_since := -1
+	var retreat_after := 0
 	var last := Vector2.ZERO
 	func total():
 		return alive+hurt
@@ -844,8 +846,7 @@ func march(u):
 	if u.morale<27 and u.order!="撤回":u.state="士气低落"
 	if u.contact and u.path.is_empty() and u.entrench<=0:u.state="交战中"
 	if u.care and u.auto:u.state="前往救护" if not u.path.is_empty() else "就地救护"
-	if (u.morale<=8 or (u.auto and u.hurt>=maxi(2,ceili(u.people.size()*.30)) and u.morale<42.)) and u.retreat<=0:
-		u.retreat=6.
+	if Coordination.should_withdraw(self,u):
 		var q = u.pos.lerp(HOMES[u.team],.25)
 		var nearest_support=34.
 		for friend in units:
@@ -859,6 +860,8 @@ func march(u):
 		route(u,q,"重整")
 		u.morale=29.
 		u.retreat=7.
+		u.crisis_since=-1
+		u.retreat_after=tick+270
 		if u.team==side:dispatch.append(["第 %02d 班士气低落，暂时重整"%(u.id+1),age])
 	if u.retreat>0:u.state="重整队伍"
 

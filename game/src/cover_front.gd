@@ -8,6 +8,10 @@ const MIN_SCALE=.96
 const WINDOW=2.*RADIUS*MIN_SCALE
 const EDGE=.06
 const CLEARANCE=.12
+# A voluntary post leaves room between bodies for turning or going low.
+# Physical capacity and emergency shelter still use CLEARANCE.
+const INTERVAL=1.
+const POST_GAP=2.*RADIUS*MIN_SCALE+INTERVAL
 const ARRIVAL=.05
 
 var center:Vector2
@@ -41,7 +45,7 @@ func hold(id:int,p:Vector2,radius:float):
 
 # Cut the footprint of every current or incoming neighbour out of the
 # interval. A soldier changing posture can check his own space in place.
-func span(window:Interval,radius:float,focus:Vector2,owner:int=-1)->Vector2:
+func span(window:Interval,radius:float,focus:Vector2,owner:int=-1,spacing:float=CLEARANCE)->Vector2:
 	var limit=half-radius-EDGE
 	var left=-limit
 	var right=limit
@@ -57,14 +61,14 @@ func span(window:Interval,radius:float,focus:Vector2,owner:int=-1)->Vector2:
 	for id in occupied:
 		if id==owner:continue
 		var other:Vector2=occupied[id]
-		var clearance=radius+other.y+CLEARANCE
+		var clearance=radius+other.y+spacing
 		if other.x<=window.lo:left=maxf(left,other.x+clearance)
 		elif other.x>=window.hi:right=minf(right,other.x-clearance)
 		else:return Vector2.INF
 	return Vector2(left,right)
 
-func fit(window:Interval,projection:float,radius:float,focus:Vector2)->Vector2:
-	var free=span(window,radius,focus)
+func fit(window:Interval,projection:float,radius:float,focus:Vector2,spacing:float=CLEARANCE)->Vector2:
+	var free=span(window,radius,focus,-1,spacing)
 	var left=free.x
 	var right=free.y
 	var lo=maxf(left,window.lo)
@@ -72,7 +76,7 @@ func fit(window:Interval,projection:float,radius:float,focus:Vector2)->Vector2:
 	if lo>hi:return Vector2.INF
 	# Avoid stranding two half-width gaps on either side of the first man.
 	# Retain a continuous range of choices and never move a posted neighbour.
-	var pitch=2.*maxf(radius,RADIUS*1.04)+CLEARANCE
+	var pitch=2.*maxf(radius,RADIUS*1.04)+spacing
 	var room=floori((right-left)/pitch)
 	var p=clampf(projection,lo,hi)
 	if room>0:

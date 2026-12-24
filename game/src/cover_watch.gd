@@ -8,8 +8,13 @@ var sliding=false
 var side=.0
 var checks=0
 var moves=0
+var neighbour=-1
+var close_since=-1
+var next_check=0
 
 func leave():
+	neighbour=-1
+	close_since=-1
 	pause_until=-1
 	checking=false
 	sliding=false
@@ -50,20 +55,35 @@ func shoulder(s,u,m)->float:
 static func lane(s,p:Vector2,focus:Vector2,id:int)->bool:
 	return s.sight.clear(p,focus) and s.Assault.Command.channel(s,p,focus,id)
 
-# While tucked, look a short distance along this *same* continuous
-# front. The whole trip must be screened, on foot and free of neighbours.
-# Only claim another bay if it opens a genuinely missing firing lane.
+# Reopen space after an emergency. Wait for the same pair to stay put
+# and for a lull. A claimed destination immediately retires the old post.
+func crowded(s,u,m)->bool:
+	if s.tick<next_check:return false
+	next_check=s.tick+5
+	var peer=s.spacing.close_post(u.team,m.identity,m.at)
+	if peer!=neighbour:
+		neighbour=peer
+		close_since=s.tick
+		return false
+	if peer<0 or s.tick-close_since<15 or s.tick<u.shift_after:return false
+	if m.decision.gun or m.cover_for>=0 or m.cast!=null or m.refilling or s.Relay.in_burst(s,m) or s.tick-m.fired<10:return false
+	return true
+
+# Look a short distance along this same continuous front. The whole
+# trip must be screened, on foot and clear of neighbours.
 func adjust(s,u,m,focus:Vector2)->bool:
 	var b=s.behavior
-	if not checking or not m.settled or m.rise>.26 or s.tick<next_move or s.tick>=pause_until:return false
+	if not m.settled or s.tick<next_move:return false
 	if not b.windows.has(m.seat) or not b.bounds.has(m.seat) or not focus.is_finite():return false
-	if not u.auto or u.waiting or u.retreat>0. or u.dug or u.entrench>0. or not u.path.is_empty() or (u.mission and u.mission.direct):return false
+	if not u.auto or u.waiting or u.retreat>0. or u.dug or u.entrench>0. or (u.mission and u.mission.direct):return false
 	if m.relay_role!=s.Relay.FREE or m.preference!=s.Pose.FREE or u.stance!=s.Pose.FREE or m.bypass or m.spread_until>s.tick:return false
-	if committed(s,m) or b.Corner.withdrawing(s,m) or m.ammo<=0 or m.hand or m.job or m.avoiding() or m.pressure.value>=s.Suppression.ALERT:return false
+	if b.Corner.withdrawing(s,m) or m.ammo<=0 or m.hand or m.job or m.avoiding() or m.pressure.value>=s.Suppression.ALERT:return false
+	var opening=crowded(s,u,m)
+	if not opening and (not checking or m.rise>.26 or s.tick>=pause_until or not u.path.is_empty() or committed(s,m)):return false
 	if m.at.distance_squared_to(focus)>s.Gear.REACH[m.kit]**2 or not b.screens(m.seat,m.at,focus):return false
 	checking=false
 	next_move=s.tick+13
-	if lane(s,m.at,focus,m.seat):return false
+	if not opening and lane(s,m.at,focus,m.seat):return false
 	var face=b.windows[m.seat].front
 	var radius=m.collision_radius()
 	var x=(m.at-face.center).dot(face.along)
@@ -83,6 +103,7 @@ func adjust(s,u,m,focus:Vector2)->bool:
 		if d<.72 or d>=best:continue
 		var p=face.center+face.along*y
 		if u.mission and u.mission.contains(m.at)!=u.mission.contains(p):continue
+		if s.spacing.room(u.team,m.identity,p,false,radius)<b.Front.POST_GAP**2:continue
 		if not b.screens(id,p,focus) or not lane(s,p,focus,id) or not s.sight.clear(m.at,p):continue
 		if m.movement.risk(s.tick,m.at,p)>1.:continue
 		var clear=true
@@ -109,6 +130,7 @@ func adjust(s,u,m,focus:Vector2)->bool:
 	s.spacing.claim(u.team,m.identity,dest)
 	s.contact_system.release(m,s.tick+1)
 	sliding=true
+	if opening:u.shift_after=s.tick+15
 	next_move=s.tick+64
 	moves+=1
 	return true

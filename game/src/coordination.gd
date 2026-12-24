@@ -54,6 +54,35 @@ var next_entry=0
 static func standing(m):
 	return not m.lost and m.wounded<=0. and m.down<.14 and not m.on_bed
 
+# A local flinch, an old casualty count or a brief drop in morale is
+# insufficient to move the whole squad. Reassess only the survivors.
+static func should_withdraw(s,u)->bool:
+	if u.kind!=Roster.INF:
+		return u.retreat<=0. and (u.morale<=8. or (u.auto and u.hurt>=maxi(2,ceili(u.people.size()*.30)) and u.morale<42.))
+	var broken=u.morale<=(12. if u.crisis_since>=0 else 8.)
+	var depleted=u.morale<=28. and u.hurt>=maxi(2,ceili(u.people.size()*.4))
+	var remnants=u.people.size()>=3 and u.alive*3<=u.people.size() and u.morale<=28.
+	if not u.auto or u.retreat>0. or u.order=="撤回" or s.tick<u.retreat_after or not (broken or depleted or remnants):
+		u.crisis_since=-1
+		return false
+	var ready=0
+	var pinned=0
+	var holding=0
+	var danger=u.shock>s.tick
+	for m in u.people:
+		if not standing(m):continue
+		ready+=1
+		if m.pressure.last>=s.tick-14 or m.notice_until>s.tick:danger=true
+		if m.pressure.pinned:
+			pinned+=1
+		elif u.dug or s.Default.covered(s,m) or s.tick-m.fired<=15:
+			holding+=1
+	if not danger or ready==0 or holding*2>=ready or (not broken and not remnants and pinned*2<ready):
+		u.crisis_since=-1
+		return false
+	if u.crisis_since<0:u.crisis_since=s.tick
+	return s.tick-u.crisis_since>=(24 if broken and pinned*2>=ready else 40)
+
 static func survey(s):
 	var lines=[[],[]]
 	for u in s.units:
@@ -538,6 +567,9 @@ static func limit_step(s,u,m,p:Vector2)->Vector2:
 		if (next-m.at).dot(p-m.at)>0.:return p
 	var step_back=buffer-.6 if aid else (7. if u.link.breach else 16.)
 	if gap<step_back and not m.avoiding() and m.motion.y<.24 and m.stagger_until<=s.tick and m.hesitate<=s.tick and m.farewell_until<=s.tick:
+		# Respect a real screen between the two men. Still limit forward
+		# motion, but proximity alone must not push a rifle off the wall.
+		if not aid and m.settled and s.behavior.faces(m,other):return m.at+delta
 		var back=away*minf(.22 if aid else (.14 if u.link.breach else .23),(step_back-gap)*.32)
 		if s.valid(m.at+back) and delta.dot(away)<back.length():delta=back
 	return m.at+delta

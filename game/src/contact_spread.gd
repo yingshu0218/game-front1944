@@ -10,8 +10,10 @@ var arrivals=0
 # Snapshot both feet and intended destinations before anyone moves. A new
 # claim is visible immediately, including to other squads on the same team.
 class Space:
+	const CLOSE_SQ=1.68**2
 	var feet=[{},{}]
 	var goals=[{},{}]
+	var posts=[{},{}]
 	var squad={}
 	var radii={}
 	func prepare(s):
@@ -20,6 +22,7 @@ class Space:
 		for side in 2:
 			feet[side].clear()
 			goals[side].clear()
+			posts[side].clear()
 		for u in s.units:
 			if u.kind!=s.Roster.INF or u.aboard:continue
 			for m in u.people:
@@ -29,15 +32,25 @@ class Space:
 				feet[u.team][m.identity]=m.at
 				if m.movement.approach.goal.is_finite():claim(u.team,m.identity,m.movement.approach.goal)
 				elif m.movement.landing.is_finite():claim(u.team,m.identity,m.movement.landing)
-				elif m.seat>=0:claim(u.team,m.identity,s.behavior.spots[m.seat])
+				elif m.seat>=0:
+					claim(u.team,m.identity,s.behavior.spots[m.seat])
+					if m.settled:posts[u.team][m.identity]=m.at
 				elif m.escape:claim(u.team,m.identity,m.escape.goal)
 				elif m.spread_until>s.tick:claim(u.team,m.identity,m.spread_goal)
 				elif m.relay_role==s.Relay.TRAVEL:claim(u.team,m.identity,m.relay_point)
 	func claim(team:int,id:int,p:Vector2):
+		posts[team].erase(id)
 		goals[team][id]=p
+	# Only another posted soldier can prompt a change of position.
+	# A runner passing behind the wall must not dislodge its occupant.
+	func close_post(team:int,id:int,p:Vector2)->int:
+		var line=posts[team]
+		for other in line:
+			if other!=id and p.distance_squared_to(line[other])<CLOSE_SQ:return other
+		return -1
 	# Give the edge of a neighbouring squad extra room, including the
 	# place it is heading to. Emergency reactions can still use the gap.
-	func room(team:int,id:int,p:Vector2,separate=false,radius=.0)->float:
+	func room(team:int,id:int,p:Vector2,separate=false,radius=.0,interval_sq=.0)->float:
 		var best=25.
 		var here=feet[team]
 		var next=goals[team]
@@ -45,14 +58,21 @@ class Space:
 		for other in here:
 			if other==id:continue
 			var d=p.distance_squared_to(here[other])
-			if next.has(other):d=minf(d,p.distance_squared_to(next[other]))
+			# A runner still needs collision clearance, but reserve the
+			# wider firing interval only where he intends to stop.
+			var post=p.distance_squared_to(next[other]) if next.has(other) else d
+			if post<interval_sq:return -1.
+			d=minf(d,post)
 			if radius>.0:
 				var minimum=radius+radii[other]+.035
 				if d<minimum*minimum:return -1.
 			if separate and own!=squad[other]:d*=.28
 			best=minf(best,d)
 		for other in next:
-			if other!=id and not here.has(other):best=minf(best,p.distance_squared_to(next[other]))
+			if other==id or here.has(other):continue
+			var d=p.distance_squared_to(next[other])
+			if d<interval_sq:return -1.
+			best=minf(best,d)
 		return best
 
 static func deployed(s,u)->bool:

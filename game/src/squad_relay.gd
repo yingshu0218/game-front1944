@@ -122,7 +122,9 @@ func select_movers(s,u,group:Array,swap:bool)->Array:
 	if not swap or candidates.size()>1:candidates.erase(anchor)
 	var options={}
 	var used={}
+	var crowded={}
 	for m in candidates:
+		if m.settled and s.spacing.close_post(u.team,m.identity,m.at)>=0:crowded[m.identity]=true
 		var at=s.behavior.spots[m.seat] if m.seat>=0 and not m.settled else Vector2.INF
 		if not at.is_finite() and u.mission and not u.mission.direct and not u.mission.defending:
 			at=s.behavior.preview(s,u,m,m.at+front*4.,true)
@@ -133,10 +135,22 @@ func select_movers(s,u,group:Array,swap:bool)->Array:
 		for m in candidates:
 			var protected_path=options.has(m.identity) and not used.has(options[m.identity])
 			if not m.decision.willing(s,m,protected_path):continue
+			# Split a close pair on the next covered handoff. Never
+			# assign both neighbours to leave their post on this bound.
+			var paired=crowded.has(m.identity)
+			if paired:
+				var leaving=false
+				for peer in movers:
+					if peer.settled and m.at.distance_squared_to(peer.at)<s.spacing.CLOSE_SQ:
+						leaving=true
+						break
+				if leaving:continue
 			var lag=clampf((u.pos-m.at).dot(front),-6.,8.)
 			var score=.42*lag+1.2*m.energy-.79*fire_value(s,m)-.91*m.strain
 			score+=m.decision.bid(m)
-			if protected_path:score+=8.
+			if protected_path:
+				score+=8.
+				if paired and not m.decision.gun:score+=3.
 			elif m.settled:score-=2.4
 			if movers.size()>0:
 				var gap=m.at.distance_to(movers[0].at)

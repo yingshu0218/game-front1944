@@ -356,6 +356,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 	var checks=0
 	var direction=m.at.direction_to(focus) if focus.is_finite() else Vector2.from_angle(u.look)
 	var organized=u.kind==0 and u.auto
+	var disperse=organized and not from_point.is_finite()
 	var second=m.movement.crossfire(s,u,m,focus) if organized and (spreading or u.contact) else Vector2.INF
 	var forward=m.at.direction_to(q) if relief or joining else s.Assault.direction(u)
 	# Assess a handoff relative to where this step ends.
@@ -398,7 +399,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 					if intent==OVERWATCH and windows.has(m.seat) and windows[m.seat].front==face:continue
 					if m.at.distance_squared_to(p)>(minf(reach,best+discount)+Front.WINDOW)**2:continue
 					if focus.is_finite() and normals[i].dot(focus-p)>=.0:continue
-					var placement=face.fit(window,(m.at-face.center).dot(face.along),body_radius,focus)
+					var placement=face.fit(window,(m.at-face.center).dot(face.along),body_radius,focus,Front.INTERVAL if disperse else Front.CLEARANCE)
 					if not placement.is_finite():continue
 					p=face.center+face.along*placement.x
 					packing=placement.y
@@ -416,7 +417,10 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 					# A long diagonal run can reach a flank. Do not let a
 					# single reservation outrun the whole supporting line.
 					if depth>(16. if supported else 14.) and not u.link.breach:continue
-					if not u.link.breach and absf((p-m.at).cross(forward))>9.:continue
+					# Let an exposed soldier search farther along his own
+					# flank when the nearest section is already occupied.
+					var lateral=11. if m.seat<0 and not arrival else 9.
+					if not u.link.breach and absf((p-m.at).cross(forward))>lateral:continue
 				if u.contact_hold and not bound and (p-u.pos).dot(u.line_dir)>3.5:continue
 				if m.rival_pos.is_finite() and not u.link.breach and p.distance_squared_to(m.rival_pos)<minf(buffer*buffer,m.at.distance_squared_to(m.rival_pos)):
 					# Allow a short step behind a nearby wall inside the halt line.
@@ -455,6 +459,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 				# to a formation marker. Break near ties by firing angle,
 				# spacing and the direction of the next bound.
 				var score=sqrt(d)+packing
+				if bound and gain< -1.5:score+=(-gain-1.5)*.65
 				if local and d>s.Default.LOCAL_REACH**2:score+=4.
 				if selected>=0 and score>best+discount:continue
 				if advance and s.Assault.applies(s,u):
@@ -490,21 +495,21 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 					var flank=(p-u.pos).cross(direction)
 					if flank*(m.at-u.pos).cross(direction)<-2.:score+=.35
 				if window!=null:
-					var room=s.spacing.room(u.team,m.identity,p,separate,body_radius)
+					# Include feet and incoming claims on adjacent obstacles.
+					# Only a reflex dash can take the last narrow interval.
+					var room=s.spacing.room(u.team,m.identity,p,separate,body_radius,Front.POST_GAP**2-.001 if disperse else .0)
 					if room<.0:continue
-					# Prefer dispersed firing positions. A tight but physically
-					# viable gap still beats standing out in the open.
-					score+=maxf(.0,2.6-sqrt(room))*(2.5+.6*m.decision.spacing)
+					score+=maxf(.0,2.85-sqrt(room))*(2.5+.6*m.decision.spacing)
 				elif deployed or marching or joining:
 					var room=s.spacing.room(u.team,m.identity,p,separate)
 					if room<4.:continue
 					score+=maxf(.0,12.-room)*(.03+.045*m.decision.spacing)
-				if window==null and organized and not from_point.is_finite():
+				if window==null and disperse:
 					# Reserved places count before actors arrive, also across squads.
 					var crowded=false
 					for j in taken:
 						var room=p.distance_squared_to(spots[j])
-						if room<2.72:
+						if room<Front.POST_GAP**2:
 							crowded=true
 							break
 						if room<9.:score+=(9.-room)*.035
