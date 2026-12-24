@@ -535,6 +535,9 @@ static func limit_step(s,u,m,p:Vector2)->Vector2:
 	if aid and m.aid_call>=0:return p
 	var other=m.friend_pos if aid else m.rival_pos
 	if not other.is_finite():return p
+	if not aid and m.seat>=0 and s.Default.guarding(u) and s.behavior.taken.has(m.seat):
+		var post=s.behavior.spots[m.seat]
+		if (p-m.at).dot(post-m.at)>0. and u.mission.contains(p) and s.Default.guard_screen(s,u,m,m.seat,post):return p
 	var buffer=AID_BUFFER if aid else (ENTRY_BUFFER if u.link.breach else BUFFER)
 	if not aid and not u.link.breach:buffer=s.Assault.buffer(u,buffer)
 	if m.seat>=0 and s.Default.local_watch(s,u):

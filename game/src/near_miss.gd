@@ -118,6 +118,13 @@ static func under_cover(s,u,m)->bool:
 		m.evade_next=t+11+m.identity%5
 	return true
 
+# Keep the same short reaction radius. Try an unoccupied interval
+# before using a physically passable gap close to another soldier.
+static func seek(s,u,m)->bool:
+	var b=s.behavior
+	if b.choose(s,u,m,m.at,false,m.near_from,false,b.DODGE):return true
+	return b.choose(s,u,m,m.at,false,m.near_from)
+
 func respond(s,u,m,i:int):
 	var t=s.tick
 	var variation=(u.id*13+i*7+int(m.stamina*25.))%5
@@ -152,8 +159,7 @@ func respond(s,u,m,i:int):
 	m.evade_stop=Relay.stop_point(s,m)
 	if m.seat>=0:s.behavior.release(m)
 	if strong and u.auto and u.stance==s.Pose.FREE:
-		s.behavior.choose(s,u,m,m.at,false,m.near_from)
-		if m.seat>=0:
+		if seek(s,u,m):
 			var distance=m.at.distance_to(s.behavior.spots[m.seat])
 			start(m,SEEK,t,maxi(24,ceili(distance*4.)+4)+variation)
 			return

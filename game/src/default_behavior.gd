@@ -29,6 +29,13 @@ static func local_screen(s,m,index:int,p:Vector2)->bool:
 	var origin:Vector2=m.movement.watch_at if m.movement.watch_at.is_finite() else m.at
 	return p.distance_to(m.rival_pos)>=maxf(16.,origin.distance_to(m.rival_pos)-LOCAL_CLOSE)
 
+# A defender already inside the assigned area can return to a nearby
+# parapet even when the attacking line has advanced inside the halt range.
+static func guard_screen(s,u,m,index:int,p:Vector2)->bool:
+	if not guarding(u) or not u.mission.contains(m.at) or not u.mission.contains(p):return false
+	if not m.rival_pos.is_finite():return false
+	return p.distance_squared_to(m.rival_pos)>=s.Coordination.ENTRY_BUFFER**2 and s.behavior.screens(index,p,m.rival_pos)
+
 static func engaged(s,u)->bool:
 	return u.kind==s.Roster.INF and u.auto and not u.waiting and not u.aboard and not u.dug and u.retreat<=0. and u.entrench<=0. and (u.contact or u.shock>s.tick or u.alert>s.tick)
 

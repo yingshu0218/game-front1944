@@ -117,7 +117,15 @@ func adjust(s,u,m,focus:Vector2)->bool:
 		slot=id
 		best=d
 		dest=p
-	if slot<0:return false
+	if slot<0:
+		# A narrow emergency position may have no room to slide. Keep
+		# it until another reachable screen with a firing lane is booked.
+		if not opening or s.tick-close_since<30 or not s.Default.engaged(s,u):return false
+		if s.tick-m.fired<20 and not m.movement.backed(s,u,m,focus):return false
+		if not b.choose(s,u,m,m.at,false,Vector2.INF,false,b.REFUGE):return false
+		u.shift_after=s.tick+15
+		next_move=s.tick+64
+		return true
 	b.release(m)
 	b.occupy(m,slot,dest)
 	b.count_claimed+=1

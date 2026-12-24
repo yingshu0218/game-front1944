@@ -6,6 +6,7 @@ var until=-1
 var starts=0
 var placed=0
 var arrivals=0
+var next_support=-1
 
 # Snapshot both feet and intended destinations before anyone moves. A new
 # claim is visible immediately, including to other squads on the same team.
@@ -126,10 +127,29 @@ static func open_place(s,u,m,center:Vector2,goal:Vector2,advance:bool,commit=tru
 		m.field_offset=(result-center).limit_length(8.6)
 	return result
 
+# Check from the actual feet, also when an overwatch assignment or a
+# stationary squad marker bypasses the usual personal movement pass.
+func alternative(s,u,m)->bool:
+	if m.seat>=0 or m.movement.check_refuge>s.tick or m.preference!=s.Pose.FREE or u.stance!=s.Pose.FREE:return false
+	if not deployed(s,u) or (u.mission and (u.mission.direct or u.mission.catch_up)):return false
+	if m.cover_for>=0 or m.bypass or m.cast or m.refill_left or not s.Relay.available(m,s.tick) or s.Relay.in_burst(s,m):return false
+	var support=m.relay_role==s.Relay.SUPPORT
+	if not support and m.relay_role!=s.Relay.FREE:return false
+	if support:
+		if s.tick<next_support or s.tick-m.fired<=1:return false
+		if s.tick-m.fired<=12 and not m.movement.backed(s,u,m,s.behavior.cover_focus(s,u,m)):return false
+	m.movement.check_refuge=s.tick+6+m.identity%4
+	if not s.behavior.choose(s,u,m,m.at,false,Vector2.INF,false,s.behavior.REFUGE):return false
+	if support:
+		m.relay_point=s.behavior.spots[m.seat]
+		m.relay_stop=0
+		next_support=s.tick+12
+	return true
+
 func dispatch(s,u,m,first:bool)->bool:
 	var side=flank(u,m,axis(s,u,m))
 	var q=m.at+side*(2.25+.65*float(m.identity%3))
-	s.behavior.choose(s,u,m,q,false,Vector2.INF,true)
+	if not s.behavior.choose(s,u,m,q,false,Vector2.INF,true):alternative(s,u,m)
 	if m.seat>=0:
 		q=s.behavior.spots[m.seat]
 		m.field_offset=(q-u.pos).limit_length(8.6)
@@ -140,7 +160,7 @@ func dispatch(s,u,m,first:bool)->bool:
 	m.spread_goal=q
 	m.spread_at=s.tick+(m.decision.scatter_delay(s,m) if first else 0)
 	m.spread_until=m.spread_at+clampi(ceili(m.at.distance_to(q)*3.4)+5,10,64 if m.seat>=0 else 38)
-	m.detour.clear()
+	if m.seat<0:m.detour.clear()
 	m.shift_goal=Vector2.INF
 	s.contact_system.release(m,s.tick+1)
 	return true
@@ -154,6 +174,7 @@ func begin(s,u):
 	var count=0
 	var options=[]
 	for m in u.people:
+		if m.seat<0 and not fresh and s.tick>=m.movement.check_refuge and s.Default.exposed(s,u,m) and alternative(s,u,m):continue
 		if m.seat>=0 or not s.Relay.available(m,s.tick) or m.relay_role!=s.Relay.FREE or m.evade!=s.Reflex.CLEAR:continue
 		if m.at.distance_squared_to(u.pos)>132.25 and not s.Default.local_watch(s,u):continue
 		# A member with a clear view can cover the first rush. In a

@@ -67,10 +67,20 @@ func span(window:Interval,radius:float,focus:Vector2,owner:int=-1,spacing:float=
 		else:return Vector2.INF
 	return Vector2(left,right)
 
-func fit(window:Interval,projection:float,radius:float,focus:Vector2,spacing:float=CLEARANCE)->Vector2:
+# Project a circular order onto the usable face, including rotated walls.
+# Keep the endpoint just inside the circle despite float rounding.
+func within(origin:Vector2,reach:float)->Vector2:
+	var offset=origin-center
+	var r2=reach*reach-offset.dot(normal)**2
+	if r2<=.0:return Vector2.INF
+	var extent=sqrt(r2)-.001
+	var x=offset.dot(along)
+	return Vector2(x-extent,x+extent)
+
+func fit(window:Interval,projection:float,radius:float,focus:Vector2,spacing:float=CLEARANCE,allowed:Vector2=Vector2(-INF,INF))->Vector2:
 	var free=span(window,radius,focus,-1,spacing)
-	var left=free.x
-	var right=free.y
+	var left=maxf(free.x,allowed.x)
+	var right=minf(free.y,allowed.y)
 	var lo=maxf(left,window.lo)
 	var hi=minf(right,window.hi)
 	if lo>hi:return Vector2.INF

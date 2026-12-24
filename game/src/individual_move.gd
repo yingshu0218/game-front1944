@@ -19,6 +19,8 @@ var assisting:=-1
 var help_tick:=-100
 var rounding:=false
 var watch_at=Vector2.INF
+var check_refuge=-1
+var held_up=0
 # Clearance belongs to the selected cover, never to an open destination.
 var screened_slot=-1
 var approach=preload("res://src/close_approach.gd").new()
@@ -42,6 +44,8 @@ func cancel():
 
 func leave():
 	screened_slot=-1
+	held_up=0
+	check_refuge=-1
 	arrived=-1
 	rounding=false
 	cancel()
