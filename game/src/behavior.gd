@@ -183,6 +183,10 @@ func fit_posture(s,m,ground:bool)->bool:
 	return true
 
 func release(m):
+	if m.aid_post.is_finite():
+		m.aid_post=Vector2.INF
+		m.detour.clear()
+	m.aid_call=-1
 	m.parapet.leave()
 	m.movement.leave()
 	m.exposed_since=-1
@@ -640,6 +644,8 @@ func reconsider(s,u):
 
 func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 	m.strain=maxf(0.,m.strain-(.032 if m.cover else .021))
+	if u.kind==s.Roster.AID and s.AidFollow.available(u,m):
+		return s.AidFollow.step(s,m)
 	var advancing=not u.path.is_empty()
 	var local=s.Default.local_watch(s,u)
 	var catch_up=not local and u.pos.distance_squared_to(m.at)>(reach_limit(s,u) if m.seat>=0 else (144. if u.spread.deployed(s,u) else 78.))

@@ -503,7 +503,7 @@ static func limit_step(s,u,m,p:Vector2)->Vector2:
 	# An approaching enemy cannot push a posted sentry out of cover.
 	if m.settled and s.Default.guarding(u) and not m.avoiding():return p
 	var aid=u.kind==Roster.AID
-	if aid and u.care and not u.medwork:return p
+	if aid and m.aid_call>=0:return p
 	var other=m.friend_pos if aid else m.rival_pos
 	if not other.is_finite():return p
 	var buffer=AID_BUFFER if aid else (ENTRY_BUFFER if u.link.breach else BUFFER)
@@ -533,7 +533,9 @@ static func limit_step(s,u,m,p:Vector2)->Vector2:
 	if closing>0.:delta+=away*closing*(1.-smoothstep(buffer,buffer+2.,gap))
 	# Let a returning team walk out of a cluster instead of oscillating
 	# between two neighbours on either side of the return path.
-	if aid and gap<6. and u.order=="返回队后" and (u.dest-m.at).dot(p-m.at)>0.:return p
+	if aid and gap<6. and m.aid_post.is_finite():
+		var next=m.detour[0] if not m.detour.is_empty() else m.aid_post
+		if (next-m.at).dot(p-m.at)>0.:return p
 	var step_back=buffer-.6 if aid else (7. if u.link.breach else 16.)
 	if gap<step_back and not m.avoiding() and m.motion.y<.24 and m.stagger_until<=s.tick and m.hesitate<=s.tick and m.farewell_until<=s.tick:
 		var back=away*minf(.22 if aid else (.14 if u.link.breach else .23),(step_back-gap)*.32)

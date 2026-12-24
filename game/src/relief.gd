@@ -221,6 +221,9 @@ func pick(s,u,host,patient):
 		m.detour.clear()
 		m.hesitate=0
 		s.behavior.release(m)
+		if u.kind==s.Roster.AID:
+			var legs=s.AidFollow.route(s,m.at,m.job_spot)
+			if legs.size()>1:m.detour=legs
 		s.contact_system.release(m,s.tick+3)
 	patient.assigned_medic=u.kind==2
 	patient.job=j.id
@@ -601,6 +604,8 @@ func dress_nearby(s,u):
 			j.patient=p
 			j.center=p.at
 			j.crew=[medic]
+			s.behavior.release(medic)
+			medic.detour.clear()
 			medic.job_spot=bedside(s,p.at,medic.at)
 			medic.job_face=(p.at-medic.at).angle()
 			medic.job=j.id

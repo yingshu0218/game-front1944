@@ -341,7 +341,7 @@ func state(u):
 		for job in app.s.relief.jobs:
 			if job.squad==u:return job.title()
 		if u.retreat>0.:return "重整中"
-		return "随队待命" if u.order=="驻守" else u.order
+		return Model.AidFollow.status(u)
 	if u.spread.until>app.s.tick:return "遇敌散开"
 	if u.mission:return u.mission.stage
 	if u.retreat>0. or u.medwork:return u.state
@@ -482,7 +482,7 @@ func readout():
 				text+="     还需移动 %.1f"%(j.drag.length-j.drag.walked)
 		else:
 			head=NAMES[app.team]+"   /   医疗组"
-			text="等待救护任务" if s.groups[app.team][3].alive else "暂无救护人员"
+			text=state(s.groups[app.team][3]) if s.groups[app.team][3].alive else "暂无救护人员"
 	elif u.kind==Org.AID:
 		text="待救护 %d     已救回 %d     转运 %d"%[s.injuries[u.team],s.rescued[u.team],s.relief.deliveries[u.team]+s.relief.secured[u.team]]
 		if not u.care and u.alive and is_finite(u.link.aid_gap):text+="     距步兵 %.0f"%u.link.aid_gap

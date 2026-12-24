@@ -289,3 +289,9 @@ done
 - `handling.gdshaderinc` 同时供近景和远景使用。手臂能触到掩体时，撑墙动作跟随脚步和抬身进度。枪身越过上沿后停止避让。带式机枪架好或卧姿瞄准后，左手绕过供弹机构托住枪托。压制反应、救护、翻越、投弹和倒地优先。
 - 机件编号 32 标记近景枪带，枪带到达掩体边缘时沿表面弯折。编号 31 对应拉机柄，随原有装填进度移动。MP 40 和 BAR 在左侧，M1 卡宾枪、M1A1 汤姆森、MG 42 和 M1919A6 在右侧。若修改位置，同步更新 `bake_people.gd` 的模型和 `handle_socket()`。运行 `godot --headless --path game --script res://src/bake_people.gd -- --props` 重建两种精度的装备。
 - 从工程根目录运行 `godot --headless --single-threaded-scene --path game --script "$PWD/handling_test.gd"` 检查掩体两侧、墙尾、高度变化、转身与拉机柄位置。`motion_projection_test.gd` 在两张地图上检查镜头切换和姿态数据。
+
+## 0.83.0　医疗兵待命与出动
+
+- `aid_follow.gd` 每五个模拟步汇总本方各班实际位置、敌情报告和近处可见的威胁。空闲医疗兵从战线后方的掩体里分别选位，到位后检查身体和两肩的遮挡。没有可达的硬掩体时在后方卧倒。保留合适的旧位置，避免随步兵的小幅移动频繁起身。
+- `aid_post` 是个人路程终点。`aid_call` 记录正在接近的伤员编号，负数表示没有接近任务。正式救护继续由 `relief.gd` 分配，允许担架需要的双人合作。放弃位置或接受任务时同时清除旧路线和占位。
+- 运行 `godot --headless --single-threaded-scene --path game --script "$PWD/aid_standby_test.gd"`，检查两张原图下的隐蔽和卧倒、威胁变化、单人出动、撤回、战线移动和多伤员分配。

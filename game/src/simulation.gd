@@ -309,6 +309,8 @@ class Trooper:
 	var coast_ticks := 0
 	var check_until := -1
 	var check_after := -1
+	var aid_post := Vector2.INF
+	var aid_call := -1
 	var notice_origin := Vector2.INF
 	var notice_until := -1
 	var shelter_focus := Vector2.INF
@@ -375,7 +377,7 @@ class Trooper:
 		return body_scale*(Front.LOW_RADIUS if going_prone or motion.y>=.46 else Front.RADIUS)
 
 	func arrival_sq(fallback:float)->float:
-		return Front.ARRIVAL*Front.ARRIVAL if cover_radius>.0 else fallback
+		return Front.ARRIVAL*Front.ARRIVAL if cover_radius>.0 or (seat>=0 and aid_post.is_finite()) else fallback
 
 	func avoiding()->bool:
 		return evade>=Reflex.DUCK
@@ -787,7 +789,7 @@ func march(u):
 	if u.waiting:
 		u.last=u.pos
 		return
-	if u.auto and u.kind==Roster.AID and u.medwork==0 and u.decision<=tick:AidFollow.plan(self,u)
+	if u.auto and u.kind==Roster.AID and u.decision<=tick:AidFollow.plan(self,u)
 	var paused=reflex.prepare(self,u)
 	u.last = u.pos
 	u.retreat=maxf(0.,u.retreat-STEP)
@@ -953,11 +955,6 @@ func follow(u,m,index):
 	if u.mission and u.mission.support.posting(self,u,m):hold_step=true
 	var spreading=u.spread.moving(self,u,m)
 	var q = formation_point(u,m,index)
-	# The aid team anchor stays at its pre-rescue position. An idle partner
-	# waits close to the last stop until the team regroups or a new call comes.
-	if u.kind==Roster.AID and u.auto and u.medwork and not m.hand and u.retreat<=0.:
-		q=m.at
-		m.detour.clear()
 	# A handover also releases the previous formation destinations. Keep
 	# local reactions and normal cover selection, without dragging the
 	# supporting actors forward to catch a virtual marker.

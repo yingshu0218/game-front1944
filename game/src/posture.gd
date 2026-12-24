@@ -78,6 +78,8 @@ static func sample(s,u,m,i):
 	if exposed and (m.nerve<.94 or m.strain>.34 or (i+u.id)%4==0):
 		m.dip_until=maxi(m.dip_until,s.tick+6)
 	var open_ground=free and s.Default.exposed(s,u,m)
+	if free and u.kind==s.Roster.AID and s.AidFollow.idle(u,m) and not moving and m.aid_post.is_finite() and m.seat<0:
+		open_ground=m.at.distance_squared_to(m.aid_post)<.36
 	var ground=open_ground or (not on_task and (m.preference==GROUND or (free and s.tick<m.dip_until and not moving)))
 	# Stay on the elbows across a sight gap or a short shuffle. Measure
 	# from the last actual stop so sustained travel can still stand up.
