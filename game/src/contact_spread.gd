@@ -112,6 +112,13 @@ static func open_place(s,u,m,center:Vector2,goal:Vector2,advance:bool,commit=tru
 	var limited=u.mission and u.mission.restrict_position(u,m)
 	var local=s.Default.local_watch(s,u)
 	if local:center=m.at
+	# When scattering at range, keep an open route to the next hedge.
+	# Do not send the rear rank backwards just for a wider interval.
+	var approach=Vector2.ZERO
+	if not advance and s.Default.attacking(u) and not u.mission.catch_up and not u.link.blocked and u.link.gap>s.Coordination.HOLD and not m.decision.gun and m.pressure.value<s.Suppression.ALERT:
+		# The first leg of a turning squad can be almost perpendicular
+		# to its objective. Spread between those two directions.
+		approach=(s.Assault.direction(u)+u.pos.direction_to(u.mission.center)*2.).normalized()
 	var best=-INF
 	# If every destination is occupied, hold this step. The relay
 	# checks actual displacement before it can complete a handoff.
@@ -132,6 +139,8 @@ static func open_place(s,u,m,center:Vector2,goal:Vector2,advance:bool,commit=tru
 		if advance and room<5.29:continue
 		var move=p-goal
 		var score=minf(19.,room)-.31*move.length_squared()-.77*absf(move.dot(front))+.71*move.dot(lateral)
+		if not approach.is_zero_approx():
+			score+=3.2*clampf(move.dot(approach),-4.,2.5)
 		if not u.mission or not u.mission.direct:score-=m.movement.risk(s.tick,m.at,p)
 		if score<=best or not s.sight.clear(m.at,p):continue
 		if not s.valid(m.at.lerp(p,.25)) or not s.valid(m.at.lerp(p,.5)) or not s.valid(m.at.lerp(p,.75)):continue

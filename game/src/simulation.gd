@@ -961,9 +961,11 @@ func follow(u,m,index):
 	# A handover also releases the previous formation destinations. Keep
 	# local reactions and normal cover selection, without dragging the
 	# supporting actors forward to catch a virtual marker.
-	if u.link.hold and u.pos.distance_squared_to(m.at)<144. and not u.mission.catch_up:
-		q=m.at
-		if m.seat<0:m.detour.clear()
+	if u.link.hold and u.mission and not u.mission.catch_up:
+		var ahead=Default.attacking(u) and (m.at-u.pos).dot(u.pos.direction_to(u.mission.center))>.0
+		if u.pos.distance_squared_to(m.at)<(behavior.KEEP_COVER**2 if ahead else 144.):
+			q=m.at
+			if m.seat<0:m.detour.clear()
 	if Default.local_watch(self,u):
 		q=m.at
 	elif u.path.is_empty() and Default.engaged(self,u) and (not u.mission or u.mission.contains(m.at) or (u.mission.entered and not u.mission.defending and not u.mission.direct and u.pos.distance_squared_to(m.at)<144.)):
@@ -982,8 +984,11 @@ func follow(u,m,index):
 		m.on_route=false
 		m.tracking_step=false
 	else:q=m.at if farewell else behavior.adjust(self,u,m,q,index)
-	if u.contact_hold and not m.escape:
-		var extra=(q-u.pos).dot(u.line_dir)-3.5
+	if u.contact_hold and not m.escape and not evading:
+		# A halt limits new forward steps. Never drag a man already
+		# beyond that line backwards when he drops or loses a reservation.
+		var depth=maxf(3.5,(m.at-u.pos).dot(u.line_dir)) if Default.attacking(u) else 3.5
+		var extra=(q-u.pos).dot(u.line_dir)-depth
 		if extra>0. and m.seat<0:q-=u.line_dir*extra
 	var stressed=m.hesitate>tick or m.stagger_until>tick
 	m.brace=move_toward(m.brace,1. if stressed else 0.,.38 if stressed else .24)

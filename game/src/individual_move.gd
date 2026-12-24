@@ -24,6 +24,7 @@ var held_up=0
 # Clearance belongs to the selected cover, never to an open destination.
 var screened_slot=-1
 var long_dash=false
+var inside_edge=false
 var approach=preload("res://src/close_approach.gd").new()
 
 # A second angle matters only when the soldier has actually seen it or
@@ -45,6 +46,7 @@ func cancel():
 
 func leave():
 	long_dash=false
+	inside_edge=false
 	screened_slot=-1
 	held_up=0
 	check_refuge=-1

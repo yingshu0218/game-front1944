@@ -36,6 +36,21 @@ static func corridor(u,p:Vector2)->bool:
 	if not wing(u) or u.mission.plan_state.turned or u.mission.command.depth(u.pos)>=6.:return true
 	return (p-u.pos).dot(u.mission.command.right)*u.mission.wing>=-5.
 
+# A flanking order can give the marker a nearly lateral first leg.
+# Keep the approach on this squad's side of the gap between squads.
+static func inside_edge(s,u,m,p:Vector2)->bool:
+	if not wing(u) or not s.Default.attacking(u) or u.mission.catch_up:return false
+	var axis=u.mission.command.forward
+	var step=p-m.at
+	if step.dot(axis)<5. or absf(step.cross(axis))>6. or step.length_squared()>s.behavior.COVER_REACH**2:return false
+	var width=absf((p-u.pos).cross(axis))
+	if width>10. or p.distance_squared_to(u.pos)>s.behavior.REFUGE_REACH**2:return false
+	for peer in s.groups[u.team]:
+		if peer==u or peer.kind!=s.Roster.INF or peer.alive==0 or peer.aboard:continue
+		if absf((peer.pos-u.pos).dot(axis))>s.behavior.CROSSING_REACH:continue
+		if absf((p-peer.pos).cross(axis))<width+2.:return false
+	return true
+
 # A flank is a route for the squad. An exposed member may shelter
 # just inside it, still on his side and closest to his own squad.
 static func local_refuge(s,u,m,p:Vector2)->bool:

@@ -55,11 +55,11 @@ func reset(u,t:int,delay:int=0):
 	rolling_id=-1
 	rolling_until=-1
 
-static func available(m,t:int) -> bool:
+static func available(m,t:int,continuing=false) -> bool:
 	if m.pressure.pinned:return false
 	# Let an unassigned walker finish rounding the end before selecting
 	# them for a new bound. An existing bound may itself include a detour.
-	if m.relay_role==FREE and (m.bypass or (m.seat>=0 and not m.settled)):return false
+	if m.relay_role==FREE and (m.bypass or (not continuing and m.seat>=0 and not m.settled)):return false
 	return not m.vault and m.spread_until<=t and not m.avoiding() and not m.lost and m.hp>.0 and m.wounded<=.0 and m.down<=.01 and m.job==0 and m.hand==0 and not m.on_bed and not m.helping and not m.yielding and m.work_pose<.12 and m.farewell_until<=t and m.stagger_until<=t and m.hesitate<=t
 
 static func ready(m) -> bool:
@@ -372,6 +372,30 @@ func covering_peer(s,u)->bool:
 			if not u.link.other.is_finite() or m.aim_at.distance_to(u.link.other)<=18.:return true
 	return false
 
+# A rifleman can find a clear way out independently while the squad
+# is halted. Keep a shooter on his sector until he reaches the wall,
+# rather than starting a second bound and moving that shooter away.
+func cover_runner(s,u,anchors:Array)->bool:
+	if active or anchors.is_empty():return false
+	for m in u.people:
+		if m.relay_role!=FREE or m.seat<0 or m.settled or not m.movement.long_dash:continue
+		if not available(m,s.tick,true) or m.cast or m.cover_for>=0 or not m.detour.is_empty():continue
+		var at=s.behavior.spots[m.seat]
+		if m.at.distance_squared_to(at)<4.:continue
+		var focus=s.behavior.cover_focus(s,u,m)
+		if not s.behavior.faces(m,focus):continue
+		for guard in anchors:
+			if guard.cover_for>=0 or not m.movement.backs(s,u,guard,focus):continue
+			join(s,guard,1-moving_side)
+			join(s,m,moving_side)
+			m.relay_role=TRAVEL
+			m.relay_point=at
+			# A cancellation may abort a departure, never a run in progress.
+			m.relay_depart=s.tick-1 if m.at.distance_squared_to(m.prev)>.006 else s.tick+1
+			start_link(s,u,false)
+			return true
+	return false
+
 func link_up(s,u,enter:bool,posted=false):
 	var t=s.tick
 	# An exposed close approach needs fire on the reported lane. A
@@ -439,6 +463,7 @@ func link_up(s,u,enter:bool,posted=false):
 				if (t-m.fired<=24 or m.aim_at.is_finite()) and (u.link.guns<3 or t-m.movement.arrived<38):continue
 			if not pressing and (u.pos-m.at).dot(front)<5.8:continue
 		candidates.append(m)
+	if not enter and cover_runner(s,u,anchors):return
 	if candidates.is_empty() or (anchors.is_empty() and not outside):return
 	var count=0
 	var limit=mini(2,maxi(1,u.alive/3))
@@ -497,11 +522,14 @@ func link_up(s,u,enter:bool,posted=false):
 		retry_at=t+8
 		return
 	for m in anchors:join(s,m,1-moving_side)
+	start_link(s,u,enter)
+
+func start_link(s,u,enter:bool):
 	active=true
 	started=true
 	linking=true
 	closing=enter
-	since=t
+	since=s.tick
 	remaining=.0
 	destination=u.pos
 	Partner.pair(s,u)

@@ -210,7 +210,7 @@ func prepare(s,u):
 			if m.evade in [DROP,HIDE] and t-m.pressure.last<=8:
 				m.evade_until=maxi(m.evade_until,t+2)
 		if m.evade==SEEK:
-			if m.seat<0 or t>=m.evade_until or m.at.distance_squared_to(u.pos)>s.behavior.reach_limit(s,u):
+			if m.seat<0 or t>=m.evade_until or m.at.distance_squared_to(u.pos)>s.behavior.reach_limit(s,u,m):
 				s.behavior.release(m)
 				m.evade=CLEAR
 				m.evade_next=t+8

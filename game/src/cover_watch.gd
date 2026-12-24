@@ -80,6 +80,20 @@ func handoff(s,u,m):
 		m.relay_stop=0
 		u.spread.next_support=s.tick+12
 
+# Check the whole slide, including the shooter's original line of
+# sight. A free endpoint can be beyond the end of the actual screen.
+static func safe_slide(s,u,m,focus:Vector2,id:int,p:Vector2,radius:float,gap:float)->bool:
+	if u.mission and u.mission.contains(m.at)!=u.mission.contains(p):return false
+	if s.spacing.room(u.team,m.identity,p,false,radius)<gap:return false
+	if not s.behavior.screens(id,p,focus) or not lane(s,p,focus,id) or not s.sight.clear(m.at,p):return false
+	if m.movement.risk(s.tick,m.at,p)>1.:return false
+	var steps=ceili(m.at.distance_to(p)/.38)
+	for j in range(1,steps+1):
+		var q=m.at.lerp(p,float(j)/steps)
+		if not s.valid(q) or not s.walls.room_for_feet(q,radius) or not s.behavior.screens(id,q,focus):return false
+		if s.spacing.room(u.team,m.identity,q,false,radius)<.64:return false
+	return true
+
 # Look a short distance along this same continuous front. The whole
 # trip must be screened, on foot and clear of neighbours.
 func adjust(s,u,m,focus:Vector2)->bool:
@@ -108,6 +122,8 @@ func adjust(s,u,m,focus:Vector2)->bool:
 	var dest=Vector2.INF
 	var best=3.45
 	var slot=-1
+	var gap=s.spacing.GROUP_SQ if widen else b.Front.POST_GAP**2
+	var refine=widen and s.tick-close_since>=30
 	for id in face.slots:
 		if (b.taken.has(id) and not (widen and id==m.seat)) or b.corner.reserved.has(id):continue
 		var w=b.windows[id]
@@ -116,29 +132,21 @@ func adjust(s,u,m,focus:Vector2)->bool:
 		var lo=maxf(w.lo,span.x)
 		var hi=minf(w.hi,span.y)
 		if lo>hi or x<span.x or x>span.y:continue
-		var y=(lo+hi)*.5
-		if widen:
-			y=hi if away>0. else lo
-			if (y-x)*away<.24:continue
-		var d=absf(y-x)
-		if (not widen and d<.72) or d>=best:continue
-		var p=face.center+face.along*y
-		if u.mission and u.mission.contains(m.at)!=u.mission.contains(p):continue
-		var gap=s.spacing.GROUP_SQ if widen else b.Front.POST_GAP**2
-		if s.spacing.room(u.team,m.identity,p,false,radius)<gap:continue
-		if not b.screens(id,p,focus) or not lane(s,p,focus,id) or not s.sight.clear(m.at,p):continue
-		if m.movement.risk(s.tick,m.at,p)>1.:continue
-		var clear=true
-		var steps=ceili(d/.38)
-		for j in range(1,steps+1):
-			var q=m.at.lerp(p,float(j)/steps)
-			if not s.valid(q) or not s.walls.room_for_feet(q,radius) or not b.screens(id,q,focus) or s.spacing.room(u.team,m.identity,q,false,radius)<.64:
-				clear=false
-				break
-		if not clear:continue
-		slot=id
-		best=d
-		dest=p
+		# The far edge may crowd a second neighbour or lose the
+		# firing lane. Probe back into this same interval before giving up.
+		var end=(hi if away>0. else lo) if widen else (lo+hi)*.5
+		var samples=1+floori((hi-lo)/.12) if refine else 1
+		for k in samples:
+			var y=end-away*k*.12
+			if widen and (y-x)*away<.24:break
+			var d=absf(y-x)
+			if (not widen and d<.72) or d>=best:continue
+			var p=face.center+face.along*y
+			if not safe_slide(s,u,m,focus,id,p,radius,gap):continue
+			slot=id
+			best=d
+			dest=p
+			break
 	if slot<0:
 		if widen:return false
 		# A narrow emergency position may have no room to slide. Keep

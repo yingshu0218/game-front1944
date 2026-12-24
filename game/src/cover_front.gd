@@ -11,6 +11,7 @@ const CLEARANCE=.12
 # A voluntary post leaves room between bodies for turning or going low.
 # Physical capacity and emergency shelter still use CLEARANCE.
 const INTERVAL=1.
+const GROUP_INTERVAL=2.1-2.*RADIUS*MIN_SCALE
 const POST_GAP=2.*RADIUS*MIN_SCALE+INTERVAL
 const ARRIVAL=.05
 

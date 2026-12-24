@@ -511,6 +511,215 @@ func long_approach(team:int,axis:Vector2):
 	assert(side.evade==S.Reflex.DUCK and side.seat<0 and not b.taken.has(released))
 	print("Distant shelter requires covering fire, reserves in small groups ",team," PASS")
 
+func interrupt(team:int,axis:Vector2):
+	var s=fixture(team,1,true)
+	var u=s.units[0]
+	var m=u.people[0]
+	var b=s.behavior
+	u.contact_hold=true
+	u.link.hold=true
+	u.line_dir=axis
+	m.at=O+axis*13.
+	m.prev=m.at
+	m.evade=S.Reflex.DROP
+	m.evade_at=s.tick-4
+	m.evade_until=s.tick+9
+	var down=m.at
+	for i in 4:
+		s.follow(u,m,0)
+		assert(m.at==down)
+		s.tick+=1
+	S.Reflex.cancel(b,m)
+	s.follow(u,m,0)
+	assert(m.at==down)
+	# A strong near miss on the last few metres of a checked run.
+	# Release the original claim, then assess the actual remaining gap.
+	m.at=O+axis*19.5
+	m.prev=m.at
+	var goal=m.at+axis*4.5
+	wall(s,goal,axis)
+	b.corner.index_slots(b)
+	b.occupy(m,0,goal)
+	m.movement.long_dash=true
+	m.stride=.8
+	m.motion.y=.0
+	m.near_from=u.last_focus
+	m.near_peak=1.2
+	m.notice_origin=u.last_focus
+	m.notice_until=s.tick+14
+	s.spacing.prepare(s)
+	s.reflex.respond(s,u,m,0)
+	assert(m.evade==S.Reflex.SEEK and m.seat==0 and b.taken.has(0))
+	s.tick+=3
+	s.reflex.prepare(s,u)
+	assert(m.evade==S.Reflex.SEEK and S.Reflex.destination(s,m)==goal)
+	b.reset_unit(u,s.tick)
+	assert(m.seat<0 and not m.movement.long_dash and m.evade==S.Reflex.CLEAR)
+	print("No sliding on a halt, short screened recovery beyond the marker ",team," PASS")
+
+func bend(team:int,axis:Vector2):
+	var s=fixture(team,1,true)
+	var u=s.units[0]
+	var b=s.behavior
+	var m=u.people[0]
+	u.mission.wing=-1
+	u.mission.command.forward=axis
+	u.mission.command.right=Vector2.DOWN
+	u.path=PackedVector2Array([O+Vector2.UP*12.])
+	m.at=O+Vector2.DOWN*3.
+	m.prev=m.at
+	var position=O+axis*14.+Vector2.DOWN*7.
+	wall(s,position,axis)
+	wall(s,O-axis*9.+Vector2.UP*9.,axis)
+	b.corner.index_slots(b)
+	assert(not s.Assault.corridor(u,position))
+	assert(b.preview(s,u,m,m.at,false,false,B.REFUGE)==position)
+	var peer=s.spawn(team,0,O+Vector2.DOWN*10.,1)
+	s.groups[team].append(peer)
+	assert(not b.preview(s,u,m,m.at,false,false,B.REFUGE).is_finite())
+	peer.pos=O+Vector2.DOWN*25.
+	assert(u.spread.alternative(s,u,m) and m.movement.inside_edge)
+	assert(b.adjust(s,u,m,O,0)==position and m.seat==0)
+	b.release(m)
+	assert(not m.movement.inside_edge)
+	print("Sideways route, frontal shelter and adjacent squad boundary ",team," PASS")
+
+func personal_gap(team:int,axis:Vector2):
+	var s=fixture(team,2,true)
+	var u=s.units[0]
+	var m=u.people[1]
+	var b=s.behavior
+	u.last_focus=O+axis*72.
+	u.link.other=u.last_focus
+	u.link.gap=65.
+	var landing=O+axis*21.
+	wall(s,landing,axis)
+	b.corner.index_slots(b)
+	# An unprotected long run is still disallowed. A man already
+	# five metres ahead can reach the very same shelter in one leg.
+	assert(not b.preview(s,u,m,m.at,false,false,B.REFUGE).is_finite())
+	m.at+=axis*5.
+	m.prev=m.at
+	assert(b.preview(s,u,m,m.at,false,false,B.REFUGE)==landing)
+	u.link.gap=50.
+	assert(not b.preview(s,u,m,m.at,false,false,B.REFUGE).is_finite())
+	u.link.gap=65.
+	s.grid.set_point_solid(s.cell(m.at+axis*6.))
+	assert(not b.preview(s,u,m,m.at,false,false,B.REFUGE).is_finite())
+	s.grid.set_point_solid(s.cell(m.at+axis*6.),false)
+	assert(u.spread.alternative(s,u,m))
+	assert(b.spots[m.seat]==landing and b.taken.size()==1)
+	assert(not b.preview(s,u,u.people[0],O,false,false,B.REFUGE).is_finite())
+	print("Personal distance, contact halt, blocked approach and competing claim ",team," PASS")
+
+func companion(team:int,axis:Vector2):
+	var s=fixture(team,3,true)
+	var b=s.behavior
+	var u=s.units[0]
+	var guard=u.people[0]
+	var runner=u.people[1]
+	u.last_focus=O+axis*90.
+	u.aiming=1
+	u.link.hold=true
+	guard.at=O+Vector2.DOWN*4.
+	guard.prev=guard.at
+	guard.mark=99
+	guard.aim_at=u.last_focus
+	guard.fired_at=u.last_focus
+	guard.lift=1.
+	guard.fired=s.tick
+	wall(s,O+axis*24.,axis)
+	b.corner.index_slots(b)
+	s.spacing.prepare(s)
+	assert(u.spread.alternative(s,u,runner) and runner.movement.long_dash)
+	var original=runner.seat
+	guard.fired_at+=Vector2.DOWN*32.
+	assert(not u.relay.cover_runner(s,u,[guard]))
+	guard.fired_at=u.last_focus
+	u.relay.update(s,u,true)
+	assert(u.relay.linking and guard.relay_role==S.Relay.SUPPORT)
+	assert(runner.relay_role==S.Relay.TRAVEL and runner.seat==original)
+	assert(runner.relay_point==b.spots[original] and b.taken.size()==1)
+	assert(u.people[2].relay_role==S.Relay.FREE)
+	# A shooter reloading before departure cannot authorise the dash.
+	guard.refill_left=3
+	s.tick+=1
+	u.relay.update(s,u,true)
+	assert(not u.relay.active and runner.seat<0 and b.taken.is_empty())
+	print("Cover the existing runner, matching sector and cancelled departure ",team," PASS")
+
+func last_opening(team:int,axis:Vector2):
+	var s=fixture(team,3,true)
+	var b=s.behavior
+	var u=s.units[0]
+	var m=u.people[1]
+	var gap=O+axis*6.
+	var spare=O+axis*9.+Vector2.DOWN*5.
+	wall(s,O,axis)
+	wall(s,gap,axis)
+	wall(s,spare,axis)
+	b.corner.index_slots(b)
+	b.occupy(m,0,O)
+	m.settled=true
+	u.people[0].at=gap+Vector2.UP*2.04
+	u.people[2].at=gap+Vector2.DOWN*2.04
+	s.spacing.prepare(s)
+	for actor in [u.people[0],u.people[2]]:s.spacing.claim(team,actor.identity,actor.at)
+	assert(s.Default.covered(s,m) and s.spacing.group_peer(s.spacing.goals[team],m.identity,gap)>=0)
+	assert(b.preview(s,u,m,gap,true)==spare)
+	b.taken[2]=true
+	assert(not b.preview(s,u,m,gap,true).is_finite() and m.seat==0 and m.settled)
+	b.release(m)
+	b.taken[0]=true
+	assert(b.choose(s,u,m,gap,true) and m.seat==1)
+	print("Keep a good post and leave the last safe opening to an exposed man ",team," PASS")
+
+func second_shelter(team:int,axis:Vector2):
+	var s=fixture(team,3,true)
+	var b=s.behavior
+	var u=s.units[0]
+	var m=u.people[0]
+	var buddy=u.people[1]
+	var guard=u.people[2]
+	var size=Vector2(.7,2.45)
+	guard.at=O-axis*4.-Vector2.DOWN*4.
+	guard.prev=guard.at
+	var near=O+axis*2.
+	b.add_front(s,near,-axis,"掩体",Rect2(near+axis*1.2-size*.5,size),{})
+	var next=O+axis*13.
+	wall(s,next,axis)
+	b.corner.index_slots(b)
+	var face=b.windows[0].front
+	b.occupy(buddy,face.slots[0],near-Vector2.DOWN*.61)
+	buddy.at=b.spots[buddy.seat]
+	buddy.prev=buddy.at
+	buddy.settled=true
+	m.near_from=u.last_focus
+	s.spacing.prepare(s)
+	assert(S.Reflex.seek(s,u,m) and m.parapet.temporary)
+	m.at=b.spots[m.seat]
+	m.prev=m.at
+	m.settled=true
+	m.barrier=1
+	s.spacing.prepare(s)
+	m.parapet.note_neighbour(s,u,m)
+	s.tick+=35
+	var obstacle=m.at.lerp(next,.5)
+	s.grid.set_point_solid(s.cell(obstacle))
+	s.sight.add(Rect2(obstacle-Vector2(.6,.75),Vector2(1.2,1.5)))
+	assert(not s.sight.clear(m.at,next))
+	assert(not b.preview(s,u,m,m.at,false,false,B.REFUGE).is_finite())
+	guard.mark=99
+	guard.lift=1.
+	guard.aim_at=u.last_focus
+	guard.fired_at=guard.aim_at
+	guard.fired=s.tick
+	assert(m.movement.backed(s,u,m,u.last_focus))
+	assert(m.parapet.adjust(s,u,m,u.last_focus) and b.spots[m.seat]==next)
+	assert(m.detour.size()>=2 and m.detour[-1]==next)
+	assert(not m.parapet.temporary and buddy.settled and b.taken.has(buddy.seat))
+	print("Covered detour from a crowded emergency stop ",team," PASS")
+
 func _initialize():
 	for team in 2:
 		var axis=Vector2.RIGHT if team==0 else Vector2.LEFT
@@ -528,4 +737,10 @@ func _initialize():
 		flank(team,axis)
 		watch(team,axis)
 		long_approach(team,axis)
+		interrupt(team,axis)
+		bend(team,axis)
+		personal_gap(team,axis)
+		companion(team,axis)
+		last_opening(team,axis)
+		second_shelter(team,axis)
 	quit()

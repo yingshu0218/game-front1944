@@ -151,6 +151,33 @@ func three_abreast(team:int):
 	assert(not other.parapet.adjust(s,u,other,focus))
 	print("One end opens a screened interval after a lull ",team," PASS")
 
+func middle_gap(team:int):
+	var s=Sim.new()
+	s.behavior=Behavior.new()
+	var b=s.behavior
+	var u=section(s,team,4)
+	var dir=Vector2.RIGHT if team==0 else Vector2.LEFT
+	wall(s,P,dir,8.6)
+	b.corner.index_slots(b)
+	var man=u.people[1]
+	posted(s,man,P)
+	posted(s,u.people[0],P+Vector2.UP*1.85)
+	posted(s,u.people[2],P+Vector2.UP*3.75)
+	posted(s,u.people[3],P+Vector2.DOWN*2.65)
+	s.tick=100
+	s.spacing.prepare(s)
+	assert(not man.parapet.adjust(s,u,man,u.last_focus))
+	# The far edge of this interval would squeeze the man on the right.
+	# A protected half-step leaves both neighbours room to go prone.
+	s.tick+=35
+	assert(man.parapet.adjust(s,u,man,u.last_focus))
+	var place=b.spots[man.seat]
+	assert(man.at==P and man.parapet.sliding and b.screens(man.seat,place,u.last_focus))
+	assert(s.spacing.room(team,man.identity,place)>=s.spacing.GROUP_SQ)
+	assert(place.distance_to(P)<.56 and place.distance_to(P)>=.24)
+	assert(b.taken.size()==4)
+	print("Room inside a continuous interval, no neighbour displaced ",team," PASS")
+
 func incoming_pair(team:int):
 	var s=Sim.new()
 	s.behavior=Behavior.new()
@@ -275,6 +302,7 @@ func _initialize():
 		reservations(team)
 		reopen(team)
 		three_abreast(team)
+		middle_gap(team)
 		incoming_pair(team)
 		handoff(team)
 		crisis(team)
