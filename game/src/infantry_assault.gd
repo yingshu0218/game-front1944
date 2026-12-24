@@ -36,6 +36,17 @@ static func corridor(u,p:Vector2)->bool:
 	if not wing(u) or u.mission.plan_state.turned or u.mission.command.depth(u.pos)>=6.:return true
 	return (p-u.pos).dot(u.mission.command.right)*u.mission.wing>=-5.
 
+# A flank is a route for the squad. An exposed member may shelter
+# just inside it, still on his side and closest to his own squad.
+static func local_refuge(s,u,m,p:Vector2)->bool:
+	var gap=u.pos.distance_squared_to(p)
+	if gap>100. or m.at.distance_squared_to(p)>144.:return false
+	if wing(u) and u.mission.command.width(p)*u.mission.wing<.0:return false
+	for peer in s.groups[u.team]:
+		if peer==u or peer.kind!=s.Roster.INF or peer.alive==0 or peer.aboard:continue
+		if peer.pos.distance_squared_to(p)<gap:return false
+	return true
+
 static func buffer(u,ordinary:float)->float:
 	if u.mission:
 		ordinary=u.mission.plan_state.spacing(u,ordinary)

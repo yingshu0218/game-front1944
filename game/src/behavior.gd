@@ -13,6 +13,7 @@ func low_cover(id:int)->bool:
 class Offer:
 	var point=Vector2.INF
 	var route=PackedVector2Array()
+	var slot=-1
 
 const Corner=preload("res://src/cover_corner.gd")
 var corner=Corner.new()
@@ -142,6 +143,8 @@ func screens(i:int,p:Vector2,focus:Vector2)->bool:
 # a direction when a character has lost sight during the transition.
 static func cover_focus(s,u,m)->Vector2:
 	if s.tick<m.notice_until:return m.notice_origin
+	var target=m.aim_at if m.aim_at.is_finite() else m.rival_pos
+	if s.Default.hold_sector(s,u,m,target):return u.link.other
 	if m.aim_at.is_finite():return m.aim_at
 	if m.rival_pos.is_finite():return m.rival_pos
 	if s.tick<m.shelter_until:return m.shelter_focus
@@ -332,7 +335,7 @@ func preview(s,u,m,q:Vector2,arrival=false,spreading=false,intent=NORMAL)->Vecto
 	find_cover(s,u,m,q,arrival,Vector2.INF,spreading,intent,offer)
 	return offer.point
 
-func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false,intent=NORMAL,offer=null):
+func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false,intent=NORMAL,offer=null,emergency=null):
 	var refuge=intent==REFUGE
 	var changing=refuge and m.settled and m.seat>=0
 	var relief=intent==REJOIN
@@ -346,6 +349,11 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 	if changing:reach=9.
 	if marching or joining:reach=MARCH_REACH
 	if from_point.is_finite():reach=8. if deployed and not m.pressure.pinned else 5.
+	var dash_risk=.0
+	if emergency!=null:
+		# At most a few extra strides, even if the whole squad is firing.
+		reach=minf(m.at.distance_to(emergency.point)+3.,11.)
+		dash_risk=m.movement.risk(s.tick,m.at,emergency.point)
 	if intent==ANGLE:reach=8.
 	if intent==OVERWATCH:reach=minf(reach,9. if u.aiming>=2 else 4.5)
 	var radius=COVER_REACH if deployed else (MARCH_REACH if marching or joining else sqrt(89.))
@@ -377,6 +385,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 	var limited=u.mission and u.mission.restrict_position(u,m) and not joining and intent!=ANGLE
 	var separate=organized and not limited and not from_point.is_finite() and not (u.mission and (u.mission.defending or u.mission.direct))
 	var bound=deployed and s.Default.attacking(u) and not from_point.is_finite()
+	var stranded=refuge and bound and not changing and m.motion.y>=.46 and s.Default.exposed(s,u,m)
 	# Initial scatter can reach the first hedge while the marker holds.
 	# A closer move requires an actual covering element in the relay.
 	var supported=bound and intent==COVER_BOUND
@@ -424,11 +433,17 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 				# group just left. Incoming rounds override this preference.
 				if joining:
 					if (p-m.at).dot(forward)<2. or p.distance_to(q)>m.at.distance_to(q)-1.5 or absf((p-m.at).cross(forward))>6.:continue
+				var fallback=false
 				if bound and not joining:
-					if not s.Assault.corridor(u,p):continue
+					var gain_here=(p-m.at).dot(forward)
+					if not s.Assault.corridor(u,p) or (refuge and gain_here< -3.):
+						if not stranded or not s.Assault.local_refuge(s,u,m,p):continue
+						# A short step back into the squad is allowed only
+						# from the open. No backing away along the approach.
+						if gain_here< -3. and (m.at.distance_squared_to(p)>36. or p.distance_squared_to(u.pos)>=m.at.distance_squared_to(u.pos)):continue
+						fallback=true
 					var depth=(p-anchor).dot(forward)
-					if depth< -6.8 and (not refuge or (p-m.at).dot(forward)<1.):continue
-					if refuge and (p-m.at).dot(forward)< -3.:continue
+					if depth< -6.8 and (not refuge or gain_here<1.):continue
 					# A long diagonal run can reach a flank. Do not let a
 					# single reservation outrun the whole supporting line.
 					if depth>(16. if supported or backed else 14.) and not u.link.breach:continue
@@ -443,6 +458,13 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 					if not (local and s.Default.local_screen(s,m,i,p)) and not (refuge and s.Default.guard_screen(s,u,m,i,p)):continue
 				var d=m.at.distance_squared_to(p)
 				if d>reach*reach or p.distance_squared_to(anchor)>radius*radius:continue
+				if emergency!=null:
+					# A continuous shelter can straddle the edge of a squad's
+					# approach. Allow its far end without changing the order.
+					var same=window!=null and windows.has(emergency.slot) and windows[emergency.slot].front==window.front
+					if not same and not s.Assault.corridor(u,p):continue
+					if m.movement.risk(s.tick,m.at,p)>maxf(1.,dash_risk):continue
+					if s.Default.local_watch(s,u) and not s.Default.nearby(m,p):continue
 				var edge=corner.exits.has(i)
 				var front=p.direction_to(focus) if focus.is_finite() else direction
 				if (organized or from_point.is_finite()) and focus.is_finite() and not screens(i,p,focus):continue
@@ -475,6 +497,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 				# to a formation marker. Break near ties by firing angle,
 				# spacing and the direction of the next bound.
 				var score=sqrt(d)+packing
+				if fallback:score+=REFUGE_REACH*2.
 				if bound and gain< -1.5:score+=(-gain-1.5)*.65
 				if local and d>s.Default.LOCAL_REACH**2:score+=4.
 				if selected>=0 and score>best+discount:continue
@@ -584,6 +607,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 					if busy:continue
 				selected=i
 				if offer!=null:
+					offer.slot=i
 					offer.point=p
 					offer.route=via
 				best=score
@@ -591,7 +615,13 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 
 func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false,intent=NORMAL):
 	var offer=Offer.new()
-	var selected=find_cover(s,u,m,q,arrival,from_point,spreading,intent,offer)
+	find_cover(s,u,m,q,arrival,from_point,spreading,intent,offer)
+	return reserve(s,u,m,offer,from_point,intent)
+
+# Selection and reservation run in the same soldier's turn. Comparing
+# two offers must not put a temporary claim on either firing position.
+func reserve(s,u,m,offer:Offer,from_point:Vector2,intent:int)->bool:
+	var selected=offer.slot
 	if selected>=0:
 		var focus=from_point if from_point.is_finite() else cover_focus(s,u,m)
 		var deployed=u.spread.deployed(s,u)

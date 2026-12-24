@@ -362,6 +362,22 @@ func relieve(s,u,m,origin:Vector2,reach:float)->int:
 		choice=tag
 	return choice
 
+# The closest report can be just off the end of a parapet. On a fresh
+# scan, prefer an equally close visible contact in the protected sector.
+# Actual incoming fire, a close assault and assigned fire take precedence.
+func screened_contact(s,u,m,origin:Vector2,p:Vector2,reach:float,salt:int,bearing:Vector2)->int:
+	if not m.settled or m.seat<0 or not u.auto or m.cover_mark!=NONE or m.cover_for>=0:return NONE
+	if u.mission and u.mission.direct:return NONE
+	var gap=origin.distance_to(p)
+	if gap<=18. or gap>CLOSE or s.behavior.faces(m,p):return NONE
+	if s.tick<m.notice_until and not s.behavior.faces(m,m.notice_origin):return NONE
+	var limit=minf(reach,minf(CLOSE,gap*1.2))
+	var tag=find_infantry(s,u.team,origin,limit,salt,m,bearing,m)
+	if tag==NONE:return NONE
+	var aim=point(s,u.team,tag,origin)
+	if not s.behavior.faces(m,aim) or not s.Assault.Command.channel(s,origin,aim,m.seat):return NONE
+	return tag
+
 func advance(s,u):
 	u.contact=u.shock>s.tick
 	u.range_now=-1.
@@ -423,7 +439,12 @@ func advance(s,u):
 					p=point(s,u.team,pick,origin)
 			var observer=m if m.settled and m.seat>=0 and u.auto else null
 			var bearing=Vector2.from_angle(m.heading) if m.lift>.76 and m.action.keep_line(s,u,m) else Vector2.ZERO
-			m.mark=pick if p.is_finite() and legal(s,origin,p,reach) else find_infantry(s,u.team,origin,reach,salt,observer,bearing,m)
+			if p.is_finite() and legal(s,origin,p,reach):
+				var sector=screened_contact(s,u,m,origin,p,reach,salt,bearing) if nearby and pick==m.rival else NONE
+				m.mark=sector if sector!=NONE else pick
+			else:m.mark=find_infantry(s,u.team,origin,reach,salt,observer,bearing,m)
+			if m.mark!=NONE and s.Default.guarding(u) and s.Default.hold_sector(s,u,m,point(s,u.team,m.mark,origin)):
+				m.mark=NONE
 			if m.mark==NONE:
 				m.next_scan=s.tick+(2+i%3 if nearby else 3+(i+u.id+s.tick)%5)
 			else:

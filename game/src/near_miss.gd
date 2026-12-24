@@ -118,12 +118,22 @@ static func under_cover(s,u,m)->bool:
 		m.evade_next=t+11+m.identity%5
 	return true
 
-# Keep the same short reaction radius. Try an unoccupied interval
-# before using a physically passable gap close to another soldier.
+# Compare the actual distance to the emergency gap with a spaced post.
+# Under heavy pressure, or within a few strides, keep the short dash.
 static func seek(s,u,m)->bool:
 	var b=s.behavior
 	if b.choose(s,u,m,m.at,false,m.near_from,false,b.DODGE):return true
-	return b.choose(s,u,m,m.at,false,m.near_from)
+	var gap=b.Offer.new()
+	var slot=b.find_cover(s,u,m,m.at,false,m.near_from,false,b.NORMAL,gap)
+	if slot<0:return false
+	var run=m.at.distance_to(gap.point)
+	if run>5. and m.pressure.value<s.Suppression.ALERT and not m.pressure.pinned and u.spread.deployed(s,u) and not (u.mission and u.mission.direct):
+		var wide=b.Offer.new()
+		if b.find_cover(s,u,m,m.at,false,m.near_from,false,b.DODGE,wide,gap)>=0:
+			return b.reserve(s,u,m,wide,m.near_from,b.DODGE)
+	if not b.reserve(s,u,m,gap,m.near_from,b.NORMAL):return false
+	m.parapet.temporary=true
+	return true
 
 func respond(s,u,m,i:int):
 	var t=s.tick
@@ -201,6 +211,7 @@ func prepare(s,u):
 			elif m.at.distance_squared_to(s.behavior.spots[m.seat])<m.arrival_sq(.16):
 				m.settled=true
 				s.behavior.count_arrived+=1
+				if m.parapet.temporary:m.parapet.note_neighbour(s,u,m)
 				start(m,HIDE,t,6+(u.id+i)%5)
 				m.evade_next=m.evade_until+8
 		if m.evade!=CLEAR and t>=m.evade_until:

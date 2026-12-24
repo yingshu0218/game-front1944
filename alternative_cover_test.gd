@@ -264,6 +264,196 @@ func obstruction(team:int,axis:Vector2):
 	assert(s.spacing.goals[team][m.identity]==b.spots[1])
 	print("Stalled route releases its reservation, suppression keeps it ",team," PASS")
 
+func packed(team:int,axis:Vector2,distance:float):
+	var s=fixture(team,3,false)
+	var u=s.units[0]
+	var m=u.people[0]
+	var buddy=u.people[1]
+	var b=s.behavior
+	var near=O+axis*distance
+	var size=Vector2(.7,2.45)
+	b.add_front(s,near,-axis,"沙袋",Rect2(near+axis*1.2-size*.5,size),{})
+	wall(s,O+axis*9.,axis)
+	b.corner.index_slots(b)
+	var f=b.windows[0].front
+	b.occupy(buddy,f.slots[0],near-Vector2.DOWN*.61)
+	buddy.at=b.spots[buddy.seat]
+	buddy.prev=buddy.at
+	buddy.settled=true
+	m.near_from=u.last_focus
+	s.spacing.prepare(s)
+	return s
+
+func dash(team:int,axis:Vector2):
+	var s=packed(team,axis,6.8)
+	var u=s.units[0]
+	var m=u.people[0]
+	var b=s.behavior
+	var buddy=u.people[1]
+	var wide=b.spots.size()-1
+	var old=buddy.seat
+	assert(S.Reflex.seek(s,u,m))
+	assert(m.seat==wide and not m.parapet.temporary)
+	assert(b.taken.size()==2 and b.taken.has(old))
+	assert(s.spacing.goals[team][m.identity]==b.spots[wide])
+	b.release(m)
+	m.movement.impact=O+axis*8.8
+	m.movement.impact_tick=s.tick
+	assert(S.Reflex.seek(s,u,m) and m.parapet.temporary and m.seat!=wide)
+	assert(not b.taken.has(wide) and buddy.seat==old)
+	b.release(m)
+	assert(not m.parapet.temporary)
+	m.movement.impact_tick=-100
+	m.pressure.add(s.tick,40.)
+	assert(S.Reflex.seek(s,u,m) and m.parapet.temporary)
+	b.release(m)
+	m.pressure.clear()
+	s.sight.add(Rect2(O+axis*8.-Vector2.ONE*.3,Vector2.ONE*.6))
+	assert(S.Reflex.seek(s,u,m) and m.seat!=wide)
+	print("Compare the emergency gap with a clear, safe and spaced dash ",team," PASS")
+
+func transfer(team:int,axis:Vector2):
+	var s=packed(team,axis,2.)
+	var u=s.units[0]
+	var b=s.behavior
+	var m=u.people[0]
+	var buddy=u.people[1]
+	var guard=u.people[2]
+	var wide=b.spots.size()-1
+	assert(S.Reflex.seek(s,u,m) and m.parapet.temporary and m.seat!=wide)
+	var old=m.seat
+	m.at=b.spots[old]
+	m.prev=m.at
+	m.settled=true
+	m.barrier=1
+	m.relay_role=s.Relay.SUPPORT
+	m.relay_stop=6
+	m.relay_point=m.at
+	s.spacing.prepare(s)
+	m.parapet.note_neighbour(s,u,m)
+	s.tick+=14
+	assert(not m.parapet.adjust(s,u,m,u.last_focus) and m.seat==old)
+	s.tick+=4
+	guard.mark=99
+	guard.lift=1.
+	guard.aim_at=u.last_focus
+	guard.fired_at=guard.aim_at
+	guard.fired=s.tick
+	m.mark=99
+	m.sequence_left=s.Gear.TRAIN[m.kit]-1
+	assert(s.Relay.in_burst(s,m))
+	assert(not m.parapet.adjust(s,u,m,u.last_focus) and m.seat==old)
+	s.tick+=4
+	m.sequence_left=0
+	m.pressure.add(s.tick,40.)
+	assert(not m.parapet.adjust(s,u,m,u.last_focus))
+	m.pressure.clear()
+	s.tick+=4
+	assert(m.parapet.adjust(s,u,m,u.last_focus))
+	assert(m.relay_role==s.Relay.SUPPORT and m.relay_point==b.spots[wide] and m.relay_stop==0)
+	assert(not b.taken.has(old) and m.seat==wide and not m.parapet.temporary)
+	assert(buddy.settled and b.taken.has(buddy.seat) and not s.Default.can_act(s,u,m,.0))
+	print("Temporary gap, actual covering shot, burst, pressure and handover ",team," PASS")
+
+func sector(team:int,axis:Vector2):
+	var s=fixture(team,1,false)
+	var u=s.units[0]
+	var m=u.people[0]
+	var b=s.behavior
+	wall(s,O,axis)
+	b.corner.index_slots(b)
+	assert(b.choose(s,u,m,O) and m.seat==0)
+	m.settled=true
+	var enemy=s.units[1]
+	enemy.waiting=false
+	enemy.people.resize(2)
+	var side=enemy.people[0]
+	var front=enemy.people[1]
+	front.at=O+axis*31.
+	side.at=O+Vector2.DOWN*27.
+	enemy.pos=side.at.lerp(front.at,.5)
+	s.refresh_numbers()
+	s.contact_system.prepare(s)
+	var c=s.contact_system
+	assert(not b.faces(m,side.at) and b.faces(m,front.at))
+	assert(c.screened_contact(s,u,m,O,side.at,90.,0,axis)==front.identity)
+	assert(c.screened_contact(s,u,m,O,O+Vector2.DOWN*14.,90.,0,axis)==c.NONE)
+	m.notice_until=s.tick+8
+	m.notice_origin=side.at
+	assert(c.screened_contact(s,u,m,O,side.at,90.,0,axis)==c.NONE)
+	m.notice_until=-1
+	m.cover_for=8
+	assert(c.screened_contact(s,u,m,O,side.at,90.,0,axis)==c.NONE)
+	m.cover_for=-1
+	front.at=O+axis*35.
+	assert(c.screened_contact(s,u,m,O,side.at,90.,0,axis)==c.NONE)
+	assert(b.taken.has(0) and m.settled)
+	print("Covered sightline, comparable ranges, close danger and assigned fire ",team," PASS")
+
+func flank(team:int,axis:Vector2):
+	var s=fixture(team,1,true)
+	var b=s.behavior
+	var u=s.units[0]
+	var m=u.people[0]
+	u.mission.wing=-1
+	u.mission.command.forward=axis
+	u.mission.command.right=Vector2.DOWN
+	u.mission.command.target=O+axis*60.+Vector2.DOWN*12.
+	var post=O+axis*3.+Vector2.DOWN*6.
+	wall(s,post,axis)
+	wall(s,O+axis*12.,axis)
+	b.corner.index_slots(b)
+	assert(not s.Assault.corridor(u,post))
+	m.motion.y=1.
+	assert(b.preview(s,u,m,O,false,false,b.REFUGE)==b.spots[1])
+	b.taken[1]=true
+	assert(not b.preview(s,u,m,O).is_finite())
+	assert(b.preview(s,u,m,O,false,false,b.REFUGE)==post)
+	m.motion.y=.0
+	assert(not b.preview(s,u,m,O,false,false,b.REFUGE).is_finite())
+	m.motion.y=1.
+	u.mission.command.target.y=O.y+4.
+	assert(not b.preview(s,u,m,O,false,false,b.REFUGE).is_finite())
+	u.mission.command.target.y=O.y+12.
+	var peers=s.spawn(team,0,post-axis*3.,1)
+	s.groups[team].append(peers)
+	assert(not b.preview(s,u,m,O,false,false,b.REFUGE).is_finite())
+	peers.pos=O-axis*30.
+	assert(u.spread.alternative(s,u,m) and m.seat==0)
+	assert(s.spacing.goals[team][m.identity]==post and u.mission.wing==-1)
+	print("Local shelter only when stranded, no crossing into the next squad ",team," PASS")
+
+func watch(team:int,axis:Vector2):
+	var s=fixture(team,1,false)
+	var b=s.behavior
+	var u=s.units[0]
+	var m=u.people[0]
+	assert(s.set_objective([u],O,team,false,true)==1)
+	var close=O+axis*28.
+	var side=O+Vector2.DOWN*55.
+	u.link.other=close
+	wall(s,O,axis)
+	b.corner.index_slots(b)
+	b.occupy(m,0,O)
+	m.settled=true
+	m.aim_at=side
+	assert(b.faces(m,close) and not b.faces(m,side))
+	assert(b.cover_focus(s,u,m)==close)
+	for i in 6:
+		b.reconsider(s,u)
+		s.tick+=1
+	assert(m.seat==0 and not s.Default.can_act(s,u,m,.0))
+	m.aim_at=O+Vector2.DOWN*21.
+	assert(b.cover_focus(s,u,m)==m.aim_at)
+	m.aim_at=side
+	m.notice_origin=side
+	m.notice_until=s.tick+12
+	for i in 4:
+		b.reconsider(s,u)
+		s.tick+=1
+	assert(m.seat<0 and u.mission.defending and b.cover_focus(s,u,m)==side)
+	print("Watch a reported approach, no blind shot, react to real flank fire ",team," PASS")
+
 func _initialize():
 	for team in 2:
 		var axis=Vector2.RIGHT if team==0 else Vector2.LEFT
@@ -275,4 +465,9 @@ func _initialize():
 		edge(team,axis)
 		dodge(team,axis)
 		obstruction(team,axis)
+		dash(team,axis)
+		transfer(team,axis)
+		sector(team,axis)
+		flank(team,axis)
+		watch(team,axis)
 	quit()

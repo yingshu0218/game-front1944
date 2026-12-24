@@ -8,6 +8,18 @@ const MAX_GAP_SQ=1.17
 static func guarding(u)->bool:
 	return u.mission!=null and u.mission.defending
 
+# A far crossing contact alone should not draw a sentry away from
+# a nearer approach observed by his squad. This report is for cover
+# selection only. The shooter still needs his own line of sight.
+static func hold_sector(s,u,m,target:Vector2)->bool:
+	if not m.settled or m.seat<0 or not guarding(u) or not u.auto or not target.is_finite():return false
+	if s.tick<m.notice_until or m.cover_for>=0 or m.cover_mark>=0 or s.Relay.in_burst(s,m):return false
+	var front=u.link.other
+	if not front.is_finite() or not u.mission.contains(m.at):return false
+	var gap=m.at.distance_to(target)
+	if gap<=s.Contact.CLOSE or m.at.distance_to(front)+8.>=gap:return false
+	return s.behavior.faces(m,front) and not s.behavior.faces(m,target)
+
 static func attacking(u)->bool:
 	return u.auto and u.mission and not u.mission.direct and not u.mission.defending and not u.mission.entered and u.retreat<=0. and u.order not in ["撤回","重整"]
 

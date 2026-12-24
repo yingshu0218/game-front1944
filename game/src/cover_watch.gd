@@ -11,8 +11,10 @@ var moves=0
 var neighbour=-1
 var close_since=-1
 var next_check=0
+var temporary=false
 
 func leave():
+	temporary=false
 	neighbour=-1
 	close_since=-1
 	pause_until=-1
@@ -57,17 +59,26 @@ static func lane(s,p:Vector2,focus:Vector2,id:int)->bool:
 
 # Reopen space after an emergency. Wait for the same pair to stay put
 # and for a lull. A claimed destination immediately retires the old post.
-func crowded(s,u,m)->bool:
-	if s.tick<next_check:return false
-	next_check=s.tick+5
+func note_neighbour(s,u,m):
 	var peer=s.spacing.close_post(u.team,m.identity,m.at)
 	if peer!=neighbour:
 		neighbour=peer
 		close_since=s.tick
-		return false
-	if peer<0 or s.tick-close_since<15 or s.tick<u.shift_after:return false
+
+func crowded(s,u,m)->bool:
+	if s.tick<next_check:return false
+	next_check=s.tick+(3 if temporary else 5)
+	note_neighbour(s,u,m)
+	if neighbour<0 or s.tick-close_since<(8 if temporary else 15) or s.tick<u.shift_after:return false
 	if m.decision.gun or m.cover_for>=0 or m.cast!=null or m.refilling or s.Relay.in_burst(s,m) or s.tick-m.fired<10:return false
 	return true
+
+func handoff(s,u,m):
+	u.shift_after=s.tick+15
+	if m.relay_role==s.Relay.SUPPORT:
+		m.relay_point=s.behavior.spots[m.seat]
+		m.relay_stop=0
+		u.spread.next_support=s.tick+12
 
 # Look a short distance along this same continuous front. The whole
 # trip must be screened, on foot and clear of neighbours.
@@ -76,13 +87,16 @@ func adjust(s,u,m,focus:Vector2)->bool:
 	if not m.settled or s.tick<next_move:return false
 	if not b.windows.has(m.seat) or not b.bounds.has(m.seat) or not focus.is_finite():return false
 	if not u.auto or u.waiting or u.retreat>0. or u.dug or u.entrench>0. or (u.mission and u.mission.direct):return false
-	if m.relay_role!=s.Relay.FREE or m.preference!=s.Pose.FREE or u.stance!=s.Pose.FREE or m.bypass or m.spread_until>s.tick:return false
+	var support=m.relay_role==s.Relay.SUPPORT and temporary
+	if not support and m.relay_role!=s.Relay.FREE:return false
+	if m.preference!=s.Pose.FREE or u.stance!=s.Pose.FREE or m.bypass or m.spread_until>s.tick:return false
 	if b.Corner.withdrawing(s,m) or m.ammo<=0 or m.hand or m.job or m.avoiding() or m.pressure.value>=s.Suppression.ALERT:return false
 	var opening=crowded(s,u,m)
+	if support and (not opening or s.tick<u.spread.next_support or not m.movement.backed(s,u,m,focus)):return false
 	if not opening and (not checking or m.rise>.26 or s.tick>=pause_until or not u.path.is_empty() or committed(s,m)):return false
 	if m.at.distance_squared_to(focus)>s.Gear.REACH[m.kit]**2 or not b.screens(m.seat,m.at,focus):return false
 	checking=false
-	next_move=s.tick+13
+	next_move=s.tick+(5 if temporary and opening else 13)
 	if not opening and lane(s,m.at,focus,m.seat):return false
 	var face=b.windows[m.seat].front
 	var radius=m.collision_radius()
@@ -120,10 +134,10 @@ func adjust(s,u,m,focus:Vector2)->bool:
 	if slot<0:
 		# A narrow emergency position may have no room to slide. Keep
 		# it until another reachable screen with a firing lane is booked.
-		if not opening or s.tick-close_since<30 or not s.Default.engaged(s,u):return false
+		if not opening or s.tick-close_since<(10 if temporary else 30) or not s.Default.engaged(s,u):return false
 		if s.tick-m.fired<20 and not m.movement.backed(s,u,m,focus):return false
 		if not b.choose(s,u,m,m.at,false,Vector2.INF,false,b.REFUGE):return false
-		u.shift_after=s.tick+15
+		handoff(s,u,m)
 		next_move=s.tick+64
 		return true
 	b.release(m)
@@ -138,7 +152,7 @@ func adjust(s,u,m,focus:Vector2)->bool:
 	s.spacing.claim(u.team,m.identity,dest)
 	s.contact_system.release(m,s.tick+1)
 	sliding=true
-	if opening:u.shift_after=s.tick+15
+	if opening:handoff(s,u,m)
 	next_move=s.tick+64
 	moves+=1
 	return true
