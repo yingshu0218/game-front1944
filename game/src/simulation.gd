@@ -34,6 +34,9 @@ var sight=preload("res://src/sight.gd").new()
 # Each map has one objective. The four stable entries per
 # side double as camera targets even if a whole squad is incapacitated.
 const STEP=.1
+const Opening=preload("res://src/opening_march.gd")
+var opening=null
+var attack_tick:=0
 const HALF=Vector2(144,108)
 const POSTS=[Vector2.ZERO]
 const Assault=preload("res://src/infantry_assault.gd")
@@ -565,7 +568,8 @@ func nearest(p):
 		if best.is_finite(): return best
 	return Vector2.ZERO
 
-func start(seed_value:int=194407):
+# Callers studying an engagement can still deploy directly on the line.
+func start(seed_value:int=194407,approach_metres:float=.0):
 	assert(units.is_empty())
 	rng.seed=seed_value
 	for team in 2:
@@ -577,12 +581,22 @@ func start(seed_value:int=194407):
 	refresh_numbers()
 	owner[0]=1
 	control[0]=-1.
-	set_objective(groups[0],POSTS[0],0)
+	if approach_metres<=.0:set_objective(groups[0],POSTS[0],0)
 	for lane in 3:Works.deploy(self,groups[1][lane])
+	if approach_metres>.0:
+		opening=Opening.new()
+		opening.deploy(self,approach_metres)
 	for team in 2:groups[team][3].decision=0
 	contact_system.prepare(self)
 	count_heads(0)
 	events.clear()
+
+func launch_attack():
+	if not opening:return
+	opening.finish(self)
+	opening=null
+	attack_tick=tick
+	set_objective(groups[Roster.US],POSTS[0],Roster.US)
 
 func spawn(team,kind,p,lane,amount=0):
 	if amount<=0:amount=Roster.size_of(team,kind)
@@ -704,6 +718,7 @@ func clear_objective(u):
 # shelter, reflex animation or current care assignment.
 func stand_by(u,issuer:int)->bool:
 	if not units.has(u) or u.team!=issuer or u.kind!=Roster.INF or u.aboard or u.alive<=0:return false
+	if opening:launch_attack()
 	clear_objective(u)
 	u.relay.reset(u,tick)
 	u.auto=true
@@ -739,6 +754,8 @@ func set_objective(group,p:Vector2,issuer:int=0,point_order=false,defending=fals
 	for u in group:
 		if u.team!=issuer or u.aboard or u.alive<=0 or not units.has(u):continue
 		if u.kind==Roster.AID:continue
+		# Give a manual order the last word, even during the march.
+		if opening:launch_attack()
 		var task=AreaOrder.new()
 		task.setup(self,p)
 		if defending:task.guard(self,p)
@@ -972,7 +989,8 @@ func follow(u,m,index):
 		# Keep the clear patch chosen during the scatter. Do not immediately
 		# undo that spacing by returning to the old marching formation.
 		q=m.at
-	if evading:q=Reflex.destination(self,m)
+	if opening:q=opening.point(u,m)
+	elif evading:q=Reflex.destination(self,m)
 	elif spreading:
 		m.tracking_step=false
 		m.on_route=false
@@ -1096,11 +1114,12 @@ func follow(u,m,index):
 			speed*=1.-.54*m.motion.x
 			if m.motion.y>.32:speed=0.
 		elif to_goal>.0 and not Default.seeking(m):speed=minf(speed,1.95)
-	if to_goal<m.arrival_sq(.027) and not carrying and (evading or not m.slot.is_zero_approx()):
+	if to_goal<(.0001 if opening else m.arrival_sq(.027)) and not carrying and (evading or not m.slot.is_zero_approx()):
 		q=m.at
 		m.speed=0.
 	else:
 		var desired=minf(speed,1.8+to_goal*3.)
+		if opening:desired=minf(2.76*m.stamina,maxf(desired,Opening.PACE))
 		if not carrying and not attending and not m.helping and not m.yielding:
 			var corner=absf(angle_difference(m.heading,(q-m.at).angle()))
 			if m.tracking_step:
@@ -1138,7 +1157,7 @@ func follow(u,m,index):
 		m.face=m.edge_view.angle()
 	if m.parapet.sliding and m.seat>=0:m.face=(-behavior.normals[m.seat]).angle()
 	var moving=m.at.distance_squared_to(m.prev)>.001
-	m.energy=clampf(m.energy+(.009 if not moving else -.0029/m.stamina),.17,1.)
+	if not opening:m.energy=clampf(m.energy+(.009 if not moving else -.0029/m.stamina),.17,1.)
 	var kneel=attending or stressed or evading or m.settled or u.dug or u.entrench>0. or (u.shock>tick and m.nerve<1.1) or (u.contact and (m.nerve<1.02 or m.cover or m.seek_after>=0))
 	var working=attending or u.entrench>0.
 	if working:m.work_kind=1 if attending else 2
@@ -1387,8 +1406,14 @@ func capture():
 func step():
 	if winner>=0:return
 	tick+=1
-	age=tick*STEP
 	occupied.clear()
+	if opening:
+		opening.advance(self)
+		move_people()
+		contact_system.prepare(self)
+		if opening.remaining<=.001:launch_attack()
+		return
+	age=(tick-attack_tick)*STEP
 	for u in units:
 		for m in u.people:m.pressure.recover(self,u,m)
 	grenades.advance(self)
@@ -1408,23 +1433,7 @@ func step():
 			if u.relay.active:u.relay.reset(u,tick)
 			continue
 		march(u)
-	traffic.begin(self)
-	for u in units:
-		if u.aboard:continue
-		for j in u.people.size():
-			var member=u.people[j]
-			follow(u,member,j)
-			traffic.admit(self,u,member)
-	traffic.solve(self)
-	for m in traffic.people:
-		walls.constrain(self,m)
-		if m.edge:behavior.corner.limit_lean(self,m)
-	for u in units:
-		if u.aboard:continue
-		for j in u.people.size():
-			var member=u.people[j]
-			if not member.lost or member.fall>tick:Pose.sample(self,u,member,j)
-		if u.total()>0:recover(u)
+	move_people()
 	relief.finish(self)
 	contact_system.prepare(self)
 	var first_event=events.size()
@@ -1452,6 +1461,27 @@ func step():
 		if u.mission:u.mission.observe(self,u)
 	while dispatch.size()>3 or not dispatch.is_empty() and age-dispatch[0][1]>7.:dispatch.pop_front()
 	finish_if_ready()
+
+func move_people():
+	traffic.begin(self)
+	for u in units:
+		if u.aboard or (opening and u.team!=Roster.US):continue
+		for j in u.people.size():
+			var member=u.people[j]
+			follow(u,member,j)
+			traffic.admit(self,u,member)
+	traffic.solve(self)
+	for m in traffic.people:
+		walls.constrain(self,m)
+		if m.edge:behavior.corner.limit_lean(self,m)
+	for u in units:
+		if u.aboard:continue
+		for j in u.people.size():
+			var member=u.people[j]
+			if not member.lost or member.fall>tick:
+				Pose.sample(self,u,member,j)
+				if opening and u.kind==Roster.INF:member.action.sample(self,u,member,j)
+		if not opening and u.total()>0:recover(u)
 
 func finish_if_ready():
 	var remaining=[0,0]

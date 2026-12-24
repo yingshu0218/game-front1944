@@ -108,6 +108,7 @@ static func apply(s,team,ids,operation,point=Vector2.INF,defending=false):
 			if point.is_finite():s.set_objective([whole],point,team,true,defending)
 			return [whole]
 		parties.append(everyone.duplicate())
+	if s.opening:s.launch_attack()
 	var affected=[]
 	var result=[]
 	var inherited={}

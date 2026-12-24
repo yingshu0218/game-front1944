@@ -223,7 +223,7 @@ func prepare():
 	current_job=null
 	last_job_at=-100
 	s=Match.new(scenario)
-	s.start(runner)
+	s.start(runner,Match.Opening.DISTANCE)
 	f.direct=Vector2.ZERO
 	f.reset(s)
 
@@ -510,7 +510,7 @@ func regroup(ids,operation,point=Vector2.INF,defending=false):
 	return true
 
 func assign(point,objective=false,defending=false):
-	if not point.is_finite() or absf(point.x)>MAX_ORDER.x or absf(point.y)>MAX_ORDER.y:
+	if not point.is_finite() or point.x< -Match.HALF.x+2. or point.x>MAX_ORDER.x or absf(point.y)>MAX_ORDER.y:
 		notify_user("请在"+s.site.TARGET+"附近指定目标")
 		return
 	if panel.opened and panel.picked.is_empty() and not objective:
@@ -631,7 +631,7 @@ func step_once():
 		clean=false
 
 func paint(dt,alpha,camera_delta=-1.):
-	field_audio.sync_clock(maxf(.0,s.age-(1.-alpha)*s.STEP),SPEEDS[speed])
+	field_audio.sync_clock(maxf(.0,(s.tick-1.+alpha)*s.STEP),SPEEDS[speed])
 	render_events()
 	s.events.clear()
 	f.simulate_fx(dt)
@@ -774,22 +774,27 @@ func check_install():
 	var ok=menu and s.initial==[38,29] and s.units.size()==8
 	ok=ok and ui.cards.size()==Match.Roster.BAG and ui.cards.all(func(pic):return pic is Texture2D and pic.get_width()>0)
 	handle("play")
-	for i in 150:_process(.1)
-	ok=ok and s.tick==150 and s.reflex.landings>0
+	var start_x=unit().pos.x
+	for i in 50:_process(.1)
+	ok=ok and s.opening!=null and unit().pos.x>start_x+6. and s.age==.0 and s.contact_system.rounds==[0,0]
 	handle("squad")
 	_process(.1)
-	ok=ok and view==SQUAD and f.track_unit==unit() and s.tick==151
+	ok=ok and view==SQUAD and f.track_unit==unit() and s.tick==51 and f.focus.x< -100.
 	handle("person")
 	_process(.1)
-	ok=ok and individual and f.actor!=null
+	ok=ok and individual and f.actor!=null and absf(f.focus.x-f.actor.at.x)<1.
 	handle("care")
 	_process(.1)
-	ok=ok and view==CARE and s.tick==153
+	ok=ok and view==CARE and s.tick==53
 	handle("step")
-	ok=ok and paused and s.tick==154
+	ok=ok and paused and s.tick==54
+	handle("pause")
+	handle("wide")
+	for i in 170:_process(.1)
+	ok=ok and not s.opening and s.reflex.landings>0 and s.age>0. and s.age<10.
 	handle("restart")
 	handle("yes")
-	ok=ok and s.tick==0 and not menu and s.units.size()==8
+	ok=ok and s.tick==0 and not menu and s.units.size()==8 and s.opening!=null and unit().pos.x==start_x
 	handle("gear")
 	ok=ok and individual and f.actor.kit<Match.Roster.BAG
 	handle("formation")
@@ -806,10 +811,14 @@ func check_install():
 	ok=ok and menu and s.scenario==Match.RIDGE and f.ridge.visible and s.tick==0
 	handle(keyboard(KEY_ENTER))
 	for i in 64:_process(.1)
-	ok=ok and not menu and s.tick==64 and s.reflex.landings>0
+	ok=ok and not menu and s.tick==64 and s.opening!=null and s.reflex.landings==0
+	for i in 160:_process(.1)
+	ok=ok and not s.opening and s.reflex.landings>0
 	handle("restart")
 	handle("yes")
 	ok=ok and s.scenario==Match.RIDGE and s.tick==0 and s.units.size()==8
+	handle("guard")
+	ok=ok and not s.opening and unit().mission!=null and unit().mission.defending
 	handle("home")
 	handle("yes")
 	handle(keyboard(KEY_1))

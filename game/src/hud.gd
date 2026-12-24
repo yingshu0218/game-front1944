@@ -323,9 +323,13 @@ func header():
 		right(("%d/%d秒"%[int(points),int(Model.HOLD_TIME)]) if t==0 else "%s%d人"%[s.site.TARGET,s.heads[t][0]],a+174,37,13,WEAK)
 		box(Rect2(a,58,170,4),Color("3c4b4a"))
 		box(Rect2(a,58,170*clampf(points/(Model.HOLD_TIME if t==0 else Model.FIGHT_TIME),0.,1.),4),col)
-	mid(clock_text(ceilf(maxf(.0,Model.FIGHT_TIME-s.age))),center,35,24,IV,TALL)
 	var contested=s.heads[0][0]>0 and s.heads[1][0]>0
-	mid("争夺"+s.site.TARGET if contested or owner<0 else ["美军占领","德军驻守"][owner],center,60,14,GOLD if contested or owner<0 else SIDES[owner])
+	if s.opening:
+		mid("行军接近",center,35,18,IV,BOLD)
+		mid("距展开线 %d 米"%ceili(s.opening.remaining),center,60,14,SIDES[0])
+	else:
+		mid(clock_text(ceilf(maxf(.0,Model.FIGHT_TIME-s.age))),center,35,24,IV,TALL)
+		mid("争夺"+s.site.TARGET if contested or owner<0 else ["美军占领","德军驻守"][owner],center,60,14,GOLD if contested or owner<0 else SIDES[owner])
 	tab("speed",app.SPEED_TEXT[app.speed],Rect2(w-282,22,76,42))
 	tab("step","单步",Rect2(w-200,22,68,42))
 	tab("pause","继续" if app.paused else "暂停",Rect2(w-126,22,103,42),app.paused)
@@ -337,6 +341,7 @@ func state(u):
 	if u.people.is_empty():return "全员已派出"
 	if u.total()==0:return "已退出"
 	if u.alive==0:return "等待救护"
+	if app.s.opening and u.team==Org.US:return u.state
 	if u.kind==Org.AID:
 		for job in app.s.relief.jobs:
 			if job.squad==u:return job.title()
@@ -486,6 +491,9 @@ func readout():
 	elif u.kind==Org.AID:
 		text="待救护 %d     已救回 %d     转运 %d"%[s.injuries[u.team],s.rescued[u.team],s.relief.deliveries[u.team]+s.relief.secured[u.team]]
 		if not u.care and u.alive and is_finite(u.link.aid_gap):text+="     距步兵 %.0f"%u.link.aid_gap
+	elif s.opening and u.team==Org.US:
+		text="两列行军" if u.pos.distance_to(u.dest)>=Model.Opening.DEPLOY else "向两侧展开"
+		text+="    距展开线 %d 米    目标  %s"%[ceili(u.pos.distance_to(u.dest)),s.site.TARGET]
 	else:
 		text="避弹 %d     隐蔽 %d     掩护 %d     前进 %d"%[u.evading,u.sheltered,u.relay.support_count,maxi(0,u.relay.forward_count-u.relay.settled_count)]
 		if is_finite(u.link.gap) and u.alive:text+="     最近敌距 %.0f"%u.link.gap

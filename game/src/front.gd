@@ -67,6 +67,7 @@ var soil=MeshInstance3D.new()
 var village_ground
 var ridge_ground
 var ridge_data
+var forest_feet=PackedVector2Array()
 
 func prepare_materials(components,open_field:bool):
 	for component in components:
@@ -90,12 +91,14 @@ func select_terrain(s):
 	if field_battle and not ridge_ground:
 		var maker=preload("res://src/ridge_mesh.gd").new()
 		ridge.add_child(maker.build(s))
+		forest_feet=maker.forest_feet
 		ridge.add_child(preload("res://src/roadside.gd").build(s.roadside))
 		ridge.add_child(FieldMesh.new().build(s.site))
 		prepare_materials(ridge.get_children(),true)
 		ridge_ground=FieldMesh.terrain(s.site)
 		ridge_ground.surface_set_material(0,soil_mat)
 		ridge_data=ImageTexture.create_from_image(maker.soil)
+	if field_battle and s.opening:s.opening.index_trees(s,forest_feet)
 	village.visible=not field_battle
 	ridge.visible=field_battle
 	soil.mesh=ridge_ground if field_battle else village_ground
@@ -462,7 +465,7 @@ func set_view(dt):
 			env.fog_depth_begin=lerpf(195.,186.25,cinematic)
 			env.fog_depth_end=lerpf(340.,204.,cinematic)
 		focus+=direct.rotated(-yaw)*dt*zoom*.88
-		focus=focus.clamp(Vector2(-100,-48),Vector2(100,48))
+		focus=focus.clamp(Vector2(-Model.HALF.x+2.,-48),Vector2(100,48))
 	if zoom<21. or closeup:
 		closeup=zoom<21.
 		for mat in cutaways:
@@ -512,7 +515,7 @@ func sync_infantry(alpha):
 	last_radius=render_radius()
 	saved_alpha=alpha
 	detailed=zoom<22.
-	var stamp=maxf(0.,model.age-(1.-alpha)*model.STEP)
+	var stamp=maxf(0.,(model.tick-1.+alpha)*model.STEP)
 	battle_time=stamp+model.aftermath*model.STEP
 	tracks.begin(stamp,focus,zoom,lite)
 	ranks.sync(model,alpha,-1.,focus,last_radius+13.,minf(14. if lite else 18.,maxf(9.5,last_radius+3.8)) if detailed else 0.)

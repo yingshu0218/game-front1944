@@ -5,7 +5,7 @@ const Roster=preload("res://src/roster.gd")
 # Effective in-game firing limits in roster order. A weapon retains its
 # reach when its owner changes squads or operates independently.
 const FIELD=96.
-const REACH=[196.,204.,144.,104.,188.,236.,100.,228.,0.]
+const REACH=[168.,176.,124.,104.,160.,204.,100.,196.,0.]
 const TRAIN=[1,1,1,8,5,16,7,10,0]
 const CYCLE=[6,17,5,16,14,19,13,21,0]
 const JITTER=[1,2,1,1,1,1,1,1,0]

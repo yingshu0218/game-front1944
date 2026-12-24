@@ -7,6 +7,7 @@ const SIZE=1024
 const SCALE=SIZE/432.
 var soil=Image.create_empty(SIZE,SIZE,false,Image.FORMAT_RGBA8)
 var rng=RandomNumberGenerator.new()
+var forest_feet=PackedVector2Array()
 var tool=SurfaceTool.new()
 var cube=BoxMesh.new().get_mesh_arrays()
 
@@ -106,6 +107,7 @@ func crater(row:Vector3):
 		piece(Vector3(edge.x,Map.ground(edge),edge.y),size,Color("5d422e")*rng.randf_range(.48,1.19),rng.randf()*PI)
 
 func trunk(p:Vector2,forest:bool):
+	if forest:forest_feet.append(p)
 	var foot=Vector3(p.x,Map.ground(p),p.y)
 	var height=rng.randf_range(6.,15.) if forest else rng.randf_range(3.9,5.)
 	var bark=Color("45382c")*rng.randf_range(.71,1.22)
