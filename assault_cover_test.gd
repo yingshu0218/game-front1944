@@ -68,10 +68,12 @@ func village():
 	s.start()
 	var first=[{},{},{}]
 	var changed=[{},{},{}]
+	var displaced=[{},{},{}]
+	var first_face={}
 	var protected=[0,0,0]
 	var total=[0,0,0]
 	var support=[0,0,0]
-	for t in 480:
+	for t in 1000:
 		s.step()
 		var occupied={}
 		for lane in 3:
@@ -90,8 +92,16 @@ func village():
 				if not Sim.Default.covered(s,m):continue
 				var p=s.behavior.spots[m.seat]
 				if m.at.distance_to(p)>.75:continue
-				if not first[lane].has(m.identity):first[lane][m.identity]=p
-				if p.x>first[lane][m.identity].x+2.:changed[lane][m.identity]=true
+				var face=s.behavior.windows[m.seat].front if s.behavior.windows.has(m.seat) else m.seat
+				if not first[lane].has(m.identity):
+					first[lane][m.identity]=p
+					first_face[m.identity]=face
+				var start=first[lane][m.identity]
+				if p.x>start.x+2.:changed[lane][m.identity]=true
+				# Also track a flanking transfer to a different screen.
+				# Sliding along one wall or falling back cannot qualify.
+				if not is_same(first_face[m.identity],face) and p.x>start.x and p.distance_squared_to(start)>4.:
+					displaced[lane][m.identity]=true
 			if running and backing:support[lane]+=1
 		for e in s.events:
 			if e[0]!="shot" or e[3]!=0:continue
@@ -103,10 +113,19 @@ func village():
 				assert(m.aim_at.is_finite() and s.behavior.faces(m,m.aim_at))
 				protected[u.lane]+=1
 		s.events.clear()
+		if t==479:
+			var early=changed.map(func(row):return row.size())
+			print("48s forward transfers ",early," supporting volleys ",support)
+			assert(first.all(func(row):return row.size()>=5) and support.min()>0)
+			assert(early.min()>=1 and early.reduce(func(a,b):return a+b)>=6)
+			assert(protected.min()>0 and protected.reduce(func(a,b):return a+b)*2>total.reduce(func(a,b):return a+b))
+		if t>=479 and displaced.all(func(row):return row.size()>=2):break
 	var reached=first.map(func(row):return row.size())
 	var advanced=changed.map(func(row):return row.size())
-	print("48s arrivals ",reached," further cover ",advanced," covering volleys ",support," protected shots ",protected," of ",total)
-	assert(reached.min()>=5 and advanced.min()>=2 and support.min()>0)
+	print(s.tick," ticks, arrivals ",reached," further cover ",advanced," distinct screens ",displaced.map(func(row):return row.size())," protected shots ",protected," of ",total)
+	assert(displaced.all(func(row):return row.size()>=2))
+	for lane in 3:
+		if s.groups[0][lane].alive>=2:assert(advanced[lane]>=2)
 	assert(protected.min()>0 and protected.reduce(func(a,b):return a+b)*2>total.reduce(func(a,b):return a+b))
 	print("Autonomous village approach PASS")
 

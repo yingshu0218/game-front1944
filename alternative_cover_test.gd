@@ -454,6 +454,63 @@ func watch(team:int,axis:Vector2):
 	assert(m.seat<0 and u.mission.defending and b.cover_focus(s,u,m)==side)
 	print("Watch a reported approach, no blind shot, react to real flank fire ",team," PASS")
 
+func long_approach(team:int,axis:Vector2):
+	var s=fixture(team,7,true)
+	var u=s.units[0]
+	var b=s.behavior
+	var guard=u.people[5]
+	var runner=u.people[1]
+	u.last_focus=O+axis*93.
+	for offset in [0.,4.,-4.,8.]:wall(s,O+axis*24.+Vector2.DOWN*offset,axis)
+	b.corner.index_slots(b)
+	guard.mark=99
+	guard.aim_at=u.last_focus
+	guard.fired_at=u.last_focus
+	guard.lift=1.
+	guard.fired=s.tick-21
+	assert(not b.preview(s,u,runner,O,false,false,B.REFUGE).is_finite())
+	guard.fired=s.tick
+	assert(runner.movement.backed(s,u,runner,u.last_focus))
+	# A burst into another sector, a near threat, or a pinned runner
+	# cannot open the distant route.
+	guard.fired_at+=Vector2.DOWN*28.
+	assert(not b.preview(s,u,runner,O,false,false,B.REFUGE).is_finite())
+	guard.fired_at=u.last_focus
+	u.link.gap=45.
+	assert(not b.preview(s,u,runner,O,false,false,B.REFUGE).is_finite())
+	u.link.gap=INF
+	runner.pressure.pinned=true
+	assert(not b.preview(s,u,runner,O,false,false,B.REFUGE).is_finite())
+	runner.pressure.clear()
+	for actor in [runner,u.people[0],u.people[3]]:
+		assert(b.choose(s,u,actor,O,false,Vector2.INF,false,B.REFUGE))
+		assert(actor.movement.long_dash and actor.at==O and not actor.settled)
+		assert(b.spots[actor.seat].distance_squared_to(u.pos)<=b.reach_limit(s,u,actor))
+		assert(b.screens(actor.seat,b.spots[actor.seat],u.last_focus))
+	var fourth=u.people[6]
+	assert(not b.preview(s,u,fourth,O,false,false,B.REFUGE).is_finite())
+	var slot=runner.seat
+	runner.stride=.7
+	runner.near_from=u.last_focus
+	runner.near_peak=.4*runner.nerve
+	runner.notice_until=s.tick+12
+	s.reflex.respond(s,u,runner,1)
+	assert(runner.evade==S.Reflex.TUCK and runner.seat==slot and b.taken.has(slot))
+	runner.at=b.spots[runner.seat]
+	runner.settled=true
+	assert(b.preview(s,u,fourth,O,false,false,B.REFUGE).is_finite())
+	b.release(runner)
+	assert(not runner.movement.long_dash)
+	var side=u.people[3]
+	var released=side.seat
+	side.stride=.7
+	side.near_from=O+Vector2.DOWN*51.
+	side.near_peak=.4*side.nerve
+	side.notice_until=s.tick+12
+	s.reflex.respond(s,u,side,3)
+	assert(side.evade==S.Reflex.DUCK and side.seat<0 and not b.taken.has(released))
+	print("Distant shelter requires covering fire, reserves in small groups ",team," PASS")
+
 func _initialize():
 	for team in 2:
 		var axis=Vector2.RIGHT if team==0 else Vector2.LEFT
@@ -470,4 +527,5 @@ func _initialize():
 		sector(team,axis)
 		flank(team,axis)
 		watch(team,axis)
+		long_approach(team,axis)
 	quit()

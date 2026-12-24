@@ -294,7 +294,11 @@ static func coordinate(s,peers):
 		if not s.Assault.gun(s,m) or not s.Coordination.standing(m):continue
 		if m.settled and s.tick-m.fired<=20 and m.fired>0:cmd.supported_until=s.tick+64
 		cmd.base=cmd.supported_until>=s.tick
-	if c.guns>=2 and cmd.depth(c.center)<-40.:cmd.base=true
+	# A few rifles firing from the open at a distant contact do not
+	# constitute a fixed base. Keep the gun covering the first bound,
+	# but let the riflemen take their turns finding a protected line.
+	if c.guns>=2 and cmd.depth(c.center)<-40.:
+		if c.gap<=s.Coordination.RELEASE or center.sheltered*2>=center.alive:cmd.base=true
 	if cmd.base and cmd.can_relay(s,center,peers):cmd.base=false
 
 func answer(s,u,lead,side:int):

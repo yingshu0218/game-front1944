@@ -114,6 +114,68 @@ func reopen(team:int):
 	assert((Link.limit_step(s,u,peer,peer.at)-peer.at).dot(dir)>.0)
 	print("Staggered shift, preserved screen and exposed fallback ",team," PASS")
 
+func three_abreast(team:int):
+	var s=Sim.new()
+	s.behavior=Behavior.new()
+	var b=s.behavior
+	var u=section(s,team,3)
+	var dir=Vector2.RIGHT if team==0 else Vector2.LEFT
+	wall(s,P,dir,5.7)
+	b.corner.index_slots(b)
+	var center=u.people[0]
+	var outer=u.people[1]
+	var other=u.people[2]
+	posted(s,center,P)
+	posted(s,outer,P+Vector2.UP*1.9)
+	posted(s,other,P+Vector2.DOWN*1.9)
+	s.tick=100
+	s.spacing.prepare(s)
+	var old=outer.at
+	var middle=center.seat
+	var focus=u.last_focus
+	assert(s.spacing.close_post(team,center.identity,P)<0)
+	assert(s.spacing.close_post(team,outer.identity,old)==center.identity)
+	for m in u.people:assert(not m.parapet.adjust(s,u,m,focus))
+	s.tick+=20
+	outer.pressure.add(s.tick,41.)
+	assert(not outer.parapet.adjust(s,u,outer,focus))
+	outer.pressure.clear()
+	s.tick+=8
+	assert(outer.parapet.adjust(s,u,outer,focus))
+	var q=b.spots[outer.seat]
+	assert(outer.at==old and not outer.settled and outer.parapet.sliding)
+	assert(old.distance_to(q)<.7 and q.distance_squared_to(P)>=s.spacing.GROUP_SQ)
+	assert(b.screens(outer.seat,q,focus) and b.taken.size()==3)
+	assert(center.seat==middle and center.at==P and s.spacing.goals[team][outer.identity]==q)
+	assert(s.spacing.close_post(team,other.identity,other.at)<0)
+	assert(not other.parapet.adjust(s,u,other,focus))
+	print("One end opens a screened interval after a lull ",team," PASS")
+
+func incoming_pair(team:int):
+	var s=Sim.new()
+	s.behavior=Behavior.new()
+	var b=s.behavior
+	var u=section(s,team,1)
+	var other=section(s,team,2)
+	var m=u.people[0]
+	var dir=Vector2.RIGHT if team==0 else Vector2.LEFT
+	var close=P+dir*4.
+	var wide=P+dir*7.
+	for p in [close,wide]:
+		wall(s,p,dir,1.08)
+	b.corner.index_slots(b)
+	s.spacing.prepare(s)
+	for i in 2:
+		s.spacing.claim(team,other.people[i].identity,close+Vector2.DOWN*1.95*(i+1))
+	assert(s.spacing.group_peer(s.spacing.goals[team],m.identity,close)>=0)
+	assert(s.spacing.close_post(team,m.identity,close)<0)
+	assert(is_equal_approx(b.preview(s,u,m,P).x,wide.x))
+	# If that second wall fills, use the legal screened interval.
+	for id in b.windows:
+		if b.windows[id].front.center==wide:b.taken[id]=true
+	assert(b.choose(s,u,m,P) and b.windows[m.seat].front.center==close)
+	print("Prefer a second screen to extending another squad's incoming pair ",team," PASS")
+
 func handoff(team:int):
 	var s=Sim.new()
 	s.behavior=Behavior.new()
@@ -212,6 +274,8 @@ func _initialize():
 	for team in 2:
 		reservations(team)
 		reopen(team)
+		three_abreast(team)
+		incoming_pair(team)
 		handoff(team)
 		crisis(team)
 		survivors(team)

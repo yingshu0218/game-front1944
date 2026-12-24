@@ -136,7 +136,10 @@ func encounter():
 	var b=s.behavior
 	var peak=0
 	var seen={}
-	for tick in 46:
+	# The approach begins outside the first stone walls. Observe the
+	# complete crossing, then at least 46 ticks of actual occupation.
+	var arrived=-1
+	for tick in 1000:
 		s.step()
 		s.events.clear()
 		var groups={}
@@ -155,11 +158,13 @@ func encounter():
 					assert(peer.at.distance_to(m.at)>=peer.collision_radius()+m.collision_radius()-.001)
 				groups[f].append(m)
 				if b.source[m.seat]=="石墙旁":
+					if arrived<0:arrived=tick
 					assert(s.walls.by_slot.has(m.seat))
 					peak=maxi(peak,groups[f].size())
 					seen[m]=true
 		for face in groups:
 			for i in face.occupied:assert(occupied.has(i))
+		if arrived>=0 and tick-arrived>=46 and seen.size()>=2:break
 	print("Real village encounter, ",seen.size()," soldiers, peak settled behind one stone wall ",peak)
 	# Individual runs may distribute the men across several walls. The
 	# normal shared reservation is exercised in spacing_retreat_test.

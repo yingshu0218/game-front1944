@@ -11,6 +11,7 @@ func low_cover(id:int)->bool:
 	return bounds.has(id) or pits.has(id)
 
 class Offer:
+	var crossing=false
 	var point=Vector2.INF
 	var route=PackedVector2Array()
 	var slot=-1
@@ -322,10 +323,31 @@ const REFUGE_REACH=22.
 const MARCH_REACH=13.
 const COVER_REACH=17.
 const KEEP_COVER=19.
+const CROSSING_REACH=28.
+
+# Let a small element reserve the next screen across an open gap.
+# Count the runners until their feet arrive, even after a handoff.
+static func can_cross(s,u,m,focus:Vector2)->bool:
+	if m.seat>=0 or u.link.breach or u.mission.catch_up or not focus.is_finite():return false
+	# One scout reaching the stop line does not put the rear men
+	# at his range. They may close up to him, but never pass him.
+	var stop=s.Coordination.HOLD**2
+	if m.at.distance_squared_to(focus)<=stop or m.at.distance_squared_to(m.rival_pos)<=stop:return false
+	if u.link.gap<=s.Coordination.HOLD:
+		if not u.link.other.is_finite() or m.at.distance_squared_to(u.link.other)<=stop:return false
+	if m.decision.gun or m.pressure.value>=s.Suppression.ALERT or not m.decision.willing(s,m,true):return false
+	# A covering element with a single live weapon can only release
+	# one rifleman. Overlapping fire permits a pair or a third runner.
+	var available=mini(3,u.alive/2)
+	if u.link.hold:available=mini(available,maxi(1,u.link.guns-1))
+	for other in u.people:
+		if other.movement.long_dash and other.seat>=0 and not other.settled:available-=1
+	return available>0
 
 # A soldier can get to the next wall before the squad centre does. A
 # wider release radius keeps the assigned place during the last steps.
-static func reach_limit(s,u)->float:
+static func reach_limit(s,u,m=null)->float:
+	if m and m.movement.long_dash and s.Default.attacking(u):return (CROSSING_REACH+1.)**2
 	if u.spread.deployed(s,u):return KEEP_COVER*KEEP_COVER
 	return 15.*15. if s.Default.attacking(u) else 91.
 
@@ -358,9 +380,6 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 	if intent==OVERWATCH:reach=minf(reach,9. if u.aiming>=2 else 4.5)
 	var radius=COVER_REACH if deployed else (MARCH_REACH if marching or joining else sqrt(89.))
 	if refuge:radius=KEEP_COVER-.5
-	var extent=Vector2.ONE*(reach+Front.WINDOW)
-	var first=Vector2i(((m.at-extent)/BIN).floor())
-	var last=Vector2i(((m.at+extent)/BIN).floor())
 	var best=INF
 	var focus=from_point if from_point.is_finite() else cover_focus(s,u,m)
 	if refuge and not focus.is_finite():return -1
@@ -392,6 +411,13 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 	# A stranded rifleman can close to the normal covered stop line
 	# only behind an actual supporting shot. Entry remains a squad decision.
 	var backed=refuge and bound and m.movement.backed(s,u,m,focus)
+	var crossing=(supported or backed) and can_cross(s,u,m,focus) and (backed or m.movement.backed(s,u,m,focus))
+	if crossing:
+		reach=CROSSING_REACH
+		radius=CROSSING_REACH
+	var extent=Vector2.ONE*(reach+Front.WINDOW)
+	var first=Vector2i(((m.at-extent)/BIN).floor())
+	var last=Vector2i(((m.at+extent)/BIN).floor())
 	var buffer=s.Coordination.SCREENED_BOUND if supported else s.Coordination.BUFFER
 	if backed:buffer=s.Coordination.COVER_BUFFER
 	buffer=s.Assault.buffer(u,buffer)
@@ -446,7 +472,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 					if depth< -6.8 and (not refuge or gain_here<1.):continue
 					# A long diagonal run can reach a flank. Do not let a
 					# single reservation outrun the whole supporting line.
-					if depth>(16. if supported or backed else 14.) and not u.link.breach:continue
+					if depth>(16. if supported or backed else 14.) and not u.link.breach and not crossing:continue
 					# Let an exposed soldier search farther along his own
 					# flank when the nearest section is already occupied.
 					var lateral=11. if m.seat<0 and not arrival else 9.
@@ -561,6 +587,15 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 				elif pits.has(i):score-=.3
 				elif bounds.has(i):score-=.09
 				score+=normals[i].dot(front)*.14
+				# Prefer a short dash. Longer runs need a continuous path
+				# to a protected, unreserved landing.
+				var distant=crossing and (d>REFUGE_REACH**2 or p.distance_squared_to(u.pos)>KEEP_COVER**2 or (p-anchor).dot(forward)>16.)
+				if distant:
+					if p.distance_squared_to(focus)<s.Coordination.BUFFER**2:continue
+					if u.link.other.is_finite():
+						var halt=maxf(s.Coordination.BUFFER,u.link.gap-1.) if u.link.gap<=s.Coordination.HOLD else s.Coordination.BUFFER
+						if p.distance_squared_to(u.link.other)<halt*halt:continue
+					score+=6.
 				if selected>=0 and score>=best:continue
 				# Prefer a refuge that also masks an observed crossfire. A
 				# single usable front remains better than no protection.
@@ -569,6 +604,13 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 				var via=PackedVector2Array()
 				var clear=s.valid(m.at.lerp(p,.5)) and s.sight.clear(m.at,p)
 				if organized and clear:clear=s.valid(m.at.lerp(p,.25)) and s.valid(m.at.lerp(p,.75))
+				if distant:
+					for step in range(1,ceili(sqrt(d))):
+						var point=m.at.move_toward(p,step)
+						if not s.valid(point) or not s.walls.room_for_feet(point,body_radius):
+							clear=false
+							break
+					if not clear:continue
 				if not clear:
 					if changing or not (advance or refuge) or checks>=3 or d>(289. if refuge else 169.) or s.Relay.in_burst(s,m):continue
 					checks+=1
@@ -595,6 +637,11 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 					if not s.sight.clear(p,focus):score+=5.5
 					elif s.Assault.applies(s,u) and not u.mission.command.channel(s,p,focus,i):score+=6.
 				if score>=best:continue
+				# Keep the last safe gap available when there is no other
+				# shelter. Prefer another bay to completing a tight group.
+				if disperse and intent!=DODGE and s.spacing.group_peer(s.spacing.goals[u.team],m.identity,p)>=0:
+					score+=6.
+					if score>=best:continue
 				if window==null and s.occupied.has(Vector2i((p/.97).round())) and d>1.:continue
 				if organized:
 					var busy=false
@@ -607,6 +654,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 					if busy:continue
 				selected=i
 				if offer!=null:
+					offer.crossing=distant
 					offer.slot=i
 					offer.point=p
 					offer.route=via
@@ -633,6 +681,7 @@ func reserve(s,u,m,offer:Offer,from_point:Vector2,intent:int)->bool:
 		m.exposed_since=-1
 		occupy(m,selected,offer.point,m.preference==s.Pose.GROUND)
 		m.movement.rounding=intent==FOLLOW
+		m.movement.long_dash=offer.crossing
 		m.movement.screened_slot=selected if intent==COVER_BOUND else -1
 		m.approach_step=Vector2.ZERO
 		m.reversed_at=-100
@@ -719,7 +768,7 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 		return s.AidFollow.step(s,m)
 	var advancing=not u.path.is_empty()
 	var local=s.Default.local_watch(s,u)
-	var catch_up=not local and u.pos.distance_squared_to(m.at)>(reach_limit(s,u) if m.seat>=0 else (144. if u.spread.deployed(s,u) else 78.))
+	var catch_up=not local and u.pos.distance_squared_to(m.at)>(reach_limit(s,u,m) if m.seat>=0 else (144. if u.spread.deployed(s,u) else 78.))
 	var obey=advancing and (not u.auto or u.order in ["撤回","重整","赶往救护","返回队后"])
 	var free=not (obey or u.waiting or u.dug or u.entrench>0. or u.retreat>0 or m.job!=0 or m.down>.01)
 	if free and catch_up and s.Default.attacking(u) and not m.bypass and m.preference==s.Pose.FREE and m.at.distance_squared_to(q)>100.:
@@ -791,7 +840,7 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 		# A reservation timeout is for a failed approach. A posted shooter
 		# can wait for a real handoff while still within the formation.
 		var posted=m.settled and s.Default.attacking(u) and u.spread.deployed(s,u)
-		if (not local and p.distance_squared_to(u.pos)>reach_limit(s,u)) or (waiting and not posted and s.tick>=m.seat_until) or stale or lagging or outside or (waiting and behind_lane and not s.Relay.in_burst(s,m)):
+		if (not local and p.distance_squared_to(u.pos)>reach_limit(s,u,m)) or (waiting and not posted and s.tick>=m.seat_until) or stale or lagging or outside or (waiting and behind_lane and not s.Relay.in_burst(s,m)):
 			if m.movement.can_stage(s,u,m) and (lagging or behind_lane) and s.tick>=m.start_at:
 				if m.movement.wait_for_gap(s,u,m,q,false):return p
 				# Try one reachable intermediate shelter before an open

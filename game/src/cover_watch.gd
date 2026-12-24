@@ -101,11 +101,15 @@ func adjust(s,u,m,focus:Vector2)->bool:
 	var face=b.windows[m.seat].front
 	var radius=m.collision_radius()
 	var x=(m.at-face.center).dot(face.along)
+	# A normal interval can still leave the middle rifleman boxed in.
+	# Only the end man needs to move, often inside his current window.
+	var widen=opening and not temporary and m.at.distance_squared_to(s.spacing.posts[u.team][neighbour])>=s.spacing.CLOSE_SQ
+	var away=signf((m.at-s.spacing.posts[u.team][neighbour]).dot(face.along)) if widen else .0
 	var dest=Vector2.INF
 	var best=3.45
 	var slot=-1
 	for id in face.slots:
-		if b.taken.has(id) or b.corner.reserved.has(id):continue
+		if (b.taken.has(id) and not (widen and id==m.seat)) or b.corner.reserved.has(id):continue
 		var w=b.windows[id]
 		if w.lo>x+best or w.hi<x-best:continue
 		var span=face.span(w,radius,focus,m.seat)
@@ -113,11 +117,15 @@ func adjust(s,u,m,focus:Vector2)->bool:
 		var hi=minf(w.hi,span.y)
 		if lo>hi or x<span.x or x>span.y:continue
 		var y=(lo+hi)*.5
+		if widen:
+			y=hi if away>0. else lo
+			if (y-x)*away<.24:continue
 		var d=absf(y-x)
-		if d<.72 or d>=best:continue
+		if (not widen and d<.72) or d>=best:continue
 		var p=face.center+face.along*y
 		if u.mission and u.mission.contains(m.at)!=u.mission.contains(p):continue
-		if s.spacing.room(u.team,m.identity,p,false,radius)<b.Front.POST_GAP**2:continue
+		var gap=s.spacing.GROUP_SQ if widen else b.Front.POST_GAP**2
+		if s.spacing.room(u.team,m.identity,p,false,radius)<gap:continue
 		if not b.screens(id,p,focus) or not lane(s,p,focus,id) or not s.sight.clear(m.at,p):continue
 		if m.movement.risk(s.tick,m.at,p)>1.:continue
 		var clear=true
@@ -132,6 +140,7 @@ func adjust(s,u,m,focus:Vector2)->bool:
 		best=d
 		dest=p
 	if slot<0:
+		if widen:return false
 		# A narrow emergency position may have no room to slide. Keep
 		# it until another reachable screen with a firing lane is booked.
 		if not opening or s.tick-close_since<(10 if temporary else 30) or not s.Default.engaged(s,u):return false

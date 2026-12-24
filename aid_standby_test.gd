@@ -98,10 +98,12 @@ func single_call(s):
 func line_moved(s):
 	var u=s.groups[0][3]
 	var here=u.people[0].at
-	# Move only the supporting units, leaving terrain and orders untouched.
+	# Move the infantry to the same test line west of the objective.
+	# The longer approach now starts farther from that line.
+	var advance=-47.-s.site.ATTACK[1].x
 	for v in s.groups[0]:
 		if v.kind!=S.Roster.INF:continue
-		for m in v.people:m.at+=Vector2.RIGHT*25.
+		for m in v.people:m.at+=Vector2.RIGHT*advance
 	S.Coordination.survey(s)
 	Aid.plan(s,u)
 	var rear=Aid.Rear.new()

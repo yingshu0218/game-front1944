@@ -6,7 +6,7 @@ const Works=preload("res://src/fieldworks.gd")
 const TITLE="灰岭"
 const TARGET="中垒"
 const SECTORS=[Vector2(0,-23),Vector2(-4,0),Vector2(2,23)]
-const ATTACK=[Vector2(-76,-22),Vector2(-72,1),Vector2(-78,23),Vector2(-87,0)]
+const ATTACK=[Vector2(-94,-22),Vector2(-90,1),Vector2(-96,23),Vector2(-105,0)]
 const REAR=Vector2(13,3)
 const SECTIONS=[
 	Vector4(-5,-23,8.2,.52),Vector4(-2,-17.5,5.6,0),Vector4(1,-28.25,6.4,.52),

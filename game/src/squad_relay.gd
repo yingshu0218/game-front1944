@@ -211,8 +211,8 @@ func has_cover(s,u)->bool:
 
 # Reserve the next piece of cover before a rifleman vacates his wall.
 # The nearest available soldier gets first refusal on contested spaces.
-func reserve_bound(s,u):
-	if not u.spread.deployed(s,u) or not u.mission or u.mission.direct or u.mission.defending:return
+func reserve_bound(s,u)->bool:
+	if not u.spread.deployed(s,u) or not u.mission or u.mission.direct or u.mission.defending:return false
 	var front=s.Assault.direction(u)
 	var candidates=[]
 	var reserved={}
@@ -247,12 +247,25 @@ func reserve_bound(s,u):
 				reserved[runner.identity]=true
 		elif s.behavior.choose(s,u,runner,pair[2],true,Vector2.INF,false,pair[3]) and (s.behavior.spots[runner.seat]-runner.at).dot(front)>=.5:
 			reserved[runner.identity]=true
+	# Beyond the close-contact survey a squad can already be under
+	# effective fire. Let its chosen element cross the bare interval
+	# together only while a real covering weapon is engaging. A posted
+	# rifleman keeps his wall until he can reserve the next one.
+	var crossing=false
+	if reserved.is_empty() and screened and not u.link.hold and u.link.gap>s.Coordination.RELEASE:
+		for m in u.people:
+			if m.relay_side!=moving_side or m.seat>=0 or m.decision.gun:continue
+			if m.pressure.value>=s.Suppression.ALERT or not m.decision.willing(s,m,false):continue
+			if (m.at-u.pos).dot(front)>4.:continue
+			reserved[m.identity]=true
+		crossing=not reserved.is_empty()
 	if reserved.is_empty():
-		if not fallback:return
+		if not fallback:return false
 		reserved[fallback.identity]=true
 	for m in u.people:
 		if m.relay_side==moving_side and not reserved.has(m.identity):
 			m.relay_side=1-moving_side
+	return crossing
 
 func start_step(s,u,swap:bool):
 	if swap:
@@ -270,7 +283,7 @@ func start_step(s,u,swap:bool):
 	since=s.tick
 	started=true
 	next_place(u)
-	reserve_bound(s,u)
+	var crossing=reserve_bound(s,u)
 	var departures=[]
 	for i in u.people.size():
 		var m=u.people[i]
@@ -314,6 +327,11 @@ func start_step(s,u,swap:bool):
 			# this bound. Recover depth without cutting across a buddy's lane.
 			move+=front*clampf(lag-2.-move.dot(front),.0,4.25)
 		var goal=m.at+(destination-u.pos)+move
+		if crossing:
+			# Keep each runner in his lane. The normal fan still checks
+			# reservations, the order corridor and the actual path.
+			var stride=clampf(6.5+lag*.6,4.5,8.)
+			goal=m.at+front*stride+move.slide(front).limit_length(1.5)
 		m.relay_point=goal if s.valid(goal) else s.nearest(goal)
 		if staged:
 			if not m.movement.proposal.is_finite():
@@ -535,10 +553,18 @@ func update(s,u,blocked:bool):
 	var willing=0
 	var sheltered=0
 	var reserve=false
+	var crossing_until=since+58
 	for m in u.people:
-		if not available(m,t) or m.at.distance_squared_to(u.pos)>210.25:
+		# A checked landing may be farther away than the usual group
+		# radius. Keep this runner in the handoff while he is on the
+		# reserved leg. A new order or a lost reservation ends it.
+		var crossing=ordered and m.movement.long_dash and m.seat>=0 and m.relay_role in [TRAVEL,SETTLE] and m.relay_point==s.behavior.spots[m.seat]
+		var radius_sq=s.behavior.reach_limit(s,u,m) if crossing else 210.25
+		if not available(m,t) or m.at.distance_squared_to(u.pos)>radius_sq:
 			if m.relay_role!=FREE:clear_member(m)
 			continue
+		if crossing:
+			crossing_until=maxi(crossing_until,mini(m.seat_until+5,since+105))
 		if m.relay_role==FREE:
 			reserve=true
 			continue
@@ -614,7 +640,7 @@ func update(s,u,blocked:bool):
 			for m in u.people:
 				if m.relay_role==SUPPORT and in_burst(s,m) and m.sequence_left<=3 and t-m.fired<=2 and not s.Assault.posted(s,u,m):return
 		start_step(s,u,true)
-	elif t-since>=(58 if started else 26):
+	elif t>=(crossing_until if started else since+26):
 		# A blocked destination must not manufacture a successful handoff.
 		escapes+=1
 		reset(u,t,13)

@@ -97,6 +97,39 @@ func firefight():
 	print("Opening distances ",first," long shots ",long_fire," at cover ",cover," misses ",misses)
 	assert(first.min()>120. and long_fire.min()>20 and cover.min()>0 and misses>0)
 
+func approach_line(map_id:int):
+	var s=Sim.new(map_id)
+	s.start()
+	var rear=s.groups[0][3]
+	var distance=INF
+	for u in s.groups[0].slice(0,3):
+		assert(s.valid(u.pos) and u.pos==s.site.ATTACK[u.lane])
+		assert(u.mission.center==s.POSTS[0] and rear.pos.x<u.pos.x-8.)
+		distance=minf(distance,u.pos.distance_to(s.POSTS[0]))
+		for m in u.people:assert(s.valid(m.at))
+	assert(distance>=90.)
+	var ranges=[.0,.0]
+	var count=[0,0]
+	var arrivals=[false,false,false]
+	for tick in 200:
+		s.step()
+		for event in s.events:
+			if event[0]!="shot" or tick>=150:continue
+			var actor=s.contact_system.actors[event[9]]
+			var d=event[1].distance_to(event[2])
+			assert(d<=Gear.REACH[actor.kit]+.001 and s.sight.clear(event[1],event[2]))
+			ranges[event[3]]+=d
+			count[event[3]]+=1
+		s.events.clear()
+		for u in s.groups[0].slice(0,3):
+			for m in u.people:
+				if Sim.Default.covered(s,m) and m.at.x>s.site.ATTACK[u.lane].x+3.:
+					arrivals[u.lane]=true
+	assert(count.min()>0)
+	var mean=(ranges[0]+ranges[1])/(count[0]+count[1])
+	print("Approach ",map_id," nearest start ",distance," opening mean ",mean," sheltered advance ",arrivals)
+	assert(mean>70. and not arrivals.has(false))
+
 func _initialize():
 	for kit in Org.BAG:limits(kit)
 	assert(Gear.REACH[Org.BAG]==0.)
@@ -104,6 +137,8 @@ func _initialize():
 	assert(Gear.REACH[Org.US_SUPPORT]>Gear.REACH[Org.SEMI] and Gear.REACH[Org.SEMI]>Gear.REACH[Org.US_COMPACT])
 	blocked()
 	approach()
+	approach_line(Sim.VILLAGE)
+	approach_line(Sim.RIDGE)
 	firefight()
 	print("Weapon reach, lost contact, obstructions, bounded approach and opening exchange PASS")
 	quit()

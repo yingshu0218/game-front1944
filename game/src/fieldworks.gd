@@ -11,7 +11,7 @@ const SECTIONS=[
 	Vector4(-32,23,7.4,.52),Vector4(-30,16.85,5.5,0),Vector4(-26,28.5,6.6,.52)
 ]
 const SECTORS=[Vector2(-28.75,-16.55),Vector2(-5.,0.),Vector2(-27.,22.9)]
-const ATTACK=[Vector2(-82,-24),Vector2(-78,0),Vector2(-82,30),Vector2(-94,0)]
+const ATTACK=[Vector2(-98,-24),Vector2(-94,0),Vector2(-98,30),Vector2(-110,0)]
 const REAR=Vector2(9,0)
 const WIDTH=.48
 const STAND=1.31

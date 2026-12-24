@@ -144,6 +144,12 @@ func respond(s,u,m,i:int):
 	# with a head tuck. Heavy fire keeps the original short safety range.
 	var approach=5.5 if moving and not strong and s.Default.attacking(u) else 3.
 	var committed=m.seat>=0 and m.at.distance_squared_to(s.behavior.spots[m.seat])<approach*approach
+	# A glancing round from the expected direction should not keep
+	# erasing the reservation mid-run. Still tuck the head, and let
+	# sustained pressure or a new angle interrupt the crossing.
+	if not committed and moving and not strong and m.seat>=0 and not m.settled and s.Default.attacking(u):
+		if m.pressure.value<s.Suppression.ALERT and m.detour.is_empty() and s.behavior.faces(m,m.near_from):
+			committed=m.movement.long_dash or m.at.distance_squared_to(s.behavior.spots[m.seat])<=s.behavior.COVER_REACH**2
 	var screened=(m.settled or committed) and (m.notice_until<=t or s.behavior.faces(m,m.near_from))
 	var sheltered=screened or m.motion.y>.43 or u.dug or u.stance==s.Pose.GROUND
 	var light=sheltered or (not moving and not strong) or u.retreat>0. or u.order in ["撤回","重整"]

@@ -12,6 +12,7 @@ var next_support=-1
 # claim is visible immediately, including to other squads on the same team.
 class Space:
 	const CLOSE_SQ=1.68**2
+	const GROUP_SQ=2.1**2
 	var feet=[{},{}]
 	var goals=[{},{}]
 	var posts=[{},{}]
@@ -42,13 +43,27 @@ class Space:
 	func claim(team:int,id:int,p:Vector2):
 		posts[team].erase(id)
 		goals[team][id]=p
+	# A third man can crowd a pair from either end. Count actual posts
+	# for a move, intended stops for a bid, never both for the same man.
+	# When already in place, let the outside man open up the interval.
+	func group_peer(line:Dictionary,id:int,p:Vector2,outer_only=false)->int:
+		var peer=-1
+		for other in line:
+			if other==id or p.distance_squared_to(line[other])>=GROUP_SQ:continue
+			if peer>=0:return -1 if outer_only else peer
+			peer=other
+		if peer<0:return -1
+		var q:Vector2=line[peer]
+		for other in line:
+			if other!=peer and other!=id and q.distance_squared_to(line[other])<GROUP_SQ:return peer
+		return -1
 	# Only another posted soldier can prompt a change of position.
 	# A runner passing behind the wall must not dislodge its occupant.
 	func close_post(team:int,id:int,p:Vector2)->int:
 		var line=posts[team]
 		for other in line:
 			if other!=id and p.distance_squared_to(line[other])<CLOSE_SQ:return other
-		return -1
+		return group_peer(line,id,p,true)
 	# Give the edge of a neighbouring squad extra room, including the
 	# place it is heading to. Emergency reactions can still use the gap.
 	func room(team:int,id:int,p:Vector2,separate=false,radius=.0,interval_sq=.0)->float:
