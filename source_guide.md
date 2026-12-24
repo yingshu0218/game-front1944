@@ -281,3 +281,11 @@ done
 - `approach_routes.gd` 对照已报告的火力方向搜索两段相连的掩体。第一段可以短暂侧移，第二段要能缩短目标距离。选择时排除反面、已占用和绕路过长的落脚点，并考虑友班位置。未找到连续掩体时保留单点换路与等待掩护的选择。途中的单兵仍独立选位，班组不会独占整段掩体。
 - `assault_support.gd` 根据站位、遮挡和弹药指定掩护射手与接替人员。换弹时，符合条件的步枪手可接替。机枪手在一轮连射结束后才依据新报告转移瞄准，检查射界和友军是否挡住枪口。掩护任务本身不等于已开火。`squad_relay.gd` 在近距离换位前检查压制火力是否落在所需方向。人员失能、载弹、换弹、压制与弹道仍走原有判定。
 - 运行 `godot --headless --single-threaded-scene --path game --script "$PWD/flank_bound_test.gd"`。测试在独立空地布置左右镜像掩体，让两支军队反向进攻，验证掩体朝向、出口被占、实际站稳、撤令、机枪换弹接替、友军横穿和连射间隙的转向。可结合 `assault_plan_test.gd`、`assault_response_test.gd` 与 `attack_intent_test.gd` 验证班间协同与优先级。
+
+## 0.82.0　扶墙、托枪与装填
+
+- `ranks.gd` 在每名士兵的第 30 个纹素中记录到掩体上沿近侧的距离、左手能否触及、落掌高度和枪身前方是否仍有墙面。相机切换和行复用时重新计算。距离和高度按每米 127 级编码。左右方向随人物朝向变换，地面高度来自脚下的地形。
+- `fieldworks.gd` 和 `fieldworks_mesh.gd` 共用每一层沙袋的宽度和偏移。上沿收进多少只影响画面。掩体的碰撞边界、射界和命中判定仍使用原值。
+- `handling.gdshaderinc` 同时供近景和远景使用。手臂能触到掩体时，撑墙动作跟随脚步和抬身进度。枪身越过上沿后停止避让。带式机枪架好或卧姿瞄准后，左手绕过供弹机构托住枪托。压制反应、救护、翻越、投弹和倒地优先。
+- 机件编号 32 标记近景枪带，枪带到达掩体边缘时沿表面弯折。编号 31 对应拉机柄，随原有装填进度移动。MP 40 和 BAR 在左侧，M1 卡宾枪、M1A1 汤姆森、MG 42 和 M1919A6 在右侧。若修改位置，同步更新 `bake_people.gd` 的模型和 `handle_socket()`。运行 `godot --headless --path game --script res://src/bake_people.gd -- --props` 重建两种精度的装备。
+- 从工程根目录运行 `godot --headless --single-threaded-scene --path game --script "$PWD/handling_test.gd"` 检查掩体两侧、墙尾、高度变化、转身与拉机柄位置。`motion_projection_test.gd` 在两张地图上检查镜头切换和姿态数据。

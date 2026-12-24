@@ -749,8 +749,20 @@ const CLIP=27
 const LID=28
 const LINK=29
 const HANDLE=30
+const CHARGER=31
+const SLING=32
 
 func moving_parts(i):
+	# Centres match handle_socket(). Add only to the live meshes, after
+	# computing the muzzle and the roster thumbnail.
+	if i in [2,3,4,5,6,7]:
+		var knob=[Vector3(.185,.047,.084),Vector3(.125,.028,-.088),Vector3(.182,.04,-.098),Vector3(.287,.019,.117),Vector3(.189,.031,.092),Vector3(.256,.04,.114)][i-2]
+		var rail=knob
+		rail.z*=.57
+		accent_shape(rail,Vector3(.018,.021,absf(knob.z)*.88),EDGE,CHARGER)
+		accent_shape(knob,Vector3(.039,.036,.03),INK,CHARGER)
+		if near_view:
+			accent_shape(knob+Vector3(.0,.013,.0),Vector3(.036,.009,.032),SHINE,CHARGER)
 	if i in [0,1] and near_view:
 		accent_shape(Vector3(.145,.107,0),Vector3(.042,.083,.045),INK,CLIP)
 		for k in 5:
@@ -894,7 +906,7 @@ func costume(i):
 	for j in loops:
 		var v=(j+1.)/loops
 		var b=lerp(Vector3(heel+.034,-.087,-.044),stop,v)+Vector3(0.,-.151*sin(PI*v),-.037*sin(PI*v))
-		strap(point,b,.013,.022,PALE if j in [0,loops-1] else CLOTH,7,0,23)
+		strap(point,b,.013,.022,PALE if j in [0,loops-1] else CLOTH,7,0,SLING)
 		point=b
 
 # Generate the roster thumbnails from the same dressed meshes as the scene.

@@ -1,7 +1,7 @@
 extends Node3D
 ## Two mesh densities per uniform share a single procedural pose layout.
 const Gear=preload("res://src/gear.gd")
-const ROW_BYTES=116
+const ROW_BYTES=120
 const Body=preload("res://src/ragdoll.gd")
 const BODY_STRIDE=Body.COUNT*4
 var bones=PackedFloat32Array()
@@ -217,8 +217,11 @@ static func response_phase(m,tick,alpha):
 
 # A rifle can reach the wall a stride before the boots do. Project
 # against the near face of this finite segment, without granting support.
-static func write_lip(data:PackedByteArray,w:int,sim,m,p:Vector2,yaw:float):
+static func write_lip(data:PackedByteArray,w:int,sim,m,p:Vector2,yaw:float,contact:int=-1):
 	data[w]=0
+	# Reused rows can move from a planted soldier to someone in the open.
+	if contact>=0:
+		for i in 4:data[contact+i]=0
 	var lip=sim.walls.by_slot.get(m.seat)
 	if lip==null:return
 	var delta=p-lip.at
@@ -230,7 +233,25 @@ static func write_lip(data:PackedByteArray,w:int,sim,m,p:Vector2,yaw:float):
 	weight*=1.-smoothstep(lip.half,lip.half+.3,absf(delta.dot(lip.along)))
 	data[w]=roundi(255.*weight)
 	data[w+1]=127+roundi(127.*clampf(offset,-1.,1.))
-	data[w+2]=clampi(roundi(127.*(lip.height(p)-sim.site.ground(p))),0,255)
+	var ground=sim.site.ground(p)
+	data[w+2]=clampi(roundi(127.*(lip.height(p)-ground)),0,255)
+	if contact<0 or weight<=0.:return
+	# Two distinct contacts. A left palm can miss the end or touch a
+	# different step from the barrel. Neither is a cover/gameplay bonus.
+	var distance=absf(gap)-lip.width
+	if distance<=.0:return
+	var palm=p+inward*distance+inward.orthogonal()*.22
+	var margin=lip.half-absf((palm-lip.at).dot(lip.along))
+	var facing=cos(offset)
+	var across=p+Vector2.from_angle(yaw)*((distance+.09)/maxf(.1,facing))
+	var span=lip.half-absf((across-lip.at).dot(lip.along))
+	var palm_weight=smoothstep(.04,.135,margin)*(1.-smoothstep(.51,.87,absf(offset)))
+	palm_weight*=smoothstep(.26,.43,distance)*(1.-smoothstep(.91,1.09,distance))
+	var near_face=distance+lip.cap_inset-signf(gap)*lip.cap_shift
+	data[contact]=clampi(roundi(near_face*127.),0,255)
+	data[contact+1]=roundi(255.*palm_weight)
+	data[contact+2]=clampi(roundi(127.*(lip.height(palm)-ground)),0,255)
+	data[contact+3]=roundi(255.*smoothstep(.01,.14,span)*smoothstep(.42,.62,facing))
 
 # The outgoing and incoming clicks are four ticks from either end. Only
 # stretch the middle of the reach. Never rewind a paused reload between frames.
@@ -352,7 +373,7 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 				equipped[slot]+=1
 			var w=shade*ROW_BYTES
 			m.action.write(pixels,w,m,alpha)
-			write_lip(pixels,w+108,sim,m,p,angle)
+			write_lip(pixels,w+108,sim,m,p,angle,w+116)
 			var shift=m.previous_transfer.lerp(m.stance_transfer,alpha)
 			pixels[w+112]=127+roundi(127.*shift.x)
 			pixels[w+113]=roundi(255.*shift.y)

@@ -88,9 +88,9 @@ func parapet(r:Vector4):
 		var count=roundi(length/.94)+j%2
 		var span=length/count
 		for n in count:
-			var p=center+Vector3(rng.randf_range(-.036,.036)-.015*j,step*(j+.5),(n+.5)*span-.5*length)
+			var p=center+Vector3(rng.randf_range(-.036,.036)+Site.bag_offset(j),step*(j+.5),(n+.5)*span-.5*length)
 			var tint=Color("af9566").lerp(Color("746d46"),rng.randf()*.93)
-			sack(p,Vector3(.98-.046*j,step*1.17,span*1.038),tint,rng.randf_range(-.065,.065))
+			sack(p,Vector3(Site.bag_width(j),step*1.17,span*1.038),tint,rng.randf_range(-.065,.065))
 	# Scattered spoil settles against the outer lip.
 	for n in ceili(length*2.4):
 		var dz=rng.randf_range(-.51,.51)*length

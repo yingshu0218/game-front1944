@@ -32,8 +32,36 @@ vec3 stock_seat(mat3 gun,mat3 facing,float kit,float supported) {
 	diff.y*=1.-supported;
 	return diff*smoothstep(.975,.996,dot(facing[0],gun[0]));
 }
-float draw_in(vec2 timing,float aim,float busy) {
-	return timing.y*stroke_window(timing.x,vec4(.0,.175,.835,.995))
+// Empty-magazine loads only. Grasp, pull, return and release use the
+// interpolated reload counter, so a pause freezes hand and metal together.
+float handle_side(float kit) {
+	return kit==3.||kit==4.?-1.:1.;
+}
+vec3 handle_socket(float kit) {
+	if(kit==2.)return vec3(.185,.047,.084);
+	if(kit==3.)return vec3(.125,.028,-.088);
+	if(kit==4.)return vec3(.182,.04,-.098);
+	if(kit==5.)return vec3(.287,.019,.117);
+	if(kit==6.)return vec3(.189,.031,.092);
+	return vec3(.256,.04,.114);
+}
+float rack_travel(float kit,float t) {
+	float span=belt_fed(kit)?.205:(kit==3.?.137:.147);
+	return span*stroke_window(t,vec4(.804,.858,.876,.921));
+}
+float rack_weight(float kit,float right,float t) {
+	if(kit<1.5||kit>7.5||handle_side(kit)*(right-.5)<.0)return .0;
+	return stroke_window(t,vec4(belt_fed(kit)?.742:.708,.803,.906,.976));
+}
+vec3 rack_palm(vec3 hand,float kit,float right,float t) {
+	float grip=rack_weight(kit,right,t);
+	float side=handle_side(kit);
+	vec3 to=handle_socket(kit)+vec3(-rack_travel(kit,t),.003,.028*side);
+	// The wrist comes up around the outside of the receiver.
+	return mix(hand,to,grip)+vec3(.004,.037,.061*side)*4.*grip*(1.-grip);
+}
+float draw_in(vec2 timing,float aim,float busy,float kit) {
+	return timing.y*stroke_window(timing.x,vec4(.0,.175,kit<1.5?.835:.911,.995))
 		*(1.-smoothstep(.42,.95,aim))*(1.-busy);
 }
 float check_hand(float t,float kit) {
@@ -53,23 +81,157 @@ vec3 loading_rest(vec3 hip,mat3 chest,float ground,float kit) {
 		at.z+=.047;
 	}
 	if(belt_fed(kit))at+=vec3(.048,-.019,-.044);
+	// Clear the jacket when the hand comes around the near side.
+	if(kit==3.||kit==4.) {
+		vec3 collar=hip+chest*vec3(.0,.49,.0);
+		at.x=max(at.x+.084,collar.x+.235);
+		at.z-=.052;
+	}
 	return mix(at,hip+vec3(.703,.169,.103),ground);
 }
 vec3 loading_angles(float kit,float ground,float t,vec3 lip) {
 	vec3 a=kit<1.5?vec3(-1.04,.119,.276):vec3(-.94,.195,-.453);
 	if(belt_fed(kit))a=vec3(-.98,.026,.057);
 	a.x+=.048*check_hand(t,kit);
+	if(kit==3.||kit==4.)a.z+=.958*stroke_window(t,vec4(.624,.794,.908,.991));
 	a.y-=.064*stroke_window(t,vec4(.60,.74,.767,.837));
 	a*=mix(vec3(1.),vec3(.39,.54,.73),ground);
 	// Keep a low barrel parallel to the near face during the exchange.
 	float face=(lip.y*255.-127.)/127.;
-	float tangent=clamp(-1.49+face,-1.97,-.64);
+	float tangent=clamp((kit==3.?-1.33:-1.49)+face,-1.97,-.64);
 	a.x=mix(a.x,tangent,lip.x*(1.-.74*ground));
 	return a;
 }
 mat3 cant_gun(float a) {
 	float c=cos(a),s=sin(a);
 	return mat3(vec3(1.,0.,0.),vec3(0.,c,s),vec3(0.,-s,c));
+}
+// A contact is measured in map metres. The normal and reach stay in
+// character space, independent of camera, shot timing and mesh density.
+vec2 wall_inward(vec3 lip) {
+	float a=(lip.y*255.-127.)/127.;
+	return vec2(cos(a),sin(a));
+}
+float weapon_reach(float kit) {
+	if(kit==1.)return 1.064;
+	if(kit==2.)return .758;
+	if(kit==3.)return .611;
+	if(kit==4.)return 1.023;
+	if(kit==5.)return 1.155;
+	if(kit==6.)return .688;
+	if(kit==7.)return 1.116;
+	return .952;
+}
+// If the barrel still intersects the near face, keep it along the wall.
+// Rotate forward only as the stock comes up. Reversing a lift follows
+// the same path, without a turn on each shot.
+void clear_wall(inout vec3 at,inout float turn,inout float incline,vec3 lip,vec4 surface,
+		vec2 scale,float kit,float rise,float shoulder_y,float free) {
+	float weight=surface.w*lip.x*free;
+	if(weight>.001) {
+		vec2 face=wall_inward(lip);
+		float h=lip.z*(255./127.)/scale.y;
+		float gap=surface.x*(255./127.)/scale.x-dot(at.xz,face);
+		float angle=(lip.y*255.-127.)/127.;
+		float pull=min(.083,max(.0,gap-.21));
+		float along=clamp((gap-pull-.064)/weapon_reach(kit),-.07,1.);
+		float limit=angle-acos(along);
+		// Keep aim independent of contact correction once clear, even
+		// when recoil moves the receiver down close to the cap.
+		float reach=stroke_window(rise,vec4(.015,.32,.68,.95));
+		float follow=smoothstep(.19,.86,rise);
+		// Let the shoulder lift before swinging the fore-end across.
+		// A crouched soldier must not lift the action over the helmet.
+		float collar=shoulder_y+mix(-.073,.085,follow);
+		float raised=min(collar,max(at.y,h+.062));
+		at.y=mix(at.y,raised,weight*stroke_window(rise,vec4(.0,.25,.68,.96)));
+		float clearance=at.y+max(.0,gap)*sin(incline+.077*reach)-h;
+		float swing=(1.-smoothstep(-.123,.026,clearance))*(1.-smoothstep(.60,.96,rise));
+		// Pull the butt outside the tunic first. A rising muzzle clears
+		// the top before the fore-end settles onto it.
+		at.xz+=face*pull*weight*swing;
+		turn=mix(turn,min(turn,limit),swing*weight);
+		incline+=weight*reach*.09;
+	}
+}
+// Tilt about the contact, not a fixed point in the receiver. Keep a
+// long magazine or belt box behind the near face, where there is room.
+void rest_gun(inout vec3 at,mat3 gun,float kit,float top,vec2 scale,vec3 lip,vec4 surface,float supported) {
+	float w=supported*surface.w;
+	if(w>.001) {
+		vec2 face=wall_inward(lip);
+		float offset=surface.x*(255./127.)/scale.x-dot(at.xz,face);
+		float f=max(.43,dot(face,gun[0].xz));
+		float mag=belt_fed(kit)?.272:(kit==3.||kit==4.?.25:(kit==6.||kit==2.?.194:.095));
+		float pull=min(.103,max(.0,mag*f-offset));
+		at.xz-=face*w*pull;
+		float x=clamp((offset+pull+.071)/f,.11,weapon_reach(kit)-.024);
+		float pad=belt_fed(kit)?.072:((kit==4.||kit==6.)?.069:.061);
+		float rest=top/scale.y+pad-gun[0].y*x;
+		at.y+=w*clamp(rest-at.y,-.074,.073);
+	}
+}
+// Only loose webbing deforms. Let it drape down the near face, then
+// lie over the cap. Do not deflect the receiver or the metal bands.
+void sling_contact(inout vec3 p,vec2 scale,vec4 edge,vec3 lip,float tension) {
+	float drape=tension*edge.w;
+	if(drape>.001) {
+		vec2 normal=wall_inward(lip);
+		float gap=edge.x*(255./127.)/scale.x-dot(p.xz,normal);
+		float top=lip.z*(255./127.)/scale.y+.028;
+		float bend=1.-smoothstep(-.075,.126,gap);
+		float depth=clamp(top-p.y,0.,.27);
+		p.y+=bend*depth*drape;
+		p.xz-=normal*(.077*bend*(1.-bend)*4.*drape*smoothstep(.0,.09,depth));
+	}
+}
+// The open hand catches the vertical face, slides up with the shoulders
+// and clears the cap before transferring back onto the fore-end.
+vec4 catch_wall(vec3 shoulder,vec4 edge,vec3 lip,vec2 scale,float feet,float rise,float cover,float free) {
+	float touch=edge.y*cover*smoothstep(.16,.71,feet)*(1.-smoothstep(.39,.81,rise))*free;
+	float h=edge.z*(255./127.)/scale.y;
+	float lift=smoothstep(.03,.63,rise);
+	vec2 face=wall_inward(lip);
+	vec2 at=face*(edge.x*(255./127.)/scale.x-.059+.089*smoothstep(.28,.585,rise));
+	at+=vec2(face.y,-face.x)*(.22/scale.x);
+	float height=mix(min(h-.19,shoulder.y+.064),h+.043,lift);
+	vec3 goal=vec3(at.x,height,at.y);
+	touch*=1.-smoothstep(.65,.745,length(goal-shoulder));
+	return vec4(goal,touch);
+}
+vec3 plant_grip(vec3 hand,vec4 contact) {
+	vec3 point=mix(hand,contact.xyz,contact.w);
+	float lift=4.*contact.w*(1.-contact.w);
+	point.y+=.047*lift;
+	point.z-=.084*lift;
+	return point;
+}
+// The forearm stays outside a magazine. Once a belt-fed gun is actually
+// resting on the parapet, the support hand can come back under the butt.
+float rear_grasp(float kit,float rest,float prone,float aim,float free) {
+	if(!belt_fed(kit))return .0;
+	return smoothstep(.47,.987,max(rest,prone))*smoothstep(.61,.965,aim)*free;
+}
+vec3 grip_site(vec3 base,float kit,float right,float support) {
+	if(right>.5) {
+		if(kit==5.)return vec3(.07,-.107,.04);
+		if(kit==7.)return vec3(.028,-.106,.047);
+		if(kit==3.||kit==6.)return vec3(-.013,-.089,.042);
+		return base;
+	}
+	if(kit==3.)return vec3(.124,-.061,-.036);
+	if(kit==6.)return vec3(.269,-.052,-.03);
+	if(kit==4.)return vec3(.306,-.068,-.024);
+	if(!belt_fed(kit))return base;
+	float around=4.*support*(1.-support);
+	return mix(vec3(.344,-.078,-.051),vec3(-.115,-.095,-.074),support)
+		+vec3(.0,-.089,-.168)*around;
+}
+// A planted palm and a two-handed tuck are alternatives. Do not let
+// go of a heavy gun to reach for the face, or alternate at every peek.
+float offhand_plant(float kit,float identity) {
+	if(belt_fed(kit)||kit==4.)return .0;
+	return 1.-step(.64,fract(identity*.581314+.17));
 }
 vec3 magazine_center(float kit) {
 	if(kit==3.)return vec3(.204,-.157,0.);
@@ -80,8 +242,8 @@ vec3 magazine_center(float kit) {
 // The lower hand and magazine share one path. Clear the well vertically
 // before moving sideways. Hide the swap at the pouch, never at the receiver.
 vec3 magazine_shift(float t,float ground) {
-	float clear=stroke_window(t,vec4(.176,.312,.687,.82));
-	float pocket=stroke_window(t,vec4(.292,.469,.521,.69));
+	float clear=stroke_window(t,vec4(.176,.312,.641,.728));
+	float pocket=stroke_window(t,vec4(.292,.469,.521,.644));
 	return mix(vec3(0.,-.145,.0)*clear,vec3(-.252,-.117,-.295)+vec3(.0,-.013,.0),pocket)
 		+ground*vec3(.0,.105,-.145)*clear;
 }
@@ -157,7 +319,7 @@ float loader_grasp(float t) {
 		+stroke_window(t,vec4(.756,.804,.932,.987));
 }
 // The off hand always retains the matching socket on the stock or grip.
-vec3 working_hand(vec3 socket,float kit,float right,float t,float ground,vec2 bolt) {
+vec3 load_site(vec3 socket,float kit,float right,float t,float ground,vec2 bolt) {
 	if(kit<1.5) {
 		if(right<.5)return vec3(.268,-.043,-.023);
 		vec3 palm=vec3(.133,.151,.038)+clip_shift(t,kit,ground);
@@ -182,7 +344,11 @@ vec3 working_hand(vec3 socket,float kit,float right,float t,float ground,vec2 bo
 	}
 	if(right>.5)return socket;
 	vec3 grip=magazine_center(kit)+magazine_shift(t,ground)+vec3(-.019,-.016,-.041);
-	return mix(socket,grip,stroke_window(t,vec4(.037,.175,.818,.931)));
+	return mix(socket,grip,stroke_window(t,vec4(.037,.175,.731,.868)));
+}
+vec3 working_hand(vec3 socket,float kit,float right,float t,float ground,vec2 bolt) {
+	vec3 base=load_site(socket,kit,right,t,ground,bolt);
+	return rack_palm(base,kit,right,t);
 }
 // Mesh tags match bake_people.gd. Moving geometry is folded to a point
 // outside its visible interval, including during other tasks or a fall.
@@ -202,6 +368,8 @@ void handle_part(inout vec3 p,inout vec3 n,float tag,float kit,float t,float amo
 		vec3 pos=vec3(.188,.112,-.09);
 		float show=amount*stroke_window(t,vec4(.403,.478,.7,.803));
 		p=pos+(p-pos)*show+belt_shift(t);
+	} else if(tag==31.) {
+		p.x-=amount*rack_travel(kit,t);
 	} else if(tag==30.) {
 		p=move_bolt(p,bolt);
 		n=cant_gun(-1.22*bolt.x)*n;

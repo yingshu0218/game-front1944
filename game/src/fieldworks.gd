@@ -43,13 +43,25 @@ static func height_at(p:Vector2,sections:Array)->float:
 		if along>.0:return -row.w*minf(1.,minf(along/END,minf(offset,DEPTH-offset)/EDGE))
 	return .0
 
+# Shared with the sandbag mesh. Each successive course narrows and
+# recedes slightly, leaving the blocking footprint unchanged.
+static func bag_width(course:int)->float:
+	return .98-.046*course
+
+static func bag_offset(course:int)->float:
+	return -.015*course
+
 static func index_scene(s,centers):
 	for r in s.site.SECTIONS:
 		var boundary=wall(r)
 		s._mark(boundary.grow(1.92),false)
 		s._mark(boundary.grow(.26),true)
 		var p=boundary.get_center()
-		centers[p]=s.walls.add(p,boundary.size,WIDTH,[TOP-r.w])
+		var cap=s.walls.add(p,boundary.size,WIDTH,[TOP-r.w])
+		var course=2 if r.w>0. else 4
+		cap.cap_inset=WIDTH-.5*bag_width(course)
+		cap.cap_shift=bag_offset(course)
+		centers[p]=cap
 		s.grenades.add(boundary,TOP-r.w,s.Grenades.EARTH)
 
 static func seats(s,b,unique):

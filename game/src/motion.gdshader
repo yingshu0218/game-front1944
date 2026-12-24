@@ -269,6 +269,8 @@ void vertex(){
 	float scale_y=max(.9,length(MODEL_MATRIX[1].xyz));
 	vec4 edge_pose=texelFetch(pose_palette,ivec2(27,row),0);
 	vec3 lip=edge_pose.rgb;
+	vec4 ledge=texelFetch(pose_palette,ivec2(29,row),0);
+	vec2 metric=vec2(max(.9,length(MODEL_MATRIX[0].xyz)),scale_y);
 	float duck_lip=cover_fold(lip,scale_y,low_rest);
 	float wall_height=wall_data.a*(255./127.);
 	float above=(wall_height-(wall_height-.19)*airborne)/scale_y;
@@ -322,7 +324,9 @@ void vertex(){
 	float shield_head=rescue.r*(1.-work)*(1.-down)*(1.-jump)*(1.-throwing);
 	vec2 refill=texelFetch(pose_palette,ivec2(20,row),0).rg;
 	float unavailable=max(max(work,down),max(jump,max(throwing,shield_head)));
-	float handling=draw_in(refill,aim,unavailable);
+	float handling=draw_in(refill,aim,unavailable,profile);
+	float operate=handling*rack_travel(profile,refill.x)*(profile>=2.?1.:0.);
+	float pocket=rear_grasp(profile,resting,prone,aim,(1.-unavailable)*(1.-handling)*(1.-on_side));
 	// Carry the stepping leg through a low run. When speed drops to zero
 	// the same foot stays forward while the opposite knee takes the load.
 	float free_base=(1.-work)*(1.-down)*(1.-jump)*(1.-max(haul,trail_body));
@@ -479,7 +483,11 @@ void vertex(){
 	torso_angle=mix(torso_angle,cover_bend(top,seed)+.046*echo-.014*recovery,resting);
 	// Pivot the weapon inboard on a reload without lifting the helmet.
 	torso_angle+=.294*handling*low_rest-.171*duck_lip-abs(study)*(.064-.06*prone);
-	yaw+=.088*study*(1.-prone);
+	yaw+=(.088*study-.39*operate*handle_side(profile))*(1.-prone);
+	// Brace with the forward shoulder, then roll the elbows inward as
+	// the load transfers from the palms onto a planted weapon.
+	tilt_body+=.073*pocket-.047*operate;
+	torso_angle+=.049*pocket*(1.-prone);
 	tilt_body-=.081*study;
 	yaw+=resting*(.039+.086*seed);
 	yaw+=(.067*cycle_lean+.041*bolt.y*(1.-handling)+.026*accent)*(1.-.79*prone);
@@ -869,7 +877,10 @@ void vertex(){
 		float incline=mix(pitch0,.014+.07*arm_return,transfer_prop*(1.-aim));
 		incline=mix(incline,.069,brace_arm*(1.-aim));
 		pass_lip(holder,turn_prop,incline,lip,scale_y,shelter.b*living*(1.-jump),shelter.g,aim,living*(1.-jump)*(1.-throwing));
+		float free_grip=(1.-unavailable)*(1.-prone)*(1.-handling);
+		clear_wall(holder,turn_prop,incline,lip,ledge,metric,profile,shelter.g,anchor_body.y,free_grip);
 		holder=mix(holder,loading_rest(center,chest,prone,profile),handling);
+		holder+=vec3(-.175,.117,.052*handle_side(profile))*operate;
 		turn_prop=mix(mix(turn_prop,-.38,jump),loading.x,handling);
 		incline=mix(incline,loading.y,handling);
 		incline=mix(incline,.82,jump);
@@ -878,6 +889,7 @@ void vertex(){
 		holder.y+=slip.x*(.45-.37*prone);
 		mat3 prop=twist(turn_prop)*pitch(incline-.039*lift_arc+.007*seat)*roll(.285*on_side+loading.z*handling);
 		holder+=stock_seat(prop,axis_frame,profile,bearing)*settled*(1.-unavailable)*(1.-handling)*(1.-on_side);
+		rest_gun(holder,prop,profile,top,metric,lip,ledge,bearing*aim*free_grip);
 		vec3 tool=hip+vec3(.552+.081*labor,-.086-.118*labor,-.055);
 		mat3 tool_rot=pitch(.42+.345*cos(t*4.7));
 		if(limb<5.5){
@@ -906,6 +918,7 @@ void vertex(){
 			vec3 offset_b=vec3(-.017+.016*short_form,-.031-.034*short_form-.015*heft,.05);
 			vec3 rest=mix(vec3(.269+.037*heft-.009*short_form,-.029-.018*heft,-.047),vec3(.012,-.047,.041),lead);
 			vec3 socket=mix(rest,mix(offset_a,offset_b,lead),palm_lock);
+			socket=grip_site(socket,profile,lead,pocket);
 			vec3 hand=prop*socket+holder;
 			if(!medic)palm_lock=max(palm_lock,max(.84*sprint,brace_arm*lead)*(1.-throwing));
 			if(medic)hand=shoulder+vec3(.119+.115*travel*run-.314*side*sway+.146*squeeze,-.585+(.192+.167*run)*travel+.084*sit+.244*squeeze-.096*side*sway,.046*side-.055*side*reach_swing);
@@ -964,6 +977,13 @@ void vertex(){
 				hand=mix(hand,holder+prop*palm,handling);
 				palm_lock=mix(palm_lock,1.,handling);
 			}
+			// The support hand can leave only a lowered gun. It never
+			// chases aim changes, cycles or the individual shots of a burst.
+			float clear_hand=free_grip*(1.-lead)*(1.-max(max(wave,offer),strap))*(1.-smoothstep(.45,.88,ready));
+			vec4 touch=catch_wall(shoulder,ledge,lip,metric,feet.x,shelter.g,shelter.b,medic?0.:clear_hand*offhand_plant(profile,id));
+			shoulder+=vec3(.041,-.008,-.009)*touch.w;
+			hand=plant_grip(hand,touch);
+			palm_lock*=1.-touch.w;
 			float plant_hand=(1.-lead)*jump*smoothstep(.121,.313,over)*(1.-smoothstep(.607,.797,over));
 			vec3 cap_hand=vec3(clamp(wall_x,-.33,.784),above+.047,-.237);
 			hand=mix(hand,cap_hand,plant_hand);
@@ -1091,6 +1111,10 @@ void vertex(){
 			pole+=walk_focus*vec3(.091*reach_swing,-.076*landing,.127*side+.083*slide);
 			pole=mix(pole,vec3(-.69,-.61,side*(.56+.42*abs(study))),handling);
 			pole+=lead*handling*vec3(-.21,.37,.26)*bolt_hold;
+			float racking=rack_weight(profile,lead,refill.x)*handling;
+			pole+=vec3(-.42,.34,side*.59)*racking;
+			pole=mix(pole,vec3(.24,-.99,-.69),pocket*(1.-lead));
+			pole=mix(pole,vec3(-.41,-.91,-.58),touch.w);
 			vec3 elbow=joint(shoulder,hand,.316,.329,pole);
 			// A planted sleeve follows the floor, without dragging the wrist
 			// with it. Limit the correction to the soft part of the mesh.
@@ -1107,6 +1131,14 @@ void vertex(){
 				float thumb=profile<1.5?handling*stroke_window(refill.x,vec4(.50,.621,.743,.80)):0.;
 				close=mix(close,.89-lead*(.52*release+.34*thumb),palm_lock)*(1.-plant_hand);
 				close=mix(close,.96-.88*toss.b,free_throw)*(1.-.91*shelter_arm);
+				// Index alongside the receiver at low ready. The index
+				// curls independently, the other fingers retain their grip.
+				float index_finger=smoothstep(.024,.035,VERTEX.x)*lead;
+				float indexed=(1.-smoothstep(.51,.935,ready))*(1.-handling)*(1.-unavailable);
+				close*=1.-index_finger*(.72*indexed+.145*kick);
+				close*=1.-touch.w;
+				close=mix(close,.66,racking);
+				p.x+=touch.w*along*.43*VERTEX.x;
 				if(medic)close*=.43;
 				// Blend the fingertips from a relaxed curl to an open hand.
 				p.z-=side*(.015+.072*close)*sin(along*1.69);
@@ -1138,11 +1170,24 @@ void vertex(){
 					// Blend the cuff into a separately oriented palm. Fingers
 					// keep their pose as the forearm twists under the elbow.
 					mat3 hand_frame=prop*pitch(mix(.13,1.10+.17*wrist_curve-.27*short_form,lead))*roll(mix(-1.29,.23,lead));
+					hand_frame*=pitch(.54*racking+.235*pocket*(1.-lead))*roll(-side*.84*racking);
 					float active_palm=profile<1.5?lead:(belt_fed(profile)?1.:1.-lead);
 					hand_frame=hand_frame*roll(-side*(.83*abs(study)*active_palm*(1.-bolt_hold)+.92*bolt.x*lead*bolt_hold));
 					float w=palm_lock*(1.-smoothstep(.007,.053,relative.y));
 					p=mix(p,hand+hand_frame*relative,w);
 					n=normalize(mix(n,hand_frame*hand_normal,w));
+				}
+				if(touch.w*skin>.001) {
+					// The wrist stays connected to the cuff as the fingers
+					// spread on the face, then hook over the top.
+					float reach_angle=.46+1.37*smoothstep(.24,.552,shelter.g);
+					vec2 face=wall_inward(lip);
+					vec3 x=vec3(-face.y,0.,face.x);
+					vec3 y=vec3(-face.x*sin(reach_angle),-cos(reach_angle),-face.y*sin(reach_angle));
+					mat3 press=mat3(x,y,cross(x,y));
+					float w=touch.w*(1.-smoothstep(.003,.051,relative.y));
+					p=mix(p,hand+press*relative,w);
+					n=normalize(mix(n,press*hand_normal,w));
 				}
 				if(planted*skin>.001){
 					mat3 palm_frame=mat3(vec3(0.,0.,1.),vec3(-.947,.321,0.),vec3(-.321,-.947,0.));
@@ -1161,7 +1206,9 @@ void vertex(){
 				float flicker=.84+.26*fract(seed+floor(elapsed*8.)*.386);
 				p=pin+(p-pin)*flash*flicker;
 			}
-			if(mat_id==23.) {
+			bool webbing=mat_id==32.;
+			if(webbing) {
+				mat_id=23.;
 				float loose=clamp(-p.y*5.,0.,1.);
 				p.z+=loose*loose*(.014*sin(t*4.1)+.042*sway-.027*push);
 				p.y+=loose*(.017*weight_lag+.046*stop_load+.14*prone);
@@ -1197,6 +1244,7 @@ void vertex(){
 			vec3 origin=mix(carry_at,landing_spot,release);
 			origin.y=max(origin.y,(.068+.57*abs(axis_x.y))*smoothstep(.06,.322,release)*(1.-trail_body));
 			p=origin+rigid*p;
+			if(webbing)sling_contact(p,metric,ledge,lip,resting*aim*free_grip);
 			n=rigid*n;
 		} else {
 			p*=dig?smoothstep(.22,.69,work):0.;

@@ -103,6 +103,17 @@ func parts():
 		assert(ids.has(28)==(kit in [5,7]))
 		assert(ids.has(29)==(index in [13,15]))
 		assert(ids.has(30)==(index==9))
+		assert(ids.has(31)==(kit>=2))
+		assert(ids.has(32)==(index>=8))
+		if kit>=2:
+			var surface=mesh.surface_get_arrays(0)
+			var sign_side=-1 if kit in [3,4] else 1
+			var knob=0
+			for i in surface[Mesh.ARRAY_VERTEX].size():
+				if roundi(surface[Mesh.ARRAY_TEX_UV2][i].x)!=31:continue
+				assert(surface[Mesh.ARRAY_VERTEX][i].z*sign_side>0.)
+				knob+=1
+			assert(knob>12)
 	print("16 instanced props and moving part tags PASS")
 
 func shuffle():
@@ -172,4 +183,57 @@ func _initialize():
 	action_clocks()
 	approach()
 	parts()
+	ledge_contacts()
 	quit()
+
+func ledge_contacts():
+	# Both faces of a finite wall. At the left end the barrel still
+	# clears the wall but the palm would be past its last stone.
+	var s=Match.new()
+	s.start()
+	var m=Match.Trooper.new()
+	m.seat=181818
+	var buf=PackedByteArray()
+	buf.resize(Ranks.ROW_BYTES)
+	# A tapered sandbag course presents different faces. Verify the
+	# visual correction on either side without changing the footprint.
+	var defender=s.groups[1][1].people[1]
+	var sack=s.walls.by_slot[defender.seat]
+	assert(sack.cap_inset>0. and sack.cap_shift<0.)
+	for sign0 in [-1.,1.]:
+		var p=sack.at+sack.normal*sign0*(sack.width+.83)
+		Ranks.write_lip(buf,108,s,defender,p,(-sign0*sack.normal).angle(),116)
+		var actual=.83+sack.cap_inset-sign0*sack.cap_shift
+		assert(absf(buf[116]/127.-actual)<.005 and buf[119]==255)
+	for horizontal in [false,true]:
+		var size=Vector2(4.,.7) if horizontal else Vector2(.7,4.)
+		var wall=s.walls.add(Vector2(-115.,-75.),size,.35,[.87,.99,1.15,1.29],false)
+		s.walls.by_slot[m.seat]=wall
+		for side in [-1,1]:
+			var normal=wall.normal*side
+			var left=normal.orthogonal()
+			var at=wall.at-normal*(wall.width+.83)
+			var heading=normal.angle()
+			Ranks.write_lip(buf,108,s,m,at,heading,116)
+			assert(absf(buf[116]/127.-.83)<.005 and buf[117]==255 and buf[119]==255)
+			assert(absf(buf[118]/127.-wall.height(at+left*.22))<.005)
+			# Decode the palm in the actor frame, including a turn over
+			# the +/- pi seam. Its wall projection stays at one point.
+			for swing in [-.31,.0,.31]:
+				var yaw=wrapf(heading+swing,-PI,PI)
+				Ranks.write_lip(buf,108,s,m,at,yaw,116)
+				var inward=Vector2.from_angle(yaw+(buf[109]-127)/127.)
+				var anchor=at+inward*buf[116]/127.+inward.orthogonal()*.22
+				assert(anchor.distance_to(wall.at-normal*wall.width+left*.22)<.009)
+			Ranks.write_lip(buf,108,s,m,at+left*1.79,heading,116)
+			assert(buf[117]==0 and buf[119]==255)
+			Ranks.write_lip(buf,108,s,m,at-normal*.4,heading,116)
+			assert(buf[117]==0 and buf[119]==255)
+			Ranks.write_lip(buf,108,s,m,at,heading+PI,116)
+			assert(buf.slice(116,120)==PackedByteArray([0,0,0,0]))
+			Ranks.write_lip(buf,108,s,m,at,heading,116)
+			m.seat=-1
+			Ranks.write_lip(buf,108,s,m,at,heading,116)
+			assert(buf.slice(116,120)==PackedByteArray([0,0,0,0]))
+			m.seat=181818
+	print("Finite palm and barrel contacts, steps, rotation, reach and row reuse PASS")

@@ -18,6 +18,9 @@ class Wall:
 	var along:Vector2
 	var half:float
 	var width:float
+	# Only the rendered top course narrows and leans. Gameplay uses width.
+	var cap_inset=.0
+	var cap_shift=.0
 	var top:Array
 	func height(q:Vector2):
 		return top[clampi(floori((q-at).dot(along)+half),0,top.size()-1)]
