@@ -574,7 +574,9 @@ func make_room(s,m,desired:Vector2)->Vector2:
 		var side=j.axis.orthogonal()
 		var sign0=1. if side.dot(m.at-j.center)>0. else -1.
 		var q=spine+side*sign0*1.72
-		if s.valid(q) and m.at.distance_squared_to(q)<19. and s.sight.clear(m.at,q):
+		# A grid cell can straddle a low wall. Only give up a firing
+		# position if the whole sidestep clears the casualty lane.
+		if m.at.distance_squared_to(q)<19. and s.walls.clear_leg(s,m.at,q):
 			if not m.yielding:yields+=1
 			m.yielding=true
 			return q

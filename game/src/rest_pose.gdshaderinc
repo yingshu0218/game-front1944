@@ -17,7 +17,10 @@ vec3 wall_base(vec4 feet,float side) {
 	float rear=step(side*(feet.y*2.-1.),0.);
 	float contact=mix(smoothstep(.0,.47,feet.x),smoothstep(.38,1.,feet.x),rear);
 	float angle=(mix(feet.z,feet.w,rear)*255.-127.)/127.;
-	return vec3(contact,rear,angle);
+	// A large sight change can leave the old foot across the midline
+	// while its partner takes the first shuffle. Keep the knee on its side.
+	float inward=side*(1.-2.*rear);
+	return vec3(contact,rear,inward*clamp(inward*angle,-.30,.53));
 }
 vec3 wall_yaw(vec3 p,float a) {
 	float c=cos(a), s=sin(a);
@@ -34,8 +37,10 @@ float shuffle_lift(float channel,float rear) {
 }
 vec3 cover_foot(float side,float style,vec3 sole,float angle) {
 	float spread=.315+.05*style;
-	vec3 pose=vec3(mix(spread,-spread,sole.y),.103,(.242-.046*style)*side);
-	vec2 pivot=vec2(.204*(1.-cos(angle))+.102*sin(angle),.102*(cos(angle)-1.)-.202*sin(angle));
+	// Set the trailing foot farther back before lifting the heel. Rotating
+	// the toe (.204,-.102) around the ankle must leave its contact fixed.
+	vec3 pose=vec3(mix(spread,-.49-.026*style,sole.y),.108,(.242-.046*style)*side);
+	vec2 pivot=vec2(.204*(1.-cos(angle))-.102*sin(angle),.102*(cos(angle)-1.)-.204*sin(angle));
 	pose+=wall_yaw(vec3(pivot,.0),.169*side);
 	return wall_yaw(pose,sole.z);
 }

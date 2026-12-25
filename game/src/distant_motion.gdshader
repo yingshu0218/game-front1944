@@ -181,6 +181,7 @@ void vertex(){
 		vec2 route=vec2(forward,lateral);
 		route/=max(1.,length(route));
 		vec2 place=mix(vec2(-.085*side,.138*side),route*gait.x+vec2(-.069*side*cross_weight,side*(.138+.052*crouch+.074*cross_weight)),moving);
+		place=step_clearance(place,side);
 		vec3 foot=vec3(place.x,up+gait.y*moving*(1.-.29*walk_focus-.22*cross_weight),place.y);
 		float back=trailing_boot(side,transfer);
 		float free_foot=1.-smoothstep(.0,.49,feet.x)*active_base;
@@ -212,7 +213,8 @@ void vertex(){
 		foot=mix(foot,cover_foot(side,style,sole,toe_roll),plant);
 		foot.y+=.039*lift_boot;
 		foot.y+=sole.x*(1.-sole.x)*active_base*mix(.176,.376,sole.y)*(1.-.86*step0.x);
-		knee=mix(knee,wall_yaw(vec3(.31-.24*sole.y,.395,.23*side),sole.z),plant);
+		vec3 forward_knee=wall_yaw(vec3(1.,.06,.19*side),sole.z);
+		knee=mix(knee,joint(pelvis,foot,.444,.398,forward_knee),plant*(1.-sole.y));
 		knee=mix(knee,rear_knee(foot,hip.y,side,sole.z,lift_boot),sole.y*plant);
 		foot=mix(foot,vec3(.35*side,.342,.35*side),jump);
 		knee=mix(knee,vec3(.24+.22*side,.412,.294*side),jump);
@@ -228,7 +230,7 @@ void vertex(){
 		foot.x=mix(foot.x,-.358*wave-.048*side,haul*shoulder_up);
 		foot=mix(foot,vec3(-heading*(.741-.05*side),.103,side*.206),trail_body);
 		if(part<1.5){
-			float tuck=legs.w+(1.-rear)*other.y;
+			float tuck=(legs.w+(1.-rear)*other.y)*(1.-plant);
 			rocker*=1.-clamp(legs.x+legs.y+legs.z+legs.w+other.y,0.,1.);
 			mat3 boot=spin((sole.z+.169*side)*plant)*lean(mix(rocker*(1.-plant)*(1.-jump)-1.145*tuck+toe_roll*plant,-1.47*heading,laid));
 			p=foot+boot*(p-vec3(0.,.107,.111*side));

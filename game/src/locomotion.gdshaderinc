@@ -45,6 +45,14 @@ float trailing_boot(float side,vec4 move0) {
 float kneel_reach(float sit,float back) {
 	return mix(smoothstep(.016,.45,sit),smoothstep(.46,.955,sit),back);
 }
+// At the start of a sidestep the sights may still be turning. Shorten
+// the inside step as it closes and stagger the boots fore and aft, so
+// neither foot passes through the other shin as the walk takes over.
+vec2 step_clearance(vec2 place,float side) {
+	float inside=max(.0,.132-side*place.y);
+	float shorten=inside*inside/(inside+.045);
+	return vec2(place.x-side*min(.084,.48*shorten),place.y+side*shorten);
+}
 // Turn the rear toe under only once the other sole has taken the load.
 // A low moving stride doesn't drag a kneeling foot behind the hips.
 void kneel_step(inout vec3 foot,inout float angle,float side,float back,float sit,

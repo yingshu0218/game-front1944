@@ -188,7 +188,12 @@ func plan(s,u):
 # across brief reactions or collision nudges instead of walking into the
 # same wall and returning to the first grid cell each time.
 func waypoint(s,m,goal:Vector2) -> Vector2:
-	if m.detour.size() and m.detour[-1].distance_squared_to(goal)>81.:m.detour.clear()
+	if not m.detour.is_empty() and m.detour[-1].distance_squared_to(goal)>4.:
+		# An old bend may lead back to the previous formation slot. A
+		# stationary aim or a short correction must not restart that route.
+		if m.detour[-1].distance_squared_to(goal)>81. or s.walls.clear_leg(s,m.at,goal):
+			m.detour.clear()
+			m.retry=.0
 	if m.detour.is_empty() and m.retry<=0. and m.at.distance_squared_to(goal)>1.:
 		var probe=m.at.move_toward(goal,1.12)
 		if not s.valid(probe) or not s.sight.clear(m.at,goal):

@@ -35,6 +35,8 @@ class Bypass:
 	var exposure=.0
 	var until=0
 	var touched=0
+	var best_gap=INF
+	var stalled=0
 	func point()->Vector2:
 		return last if across else first
 
@@ -167,15 +169,52 @@ static func exposure(s,a:Vector2,b:Vector2,source:Vector2)->float:
 		if s.Relief.Evac.protection(s,p,source,.96)!=s.Relief.Evac.SOLID:distance+=length/count
 	return distance
 
-func around(s,w,axis,side,at,goal,source):
+# The grid only knows about scenery. A wounded man or a posted gun at the
+# bend also occupies space in the separation pass after each walking step.
+func blockers(s,m,edge:Vector2)->Array:
+	var result=[]
+	if m==null:return result
+	for u in s.units:
+		if u.aboard:continue
+		for peer in u.people:
+			if peer==m or peer.lost or peer.on_bed or peer.dragged:continue
+			if not (peer.settled or peer.wounded>0. or peer.hand or peer.job or peer.free_step==.0):continue
+			if peer.at.distance_squared_to(edge)>36.:continue
+			var gap=maxf(m.gap,m.collision_radius())+maxf(peer.gap,peer.collision_radius())+.13
+			result.append(Vector3(peer.at.x,peer.at.y,gap))
+	return result
+
+static func lane_free(a:Vector2,b:Vector2,occupied:Array)->bool:
+	for body in occupied:
+		var center=Vector2(body.x,body.y)
+		var near=Geometry2D.get_closest_point_to_segment(center,a,b)
+		# A casualty may have fallen beside the runner. Allow him to
+		# separate, but never plan a cut through the occupied patch.
+		if near.distance_squared_to(center)+.001<minf(body.z*body.z,a.distance_squared_to(center)) or b.distance_squared_to(center)<body.z*body.z:return false
+	return true
+
+func around(s,w,axis,side,at,goal,source,m=null):
 	var edge=w.at+w.along*side*w.half
 	var offset=maxf(1.16,w.width+RADIUS+.28)
+	var occupied=blockers(s,m,edge)
 	# A grid cell may extend past the rendered cap. Try a wider bend
 	# before deciding that this end is blocked.
-	for margin in [.56,1.12,1.72,2.28]:
+	for margin in [.56,1.12,1.72,2.28,2.96,3.64]:
+		if margin>2.28 and occupied.is_empty():break
 		var corner=edge+w.along*side*margin
 		var first=corner-axis*offset
 		var last=corner+axis*offset
+		if not occupied.is_empty():
+			var width=offset
+			for body in occupied:
+				var relative=Vector2(body.x,body.y)-corner
+				if absf(relative.dot(w.along))<body.z:width=maxf(width,body.z+absf(relative.dot(axis)))
+			if width>offset+2.8:continue
+			first=corner-axis*width
+			if not lane_free(at,first,occupied):
+				first-=axis*1.18
+				if not lane_free(at,first,occupied):continue
+			if not lane_free(first,last,occupied):continue
 		if not clear_leg(s,at,first) or not clear_leg(s,first,last):continue
 		if not clear_leg(s,last,last.move_toward(goal,1.25)):continue
 		var route=Bypass.new()
@@ -196,16 +235,33 @@ func follow_end(s,m,goal:Vector2)->bool:
 		m.bypass=null
 		return false
 	r.touched=s.tick
+	# Check the next leg before moving, including casualties that appeared
+	# after the route was picked. Wait for neither a collision nor a timeout.
+	var next=r.point()
+	if m.at.distance_squared_to(next)<12.25 and not lane_free(m.at,next,blockers(s,m,next)):
+		m.bypass=null
+		m.detour.clear()
+		return false
 	# Crowd avoidance can put a walker just past the bend. Do not
 	# make him double back to touch a point already behind his feet.
 	if not r.across:
 		var side=w.along*signf((r.first-w.at).dot(w.along))
-		if m.at.distance_squared_to(r.first)<.075 or ((m.at-w.at).dot(side)>w.half+END_MARGIN+.12 and clear_leg(s,m.at,r.last)):
+		if m.at.distance_squared_to(r.first)<.075 or ((m.at-w.at).dot(side)>w.half+END_MARGIN+.12 and clear_leg(s,m.at,r.last) and lane_free(m.at,r.last,blockers(s,m,m.at))):
 			r.across=true
+			r.best_gap=INF
 	if r.across and (m.at-w.at).dot(r.axis)>w.width+RADIUS+.19:
 		m.bypass=null
 		m.detour.clear()
 		passed+=1
+		return false
+	var gap=m.at.distance_to(r.point())
+	if gap<r.best_gap-.10:
+		r.best_gap=gap
+		r.stalled=s.tick+8
+	elif s.tick>=r.stalled:
+		# A new casualty can close a once clear bend during the run.
+		m.bypass=null
+		m.detour.clear()
 		return false
 	return true
 
@@ -251,7 +307,7 @@ func try_cross(s,u,m,q:Vector2)->bool:
 		# cost and the landing with the full walk, not just one end.
 		var over=2.6+exposure(s,exit,q,source)
 		for side in [-1.,1.]:
-			var r=around(s,w,axis,side,m.at,q,source)
+			var r=around(s,w,axis,side,m.at,q,source,m)
 			if r==null:continue
 			var value=r.length+r.exposure*1.6
 			var safe=r.length-direct<=WALK_EXTRA and r.exposure<=over+.75
@@ -349,7 +405,7 @@ func constrain(s,m):
 		var along=dir*minf(distance,maxf(absf(tangent),distance*.71))
 		# A correction at a firing slot may slide up to its target, never
 		# manufacture a sideways stride and overshoot it every other tick.
-		if m.settled or (m.seat>=0 and m.prev.distance_squared_to(s.behavior.spots[m.seat])<2.56):along=tangent
+		if m.settled or (m.arrival_gap<1. and not m.bypass and m.detour.is_empty()) or (m.seat>=0 and m.prev.distance_squared_to(s.behavior.spots[m.seat])<2.56):along=tangent
 		var outward=maxf(.0,limit-absf(old.dot(w.normal)))
 		var p=m.prev+w.along*along+w.normal*side*minf(.079,outward)
 		m.at=p if s.valid(p) and s.sight.clear(m.prev,p) else m.prev

@@ -574,6 +574,7 @@ void vertex(){
 		travel_dir/=max(1.,length(travel_dir));
 		vec2 place=mix(vec2(-.085*side,side*.138),advance*travel_dir+vec2(-.069*side*side_base,side*(.138+.052*low+.074*side_base)),settle);
 		place=mix(place,goal,lock);
+		place=step_clearance(place,side);
 		// Rotate the sole *around* the contact edge rather than the ankle.
 		float radius=foot_tilt<0.?.204:-.092;
 		float planted=1.-smoothstep(support,support+.19,r)+smoothstep(.88,1.,r);
@@ -596,10 +597,14 @@ void vertex(){
 		foot=mix(foot,cover_foot(side,seed,sole,toe_roll),planted_wall);
 		foot.y+=wall_swing*mix(.044,.094,sole.y)*(1.-.86*speed)+.039*lift_boot;
 		float sole_flat=clamp(tall+lunge+squat+planted_wall,0.,1.);
+		// The wall owns both joints once the boot is planted. A two-knee
+		// firing silhouette must not fold a shin under the forward foot.
+		float free_pair=paired*(1.-planted_wall);
+		float free_reverse=reverse_knee*(1.-planted_wall);
 		foot_tilt=mix(foot_tilt,0.,sole_flat);
+		foot_tilt=mix(foot_tilt,-1.03,free_pair);
+		foot_tilt=mix(foot_tilt,-1.08*(1.-rear),free_reverse);
 		foot_tilt+=toe_roll*planted_wall;
-		foot_tilt=mix(foot_tilt,-1.03,paired);
-		foot_tilt=mix(foot_tilt,-1.08*(1.-rear),reverse_knee);
 		toe_yaw=mix(toe_yaw+side*(.351*squat+.139*lunge),sole.z+.169*side,planted_wall);
 		float rc=fract(phase/TWOPI+(side>0.?.5:0.));
 		float fold_leg=clamp(.5+pull_stroke(rc)*2.23,0.,1.)*speed;
@@ -669,14 +674,16 @@ void vertex(){
 		pole=mix(pole,loose_knee,smoothstep(.15,.80,fall));
 		pole=mix(pole,vec3(1.,-.7,.39*side),knee_brake*(.29+.66*tucked_leg));
 		pole.z+=.51*side*same_side*sag;
+		vec3 forward_knee=wall_yaw(vec3(1.,.06,.19*side),sole.z);
+		pole=mix(pole,forward_knee,planted_wall*(1.-sole.y)*(1.-jump));
 		vec3 knee=joint(pelvis,foot,.444,.398,pole);
 		// Rear knee keeps a contact patch until both arms take the load.
 		vec3 pad=shin_contact(foot,side,slide_knee);
 		float normal_knee=1.-clamp(squat+paired+reverse_knee+planted_wall+jump,0.,1.);
 		knee=mix(knee,rear_knee(foot,hip.y,side,sole.z,lift_boot),sole.y*planted_wall*(1.-jump));
 		knee=mix(knee,pad,back*(1.-transfer.w)*smoothstep(.64,.97,sit)*(1.-smoothstep(.22,.62,fall))*normal_knee);
-		knee=mix(knee,vec3(.01,.096,.18*side),paired);
-		knee=mix(knee,vec3(-.042,.096,.192),reverse_knee*(1.-rear));
+		knee=mix(knee,vec3(.01,.096,.18*side),free_pair);
+		knee=mix(knee,vec3(-.042,.096,.192),free_reverse*(1.-rear));
 		vec3 track=vec3(-.448+.379*fold_leg,.108+.096*return_leg,side*(.214+.303*fold_leg));
 		knee=mix(knee,track,smoothstep(.27,.997,shoe_drag)*(1.-down));
 		knee=mix(knee,mix(vec3(-.217,.274,.464),vec3(-.443,.111,-.12),rear),on_side);

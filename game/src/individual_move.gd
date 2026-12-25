@@ -25,7 +25,56 @@ var held_up=0
 var screened_slot=-1
 var long_dash=false
 var inside_edge=false
+var previous_post=Vector2.INF
+var left_at=-100
+var last_walk=-100
+var walk_from=Vector2.ZERO
+var walked=.0
+var last_delta=Vector2.ZERO
+var turned_at=-100
+var regroup_after=-1
 var approach=preload("res://src/close_approach.gd").new()
+
+# Count actual travel after collision corrections, independent of which
+# subsystem assigned the step. Ignore single turns and stationary teams.
+func circling(t:int,m)->bool:
+	var delta=m.at-m.prev
+	if t!=last_walk+1:
+		walk_from=m.prev
+		walked=.0
+		last_delta=Vector2.ZERO
+		turned_at=-100
+	last_walk=t
+	var length=delta.length()
+	walked+=length
+	var reverse=length>.065 and last_delta.length_squared()>.0042 and delta.dot(last_delta)<-.66*length*last_delta.length()
+	last_delta=delta
+	if reverse:
+		if t-turned_at<=5:
+			last_walk=-100
+			return true
+		turned_at=t
+	if walked<4.5:return false
+	var loop=m.at.distance_to(walk_from)<walked*.31
+	walk_from=m.at
+	walked=.0
+	return loop
+
+# A rotated slot on the squad's route isn't a withdrawal order. A runner can
+# be ahead of the line even when the next bend points sideways or backwards.
+static func ahead_of_line(s,u,m)->bool:
+	if not s.Default.attacking(u) or u.mission.catch_up or u.link.breach or m.preference!=s.Pose.FREE:return false
+	if not (u.spread.deployed(s,u) or s.Default.engaged(s,u)):return false
+	var delta=m.at-u.pos
+	var toward=u.pos.direction_to(u.mission.center)
+	return delta.dot(toward)>4. and delta.length_squared()<=(s.behavior.CROSSING_REACH+1.)**2 and absf(delta.cross(toward))<=s.behavior.KEEP_COVER
+
+func backtrack_cost(s,u,m,p:Vector2)->float:
+	if s.tick-left_at>42 or not previous_post.is_finite() or m.at.distance_squared_to(previous_post)<6.25:return .0
+	# A genuinely new threat may make the old shelter the only safe choice.
+	# Penalise it only while there is a competing, screened alternative.
+	if m.notice_until>s.tick or m.pressure.pinned or (u.mission and u.mission.catch_up):return .0
+	return 9.*(1.-smoothstep(1.,4.,p.distance_to(previous_post)))
 
 # A second angle matters only when the soldier has actually seen it or
 # the unit has identified a different firing lane. Never query enemy lists.

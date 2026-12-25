@@ -266,6 +266,8 @@ static func label(u,m,t=-1):
 	if m.seat>=0 and not m.settled and m.spread_until<=0:return "赶往掩体"
 	if m.bolt>=2 and m.bolt<12 and m.lift>.8:return "拉栓复进"
 	if m.action.mode and m.lift>.67 and (m.action.held or m.aim_at.is_finite() or m.kick>.0):
+		if m.action.mode==m.action.BOTH and m.wall_step.x>.75:
+			return "单膝跪射" if m.action.firing else "单膝跪姿"
 		if m.barrier==2 and m.action.mode!=m.action.TREE:return "树侧"+m.action.label()
 		return m.action.label()
 	if m.spread_until>0 and m.walking.x>.28:return "散开找掩体"

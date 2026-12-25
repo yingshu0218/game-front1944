@@ -221,6 +221,10 @@ func reset_unit(u,t,keep_reaction=false):
 		# Replanning the route for the same order must not snap a
 		# prone member upright or give away a reserved shelter.
 		if not u.mission:m.movement.watch_at=Vector2.INF
+		if not keep_reaction:
+			m.movement.last_walk=-100
+			m.movement.regroup_after=-1
+			m.movement.left_at=-100
 		if keep_reaction and m.avoiding():continue
 		if keep_reaction and m.seat>=0 and (u.contact or u.alert>t) and u.mission and not u.mission.direct and not u.mission.defending and not u.mission.catch_up:
 			# Same objective, different squad route. Keep a short final
@@ -555,6 +559,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 				# to a formation marker. Break near ties by firing angle,
 				# spacing and the direction of the next bound.
 				var score=sqrt(d)+packing
+				if (bound or marching) and not joining:score+=m.movement.backtrack_cost(s,u,m,p)
 				if fallback:score+=REFUGE_REACH*2.
 				if bound and gain< -1.5:score+=(-gain-1.5)*.65
 				if local and d>s.Default.LOCAL_REACH**2:score+=4.
@@ -709,6 +714,9 @@ func reserve(s,u,m,offer:Offer,from_point:Vector2,intent:int)->bool:
 		var focus=from_point if from_point.is_finite() else cover_focus(s,u,m)
 		var deployed=u.spread.deployed(s,u)
 		# Swap a held position only after a viable forward slot is known.
+		if m.settled and m.seat>=0 and s.Default.attacking(u):
+			m.movement.previous_post=m.at
+			m.movement.left_at=s.tick
 		if m.seat>=0:release(m)
 		if focus.is_finite() and (focus!=m.shelter_focus or m.aim_at.is_finite() or from_point.is_finite()):
 			m.shelter_focus=focus
@@ -764,35 +772,85 @@ func blocked_approach(s,m)->bool:
 	m.retry_slot=s.tick+30
 	return true
 
+func recover_route(s,u,m)->bool:
+	if m.settled or m.edge or m.escape or m.cast or m.hand or m.relay_role==s.Relay.WAIT:return false
+	if m.evade and m.evade!=Reflex.SEEK:return false
+	if not s.Default.engaged(s,u) or (u.mission and u.mission.direct):return false
+	if not m.movement.circling(s.tick,m):return false
+	m.bypass=null
+	m.detour.clear()
+	m.retry=.0
+	m.spread_until=-1
+	m.shift_goal=Vector2.INF
+	m.recheck=s.tick
+	m.seek_after=s.tick
+	if m.seat>=0:
+		m.blocked_slot=m.seat
+		m.retry_slot=s.tick+30
+		release(m)
+	if m.evade==Reflex.SEEK:
+		m.evade=Reflex.CLEAR
+		m.evade_next=s.tick+6
+	# Try another real screen now. If all nearby places are taken,
+	# leave the open formation point out of the next few searches.
+	m.movement.regroup_after=s.tick+12
+	choose(s,u,m,m.at,false,Vector2.INF,false,REFUGE)
+	if m.relay_role!=s.Relay.FREE:
+		m.relay_point=spots[m.seat] if m.seat>=0 else m.at
+		m.relay_stop=0
+	return true
+
 # Recheck the assignment during travel, handoffs and guard duty. Give
 # momentary changes a few frames to settle. Keep the current order.
 func reconsider(s,u):
 	if u.kind!=s.Roster.INF or not u.auto or u.aboard or u.waiting or u.retreat>0.:return
 	for j in u.people.size():
 		var m=u.people[j]
-		if m.seat<0 or m.lost or m.wounded>0. or m.job or m.vault or m.avoiding() or m.yielding:continue
+		if m.lost or m.wounded>0. or m.job or m.vault or m.yielding:continue
+		if recover_route(s,u,m) or m.seat<0 or m.avoiding():continue
 		if m.settled and m.movement.arrived<0:m.movement.arrived=s.tick
 		var focus=cover_focus(s,u,m)
 		if m.parapet.adjust(s,u,m,focus):continue
-		if not blocked_approach(s,m):
+		var blocked=blocked_approach(s,m)
+		var assault=s.Default.attacking(u) and not u.mission.catch_up
+		if not blocked:
 			if not focus.is_finite() or faces(m,focus):
 				m.exposed_since=-1
 				continue
 			if m.exposed_since<0:m.exposed_since=s.tick
-			if s.tick-m.exposed_since<3:continue
+			# A different distant contact can briefly come into sight on a
+			# crossing. React promptly to fire, allow a report to stabilise.
+			var report=assault and not m.settled and m.notice_until<=s.tick and not m.pressure.pinned and not m.aim_at.is_finite()
+			if s.tick-m.exposed_since<(8 if report else 3):continue
 		if m.edge in [Corner.LOOK,Corner.OUT]:
 			m.edge=Corner.BACK
 			m.edge_deadline=s.tick+24
 		if m.edge==Corner.BACK:continue
+		var former=spots[m.seat]
 		release(m)
+		m.bypass=null
 		m.spread_until=-1
 		m.detour.clear()
 		m.recheck=s.tick
 		m.seek_after=s.tick
 		m.shelter_focus=focus
 		m.shelter_until=s.tick+23
+		if assault and not u.link.breach and m.relay_role==s.Relay.FREE and u.link.hold and m.at.distance_squared_to(u.pos)>144.:
+			# A halted line can be a long way from the flank. Search at
+			# the actual position before taking a step back across the lane.
+			if choose(s,u,m,m.at,false,Vector2.INF,false,REFUGE):continue
 		if m.relay_role in [s.Relay.SUPPORT,s.Relay.SETTLE,s.Relay.TRAVEL]:
 			var advancing=m.relay_role==s.Relay.TRAVEL
+			if advancing and assault and not u.link.breach:
+				# The old slot no longer screens this approach. Replan from the
+				# runner, never back to an open offset behind the support team.
+				var step=m.at.direction_to(u.mission.center)
+				var goal=former if (former-m.at).dot(step)>1. else m.at+step*5.
+				if not choose(s,u,m,goal,true):
+					choose(s,u,m,m.at,false,Vector2.INF,false,REFUGE)
+				m.relay_point=spots[m.seat] if m.seat>=0 else m.at
+				m.relay_stop=0
+				continue
 			m.relay_point=s.formation_point(u,m,j) if advancing else m.at
 			if not s.valid(m.relay_point):m.relay_point=s.nearest(m.relay_point)
 			choose(s,u,m,m.relay_point,advancing)
@@ -807,6 +865,15 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 	var catch_up=not local and u.pos.distance_squared_to(m.at)>(reach_limit(s,u,m) if m.seat>=0 else (144. if u.spread.deployed(s,u) else 78.))
 	var obey=advancing and (not u.auto or u.order in ["撤回","重整","赶往救护","返回队后"])
 	var free=not (obey or u.waiting or u.dug or u.entrench>0. or u.retreat>0 or m.job!=0 or m.down>.01)
+	var leading=free and m.movement.ahead_of_line(s,u,m)
+	if free and m.movement.regroup_after>s.tick and s.Default.engaged(s,u):
+		catch_up=false
+		q=m.at
+	elif leading:
+		catch_up=false
+		if (q-m.at).dot(u.pos.direction_to(u.mission.center))<-.65:
+			q=m.at
+			if m.seat<0:m.detour.clear()
 	if free and catch_up and s.Default.attacking(u) and not m.bypass and m.preference==s.Pose.FREE and m.at.distance_squared_to(q)>100.:
 		# Keep a separated runner moving from one actual shelter to the
 		# next. A moving marker alone can otherwise revoke every reservation.
@@ -836,7 +903,7 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 		if m.seat<0 and m.hesitate-s.tick<=3 and m.strain>.25:
 			m.hesitate=s.tick
 		else:return m.at
-	var watching=local or Corner.on_watch(s,u,m) or (s.Default.guarding(u) and u.mission.contains(u.pos))
+	var watching=leading or local or Corner.on_watch(s,u,m) or (s.Default.guarding(u) and u.mission.contains(u.pos))
 	var marching=not watching and advancing and u.auto and u.kind==s.Roster.INF and u.mission and not u.mission.direct and not u.mission.entered and (not u.link.hold or m.seat>=0) and m.preference==s.Pose.FREE
 	if not watching and not marching:
 		m.seek_after=-1
@@ -849,6 +916,7 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 		var gap=m.at.distance_squared_to(p)
 		if watching and advancing and m.settled and m.movement.move_up(s,u,m):return spots[m.seat]
 		if marching and not u.link.hold and m.settled and (p-u.pos).dot(s.Assault.direction(u))<=1. and not s.Assault.posted(s,u,m):
+			if m.movement.arrived>=0 and s.tick-m.movement.arrived<6:return p
 			# The team has caught up. Continue along the original order.
 			# Reserve the next leg before walking away from a good position.
 			if s.tick>=m.recheck and s.Default.attacking(u):
@@ -871,12 +939,18 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 				return spots[m.seat]
 		var stale=not m.settled and (s.tick>=m.stalled or s.tick>=m.seat_until)
 		var outside=u.mission and (u.mission.direct or u.mission.defending) and u.mission.restrict_position(u,m) and not u.mission.contains(p)
-		var behind_lane=not s.Assault.corridor(u,p) and (p-u.pos).length_squared()>100. and not m.movement.inside_edge
-		var lagging=waiting and m.settled and (u.pos-p).dot(s.Assault.direction(u))>7.5 and not s.Assault.posted(s,u,m)
+		# A moving formation can cross the previous lane or swing around a
+		# corner in one update. Keep valid approaches and forward posts.
+		# Loss of screening, actual blockage and new orders still take priority.
+		var running=not m.settled and not stale and s.Default.attacking(u) and not u.mission.catch_up and p.distance_squared_to(u.pos)<=(CROSSING_REACH+1.)**2
+		var keep=running or (leading and (p-u.pos).dot(u.pos.direction_to(u.mission.center))>0.)
+		var behind_lane=not keep and not s.Assault.corridor(u,p) and (p-u.pos).length_squared()>100. and not m.movement.inside_edge
+		var lagging=not keep and waiting and m.settled and (u.pos-p).dot(s.Assault.direction(u))>7.5 and not s.Assault.posted(s,u,m)
 		# A reservation timeout is for a failed approach. A posted shooter
 		# can wait for a real handoff while still within the formation.
 		var posted=m.settled and s.Default.attacking(u) and u.spread.deployed(s,u)
-		if (not local and p.distance_squared_to(u.pos)>reach_limit(s,u,m)) or (waiting and not posted and s.tick>=m.seat_until) or stale or lagging or outside or (waiting and behind_lane and not s.Relay.in_burst(s,m)):
+		var expired=not keep and ((not local and p.distance_squared_to(u.pos)>reach_limit(s,u,m)) or (waiting and not posted and s.tick>=m.seat_until))
+		if expired or stale or lagging or outside or (waiting and behind_lane and not s.Relay.in_burst(s,m)):
 			if m.movement.can_stage(s,u,m) and (lagging or behind_lane) and s.tick>=m.start_at:
 				if m.movement.wait_for_gap(s,u,m,q,false):return p
 				# Try one reachable intermediate shelter before an open
