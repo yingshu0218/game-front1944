@@ -184,6 +184,20 @@ func plan(s,u):
 	s.route(u,dest,"攻占 "+title,true)
 	if u.order=="道路受阻":next_check=s.tick+16
 
+# Start from the actual feet. A crowd correction can leave a soldier in
+# the right cell but on the wrong side of the centre. Only skip a bend
+# when the whole connecting leg is clear, including narrow wall ends.
+static func trim_bend(s,m,goal:Vector2)->void:
+	if m.detour.is_empty():return
+	if m.detour[-1].distance_squared_to(goal)<2.1 and m.at.distance_squared_to(goal)<10.24 and s.walls.clear_leg(s,m.at,goal):
+		m.detour.clear()
+		return
+	for j in range(mini(m.detour.size()-1,3),0,-1):
+		var ahead=m.detour[j]
+		if s.walls.clear_leg(s,m.at,ahead):
+			m.detour=m.detour.slice(j)
+			return
+
 # Pick a reachable waypoint before attempting the step. Keep the path
 # across brief reactions or collision nudges instead of walking into the
 # same wall and returning to the first grid cell each time.
@@ -194,11 +208,13 @@ func waypoint(s,m,goal:Vector2) -> Vector2:
 		if m.detour[-1].distance_squared_to(goal)>81. or s.walls.clear_leg(s,m.at,goal):
 			m.detour.clear()
 			m.retry=.0
+	var planned=false
 	if m.detour.is_empty() and m.retry<=0. and m.at.distance_squared_to(goal)>1.:
 		var probe=m.at.move_toward(goal,1.12)
-		if not s.valid(probe) or not s.sight.clear(m.at,goal):
+		if not s.valid(probe) or not s.valid(m.at.move_toward(goal,.48)) or not s.sight.clear(m.at,goal):
 			m.detour=s.grid.get_point_path(s.cell(m.at),s.cell(goal))
 			m.retry=.5
+			planned=true
 	# A sidestep or a vault can put this member ahead of an old grid
 	# target. Returning to it sends two followers through each other.
 	# Only resume at a cell already reached on this exact path.
@@ -214,12 +230,18 @@ func waypoint(s,m,goal:Vector2) -> Vector2:
 	while not m.detour.is_empty() and m.at.distance_squared_to(m.detour[0])<.49:
 		m.detour.remove_at(0)
 	if m.detour.is_empty():return goal
+	# Rebuild a clipped segment in this same step. Discarding the route
+	# and walking back to the grid centre for a frame causes a double turn.
 	var point=m.detour[0]
 	if not s.valid(m.at.move_toward(point,.48)):
-		m.detour.clear()
+		m.detour=s.grid.get_point_path(s.cell(m.at),s.cell(goal))
 		m.retry=.0
-		return s.world(s.cell(m.at))
-	return point
+		planned=true
+	if planned or m.at.distance_squared_to(point)<3.24:
+		trim_bend(s,m,goal)
+	while not m.detour.is_empty() and m.at.distance_squared_to(m.detour[0])<.49:
+		m.detour.remove_at(0)
+	return goal if m.detour.is_empty() else m.detour[0]
 
 func enemy_present(s,u) -> bool:
 	for other in s.units:

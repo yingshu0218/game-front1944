@@ -134,6 +134,10 @@ func route_memory(team,axis):
 		b.reconsider(s,u)
 	assert(m.blocked_slot==0 and m.seat==1 and not b.taken.has(0))
 	assert(m.relay_point==fresh and m.detour.is_empty())
+	# A different slot on the same face can resolve to the same footprint.
+	assert(m.movement.obstructed(s.tick,m,old+axis.orthogonal()*.14))
+	assert(not m.movement.obstructed(s.tick,m,old+axis.orthogonal()*2.))
+	assert(not m.movement.obstructed(s.tick+31,m,old))
 	# A broad loop has no sudden reversal. Measure the actual displacement.
 	var result=false
 	m.movement.last_walk=-100
@@ -191,6 +195,154 @@ func obstruction(team,axis,late):
 	assert(m.at.distance_to(goal)<.18 and length<19. and reversed<=2)
 	print("Occupied bend, late=",late," walked ",snappedf(length,.1)," reversals ",reversed," PASS")
 
+func occupied_landing(team,axis):
+	var s=fixture(team,axis)
+	var u=s.units[0]
+	var m=u.people[0]
+	var hurt=u.people[1]
+	var b=s.behavior
+	var old=O+axis*4.
+	var other=O+axis*7.+axis.orthogonal()*5.
+	for p in [old,other]:
+		b.add(s,p,"树旁",{},-axis,Rect2(p+axis*1.2-Vector2.ONE,Vector2.ONE*2.))
+	b.occupy(m,0,old)
+	m.stalled=s.tick+20
+	m.seat_until=s.tick+40
+	hurt.at=old+axis.orthogonal()*.74
+	hurt.prev=hurt.at
+	hurt.wounded=12.
+	s.spacing.prepare(s)
+	assert(not s.spacing.clear_landing(old,s.traffic.landing_radius(s,u,m,false)))
+	b.reconsider(s,u)
+	assert(m.seat==1 and not b.taken.has(0))
+	assert(b.adjust(s,u,m,u.pos,0)==other)
+	hurt.dragged=true
+	s.spacing.prepare(s)
+	assert(s.spacing.clear_landing(old,s.traffic.landing_radius(s,u,m,false)))
+	print("A newly occupied landing redirects the runner immediately, pickup frees it PASS")
+
+func forward_exit(team,axis):
+	var s=fixture(team,axis)
+	var u=s.units[0]
+	var m=u.people[0]
+	u.path=PackedVector2Array([u.dest])
+	u.people[1].at=O-axis*5.
+	s.spacing.prepare(s)
+	for sign0 in [1.,-1.,1.]:
+		m.prev=m.at
+		m.at+=axis*sign0*.24
+		s.tick+=1
+		s.behavior.reconsider(s,u)
+	var start=m.at
+	assert(m.seat==-1 and m.spread_until>s.tick and (m.spread_goal-start).dot(axis)>1.)
+	for i in 6:
+		s.follow(u,m,0)
+		s.tick+=1
+	assert((m.at-start).dot(axis)>1. and not m.settled)
+	u.link.hold=true
+	assert(m.movement.continue_bound(s,u,m)==m.at)
+	u.link.hold=false
+	u.mission.set_point(s,u,O-axis*6.)
+	assert(m.movement.continue_bound(s,u,m)==m.at)
+	print("Recovery on bare ground makes measurable progress without overriding orders PASS")
+
+func pass_sentry(team,axis,narrow):
+	var s=fixture(team,axis)
+	var u=s.units[0]
+	var m=u.people[0]
+	var sentry=u.people[1]
+	var post=O+axis*7.
+	s.behavior.add(s,post,"树旁",{})
+	s.behavior.occupy(m,0,post)
+	var peer=s.spawn(team,0,O,1).people[0]
+	peer.at=O+axis*3.5+axis.orthogonal()*2.
+	peer.prev=peer.at
+	peer.motion.y=1.
+	sentry.at=O+axis*3.5-axis.orthogonal()*(.5 if narrow else .0)
+	sentry.prev=sentry.at
+	sentry.settled=true
+	s.behavior.add(s,sentry.at,"树旁",{})
+	s.behavior.occupy(sentry,1,sentry.at)
+	var before=Vector2.ZERO
+	var length=0.
+	for i in 40:
+		s.tick+=1
+		m.prev=m.at
+		m.at=m.at.move_toward(post,.38)
+		s.traffic.begin(s)
+		s.traffic.admit(s,u,m)
+		s.traffic.admit(s,u,sentry)
+		if narrow:s.traffic.admit(s,u,peer)
+		s.traffic.solve(s)
+		var change=m.at-m.prev
+		if narrow:assert(peer.at==peer.prev and m.at.distance_to(peer.at)>=m.gap+peer.gap-.02)
+		assert(sentry.at==sentry.prev and m.at.distance_to(sentry.at)>=m.gap+sentry.gap-.02)
+		assert(change.dot(before)>=-.02 and change.length()<=.41)
+		length+=change.length()
+		before=change
+		if m.at.distance_to(post)<.22:break
+	assert(m.at.distance_to(post)<.22 and length<11.)
+	print("Pass fixed sentry, narrow=",narrow," without reversing or reducing separation PASS")
+
+func clear_bend(team,axis):
+	var s=fixture(team,axis)
+	var u=s.units[0]
+	var m=u.people[0]
+	m.at=O+axis*.89
+	var goal=O+axis*8.
+	m.detour=PackedVector2Array([O,O+axis*2.,O+axis*4.,goal])
+	var next=u.mission.waypoint(s,m,goal)
+	assert((next-m.at).dot(axis)>1. and s.walls.clear_leg(s,m.at,next))
+	# A short segment intersecting a low wall still needs its outer bend.
+	var size=Vector2(.7,4.) if axis.x else Vector2(4.,.7)
+	s.walls.add(O+axis*3.,size,.53,[1.19])
+	var edge=O+axis+axis.orthogonal()*3.5
+	m.detour=PackedVector2Array([O,edge,O+axis*5.,goal])
+	assert(u.mission.waypoint(s,m,goal)==edge)
+	print("Bypass obsolete cell centres only with clearance along the whole leg PASS")
+
+func bottleneck(team,axis):
+	var s=fixture(team,axis)
+	var u=s.units[0]
+	var m=u.people[0]
+	var side=axis.orthogonal()
+	var post=O+axis*16.+side*3.
+	s.behavior.add(s,post,"树旁",{})
+	s.behavior.occupy(m,0,post)
+	var obstacles=[]
+	# Four stationary neighbours form two gaps that look open from the rear.
+	var line=s.spawn(team,0,O,1)
+	line.mission=u.mission
+	line.contact=true
+	for offset in [Vector2(2.17,.91),Vector2(2.34,-3.05),Vector2(1.43,2.95),Vector2(-2.11,-3.10)]:
+		var peer=line.people[obstacles.size()]
+		peer.at=O+axis*offset.x+side*offset.y
+		peer.prev=peer.at
+		peer.settled=true
+		s.behavior.add(s,peer.at,"树旁",{})
+		s.behavior.occupy(peer,1+obstacles.size(),peer.at)
+		obstacles.append(peer)
+	var before=Vector2.ZERO
+	var reversals=0
+	var walked=0.
+	for i in 70:
+		s.tick+=1
+		m.prev=m.at
+		m.at=m.at.move_toward(post,.525)
+		s.traffic.begin(s)
+		s.traffic.admit(s,u,m)
+		for peer in obstacles:s.traffic.admit(s,line,peer)
+		s.traffic.solve(s)
+		var change=m.at-m.prev
+		if change.dot(before)<-.075:reversals+=1
+		for peer in obstacles:
+			assert(peer.at==peer.prev and m.at.distance_to(peer.at)>=m.gap+peer.gap-.02)
+		walked+=change.length()
+		before=change
+		if m.at.distance_to(post)<.28:break
+	assert(walked<26. and reversals==0 and m.at.distance_to(post)<.28)
+	print("A row of occupied posts is passed on one side, without displacing the occupants PASS")
+
 func _initialize():
 	for team in 2:
 		for axis in [Vector2.RIGHT,Vector2.DOWN,Vector2.LEFT,Vector2.UP]:
@@ -199,4 +351,10 @@ func _initialize():
 			route_memory(team,axis)
 			obstruction(team,axis,false)
 			obstruction(team,axis,true)
+			occupied_landing(team,axis)
+			forward_exit(team,axis)
+			pass_sentry(team,axis,false)
+			pass_sentry(team,axis,true)
+			clear_bend(team,axis)
+			bottleneck(team,axis)
 	quit()

@@ -6,6 +6,14 @@ const Response=preload("res://src/reaction_motion.gd")
 ## are retained for the short second pass. Units on a stretcher share its path.
 const CELL=2.85
 const NEAR=2.76
+const MARCH_RADIUS=.83
+const BOUND_RADIUS=1.03
+
+# A continuous wall contracts to the reserved body radius on arrival.
+# Tree / crater posts retain the same wider interval used in admit().
+static func landing_radius(s,u,m,wall:bool)->float:
+	if wall or not u.mission or not u.auto or u.link.gap<16.:return m.collision_radius()
+	return BOUND_RADIUS if u.spread.deployed(s,u) else MARCH_RADIUS
 const NEIGHBORS=[Vector2i(-1,-1),Vector2i(0,-1),Vector2i(1,-1),Vector2i(-1,0),Vector2i.ZERO,Vector2i(1,0),Vector2i(-1,1),Vector2i(0,1),Vector2i(1,1)]
 var bins={}
 var nearby=[]
@@ -100,12 +108,12 @@ func admit(s,u,m):
 	# Walking squads leave room for staggered starts. Keep the smaller
 	# existing body radius for helpers, casualties and transfer jobs.
 	if u.mission and u.auto and u.link.gap>=16. and m.job==0 and m.wounded<=0. and m.down<.1 and not m.yielding:
-		m.gap=.83 if m.motion.y<.46 else .94
+		m.gap=MARCH_RADIUS if m.motion.y<.46 else .94
 		if m.settled and m.edge==0:m.free_step=.0
 	# Leave a moving lane around planted actors. The solver must not
 	# push an aimed soldier away from a usable firing position.
 	if u.spread.deployed(s,u) and not m.job and not m.hand and not m.yielding and m.wounded<=0. and m.down<.1 and u.link.gap>=16.:
-		m.gap=1.03 if m.seat>=0 else (1.23 if m.motion.y<.46 else 1.34)
+		m.gap=BOUND_RADIUS if m.seat>=0 else (1.23 if m.motion.y<.46 else 1.34)
 		if m.settled or v.length_squared()<.0004:m.free_step=.0
 	# Only contract the marching buffer on the final approach to a
 	# reserved footprint. Preserve the full interval out in the field.
@@ -154,7 +162,63 @@ func shift(s,m,delta:Vector2):
 	elif s.valid(Vector2(q.x,m.at.y)):m.at.x=q.x
 	elif s.valid(Vector2(m.at.x,q.y)):m.at.y=q.y
 
+# A row of posted men can close a gap which looks clear around the
+# nearest man alone. Find the two outside tangents of the blocked sector
+# in the walker's frame. A change of neighbour cannot flip that frame.
+static func outer_angle(cones:PackedVector2Array,side:float)->float:
+	var angle=.0
+	for pass0 in cones.size()+1:
+		var last=angle
+		for cone in cones:
+			var offset=angle_difference(angle,cone.x)
+			if absf(offset)>=cone.y:continue
+			angle+=offset+side*(cone.y+.006)
+			if absf(angle)>=PI:return INF
+		if angle==last:return angle
+	return INF
+
+func skirt(s,m,other)->void:
+	if m.free_step<.95 or m.seat<0 or m.settled or m.edge or m.bypass:return
+	if not other.settled and other.wounded<=0. and other.motion.y<.45:return
+	var walk=m.at-m.prev
+	if walk.length_squared()<.0049 or walk.dot(other.at-m.prev)<=.0:return
+	if m.at.distance_squared_to(other.at)>=(m.gap+other.gap)**2:return
+	var memory=m.movement
+	if memory.passing_tick==s.tick:return
+	var cones=PackedVector2Array()
+	# Only called on an actual collision. Look a few strides ahead for
+	# stationary bodies. Moving pairs still use reciprocal avoidance.
+	const HORIZON=2.7
+	for peer in people:
+		if peer==m or peer.free_step>.01:continue
+		var gap=m.gap+peer.gap
+		var delta=peer.at-m.prev
+		if delta.length_squared()>(HORIZON+gap)**2 or delta.is_zero_approx():continue
+		var d=delta.length()
+		var half=asin(minf(1.,gap/d))
+		if d*d>gap*gap+HORIZON**2:
+			half=acos(clampf((d*d+HORIZON**2-gap*gap)/(2.*d*HORIZON),.0,1.))
+		cones.append(Vector2(walk.angle_to(delta),half))
+	var left=outer_angle(cones,-1.)
+	var right=outer_angle(cones,1.)
+	var prefer_left=absf(left)<absf(right)
+	if s.tick-memory.passing_tick<=6:prefer_left=memory.passing_side<.0
+	for angle in ([left,right] if prefer_left else [right,left]):
+		if not is_finite(angle) or absf(angle)>2.4:continue
+		var step=walk.rotated(angle)
+		if not s.walls.clear_leg(s,m.prev,m.prev+step):continue
+		memory.passing_tick=s.tick
+		memory.passing_side=signf(angle)
+		m.at=m.prev+step
+		m.avoidance=step.normalized()*.25
+		return
+
 func solve(s):
+	for k in range(0,nearby.size(),2):
+		var a=nearby[k]
+		var b=nearby[k+1]
+		if b.free_step<.01:skirt(s,a,b)
+		elif a.free_step<.01:skirt(s,b,a)
 	for m in people:
 		m.old_passing=m.passing
 		m.was_lean=m.lean

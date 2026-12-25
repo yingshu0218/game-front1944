@@ -32,7 +32,12 @@ var walk_from=Vector2.ZERO
 var walked=.0
 var last_delta=Vector2.ZERO
 var turned_at=-100
-var regroup_after=-1
+var passing_tick=-100
+var passing_side=.0
+var failed_post=Vector2.INF
+var failed_until=-1
+var prior_failure=Vector2.INF
+var prior_until=-1
 var approach=preload("res://src/close_approach.gd").new()
 
 # Count actual travel after collision corrections, independent of which
@@ -59,6 +64,20 @@ func circling(t:int,m)->bool:
 	walk_from=m.at
 	walked=.0
 	return loop
+
+# Adjacent windows can slide to almost the same place on a continuous
+# wall. Remember the actual failed landings, not an entire cover object.
+func obstructed(t:int,m,p:Vector2)->bool:
+	var diameter=m.collision_radius()*2.
+	return (t<failed_until and failed_post.distance_squared_to(p)<diameter*diameter) or (t<prior_until and prior_failure.distance_squared_to(p)<diameter*diameter)
+
+func reject_post(s,m):
+	m.blocked_slot=m.seat
+	m.retry_slot=s.tick+30
+	prior_failure=failed_post
+	prior_until=failed_until
+	failed_post=s.behavior.spots[m.seat]
+	failed_until=m.retry_slot
 
 # A rotated slot on the squad's route isn't a withdrawal order. A runner can
 # be ahead of the line even when the next bend points sideways or backwards.
@@ -94,6 +113,7 @@ func cancel():
 	checking=false
 
 func leave():
+	passing_tick=-100
 	long_dash=false
 	inside_edge=false
 	screened_slot=-1
@@ -102,6 +122,29 @@ func leave():
 	arrived=-1
 	rounding=false
 	cancel()
+
+# No protected vacancy after a failed crossing. Take one clear stride
+# sequence along the current lane and look for a new post from there.
+# A gunner holding a line or a squad waiting to enter still obeys its order.
+func continue_bound(s,u,m)->Vector2:
+	if not s.Default.attacking(u) or u.mission.catch_up or not u.spread.deployed(s,u):return m.at
+	if u.path.is_empty() or u.contact_hold or u.link.hold or u.link.blocked or m.pressure.pinned:return m.at
+	if m.relay_role not in [s.Relay.FREE,s.Relay.TRAVEL] or m.preference!=s.Pose.FREE or m.cover_for>=0:return m.at
+	var front=m.at.direction_to(u.mission.center)
+	var axis=(front+s.Assault.direction(u)).normalized()
+	if axis.dot(front)<.25:axis=front
+	var goal=m.at+axis*3.4
+	if s.behavior.choose(s,u,m,goal,false,Vector2.INF,false,s.behavior.FOLLOW):return s.behavior.spots[m.seat]
+	var point=u.spread.open_place(s,u,m,goal,goal,true,false,true)
+	if point==m.at:return m.at
+	s.spacing.claim(u.team,m.identity,point)
+	m.field_offset=(point-u.pos).limit_length(8.6)
+	m.space_after=s.tick+12
+	if m.relay_role==s.Relay.FREE:
+		m.spread_at=s.tick
+		m.spread_goal=point
+		m.spread_until=s.tick+14
+	return point
 
 # A straight line through a building can point exactly opposite the first
 # steps of a valid approach. Judge intermediate cover against this bend.

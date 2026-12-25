@@ -223,7 +223,9 @@ func reset_unit(u,t,keep_reaction=false):
 		if not u.mission:m.movement.watch_at=Vector2.INF
 		if not keep_reaction:
 			m.movement.last_walk=-100
-			m.movement.regroup_after=-1
+			m.movement.passing_tick=-100
+			m.movement.failed_until=-1
+			m.movement.prior_until=-1
 			m.movement.left_at=-100
 		if keep_reaction and m.avoiding():continue
 		if keep_reaction and m.seat>=0 and (u.contact or u.alert>t) and u.mission and not u.mission.direct and not u.mission.defending and not u.mission.catch_up:
@@ -683,7 +685,9 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 					score+=6.
 					if score>=best:continue
 				if window==null and s.occupied.has(Vector2i((p/.97).round())) and d>1.:continue
+				if not from_point.is_finite() and m.movement.obstructed(s.tick,m,p):continue
 				if organized:
+					if not s.spacing.clear_landing(p,s.traffic.landing_radius(s,u,m,window!=null)):continue
 					var busy=false
 					for peer in u.people:
 						if peer==m or peer.lost or peer.wounded>0.:continue
@@ -754,8 +758,7 @@ func blocked_approach(s,m)->bool:
 	else:
 		m.movement.held_up+=1
 		if m.movement.held_up>=15:
-			m.blocked_slot=m.seat
-			m.retry_slot=s.tick+30
+			m.movement.reject_post(s,m)
 			return true
 	if m.settled or m.bypass or m.edge or m.evade or m.relay_role==s.Relay.WAIT or m.at.distance_squared_to(spots[m.seat])>4.:
 		m.approach_step=Vector2.ZERO
@@ -768,8 +771,7 @@ func blocked_approach(s,m)->bool:
 	if s.tick-m.reversed_at>5:
 		m.reversed_at=s.tick
 		return false
-	m.blocked_slot=m.seat
-	m.retry_slot=s.tick+30
+	m.movement.reject_post(s,m)
 	return true
 
 func recover_route(s,u,m)->bool:
@@ -785,18 +787,16 @@ func recover_route(s,u,m)->bool:
 	m.recheck=s.tick
 	m.seek_after=s.tick
 	if m.seat>=0:
-		m.blocked_slot=m.seat
-		m.retry_slot=s.tick+30
+		m.movement.reject_post(s,m)
 		release(m)
 	if m.evade==Reflex.SEEK:
 		m.evade=Reflex.CLEAR
 		m.evade_next=s.tick+6
-	# Try another real screen now. If all nearby places are taken,
-	# leave the open formation point out of the next few searches.
-	m.movement.regroup_after=s.tick+12
+	# Reroute in this tick. No timed halt at the collision point.
 	choose(s,u,m,m.at,false,Vector2.INF,false,REFUGE)
+	var next=spots[m.seat] if m.seat>=0 else m.movement.continue_bound(s,u,m)
 	if m.relay_role!=s.Relay.FREE:
-		m.relay_point=spots[m.seat] if m.seat>=0 else m.at
+		m.relay_point=next
 		m.relay_stop=0
 	return true
 
@@ -812,6 +812,10 @@ func reconsider(s,u):
 		var focus=cover_focus(s,u,m)
 		if m.parapet.adjust(s,u,m,focus):continue
 		var blocked=blocked_approach(s,m)
+		# A casualty can close a valid post after the runner has left.
+		# The snapshot updates when the casualty is moved or picked up.
+		if not blocked and not m.settled and not s.spacing.clear_landing(spots[m.seat],s.traffic.landing_radius(s,u,m,windows.has(m.seat))):
+			blocked=true
 		var assault=s.Default.attacking(u) and not u.mission.catch_up
 		if not blocked:
 			if not focus.is_finite() or faces(m,focus):
@@ -835,7 +839,7 @@ func reconsider(s,u):
 		m.seek_after=s.tick
 		m.shelter_focus=focus
 		m.shelter_until=s.tick+23
-		if assault and not u.link.breach and m.relay_role==s.Relay.FREE and u.link.hold and m.at.distance_squared_to(u.pos)>144.:
+		if assault and not u.link.breach and m.relay_role==s.Relay.FREE and (blocked or (u.link.hold and m.at.distance_squared_to(u.pos)>144.)):
 			# A halted line can be a long way from the flank. Search at
 			# the actual position before taking a step back across the lane.
 			if choose(s,u,m,m.at,false,Vector2.INF,false,REFUGE):continue
@@ -848,7 +852,7 @@ func reconsider(s,u):
 				var goal=former if (former-m.at).dot(step)>1. else m.at+step*5.
 				if not choose(s,u,m,goal,true):
 					choose(s,u,m,m.at,false,Vector2.INF,false,REFUGE)
-				m.relay_point=spots[m.seat] if m.seat>=0 else m.at
+				m.relay_point=spots[m.seat] if m.seat>=0 else (m.movement.continue_bound(s,u,m) if blocked else m.at)
 				m.relay_stop=0
 				continue
 			m.relay_point=s.formation_point(u,m,j) if advancing else m.at
@@ -866,10 +870,7 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 	var obey=advancing and (not u.auto or u.order in ["撤回","重整","赶往救护","返回队后"])
 	var free=not (obey or u.waiting or u.dug or u.entrench>0. or u.retreat>0 or m.job!=0 or m.down>.01)
 	var leading=free and m.movement.ahead_of_line(s,u,m)
-	if free and m.movement.regroup_after>s.tick and s.Default.engaged(s,u):
-		catch_up=false
-		q=m.at
-	elif leading:
+	if leading:
 		catch_up=false
 		if (q-m.at).dot(u.pos.direction_to(u.mission.center))<-.65:
 			q=m.at
@@ -951,6 +952,13 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 		var posted=m.settled and s.Default.attacking(u) and u.spread.deployed(s,u)
 		var expired=not keep and ((not local and p.distance_squared_to(u.pos)>reach_limit(s,u,m)) or (waiting and not posted and s.tick>=m.seat_until))
 		if expired or stale or lagging or outside or (waiting and behind_lane and not s.Relay.in_burst(s,m)):
+			if stale:
+				m.movement.reject_post(s,m)
+				m.detour.clear()
+				m.bypass=null
+				m.retry=.0
+				if s.Default.engaged(s,u) and not outside and choose(s,u,m,m.at,false,Vector2.INF,false,REFUGE):
+					return spots[m.seat]
 			if m.movement.can_stage(s,u,m) and (lagging or behind_lane) and s.tick>=m.start_at:
 				if m.movement.wait_for_gap(s,u,m,q,false):return p
 				# Try one reachable intermediate shelter before an open
@@ -958,6 +966,9 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 				if choose(s,u,m,q,false,Vector2.INF,false,FOLLOW):return spots[m.seat]
 			release(m)
 			m.recheck=s.tick+3+index%4
+			if stale and not outside:
+				var next=m.movement.continue_bound(s,u,m)
+				if next!=m.at:return next
 			return q
 		if m.edge!=Corner.FREE:return p
 		if not m.settled and gap<m.arrival_sq(.19):

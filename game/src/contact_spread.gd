@@ -18,17 +18,30 @@ class Space:
 	var posts=[{},{}]
 	var squad={}
 	var radii={}
+	var wounded=PackedVector3Array()
+
+	# The wounded have no destinations but still participate in Passage.
+	# Keep their footprints separate from team spacing and firing posts.
+	func clear_landing(p:Vector2,radius:float)->bool:
+		for body in wounded:
+			var gap=radius+body.z+.04
+			if p.distance_squared_to(Vector2(body.x,body.y))<gap*gap:return false
+		return true
+
 	func prepare(s):
 		squad.clear()
 		radii.clear()
+		wounded.clear()
 		for side in 2:
 			feet[side].clear()
 			goals[side].clear()
 			posts[side].clear()
 		for u in s.units:
-			if u.kind!=s.Roster.INF or u.aboard:continue
+			if u.aboard:continue
 			for m in u.people:
-				if not s.Coordination.standing(m):continue
+				if m.wounded>0. and not m.lost and not m.on_bed and not m.dragged:
+					wounded.append(Vector3(m.at.x,m.at.y,m.collision_radius()))
+				if u.kind!=s.Roster.INF or not s.Coordination.standing(m):continue
 				squad[m.identity]=u.id
 				radii[m.identity]=maxf(m.cover_radius,m.collision_radius())
 				feet[u.team][m.identity]=m.at
@@ -104,9 +117,24 @@ static func flank(u,m,front:Vector2)->Vector2:
 	var offset=(m.at-u.pos).dot(side)
 	return -side if offset<-.4 or (absf(offset)<=.4 and m.identity%2) else side
 
+# Apply the same corridor on the way out of a scatter as on the way in.
+# The moving squad can turn while this man is still taking his first step.
+static func lane_point(s,u,offset:Vector2)->Vector2:
+	var point=u.pos+offset
+	if u.mission and not u.mission.direct and not u.mission.defending and not u.mission.entered:
+		var axis=s.Assault.direction(u) if s.Assault.wing(u) else u.pos.direction_to(u.mission.center)
+		if s.Assault.wing(u) and not s.Assault.corridor(u,point):
+			var across=u.mission.command.right
+			point-=across*((point-u.pos).dot(across)+4.*u.mission.wing)
+		var behind=-offset.dot(axis)
+		if behind>3.5:point+=axis*(behind-3.5)
+	if u.mission and (u.mission.direct or u.mission.defending) and u.mission.contains(u.pos):
+		point=u.mission.center+(point-u.mission.center).limit_length(u.mission.radius-.45)
+	return point
+
 # No free frontal cover. Try a short fan around this member, keeping the
 # gaps that exist already. A fallback in the open never counts as cover.
-static func open_place(s,u,m,center:Vector2,goal:Vector2,advance:bool,commit=true)->Vector2:
+static func open_place(s,u,m,center:Vector2,goal:Vector2,advance:bool,commit=true,resuming=false)->Vector2:
 	var front=axis(s,u,m)
 	var lateral=flank(u,m,front)
 	var limited=u.mission and u.mission.restrict_position(u,m)
@@ -120,6 +148,9 @@ static func open_place(s,u,m,center:Vector2,goal:Vector2,advance:bool,commit=tru
 		# to its objective. Spread between those two directions.
 		approach=(s.Assault.direction(u)+u.pos.direction_to(u.mission.center)*2.).normalized()
 	var best=-INF
+	# Only a moving line will immediately reclaim a marching offset.
+	# A soldier scattering under close fire needs the clearest way out.
+	var moving_lane=not advance and s.Default.attacking(u) and not u.mission.catch_up and not u.path.is_empty() and not u.link.hold and not u.contact_hold and not u.link.blocked and u.link.gap>s.Coordination.HOLD
 	# If every destination is occupied, hold this step. The relay
 	# checks actual displacement before it can complete a handoff.
 	var result=m.at
@@ -134,13 +165,23 @@ static func open_place(s,u,m,center:Vector2,goal:Vector2,advance:bool,commit=tru
 		if u.link.blocked and not u.link.breach and (p-u.pos).dot(u.line_dir)>3.4:continue
 		if m.rival_pos.is_finite() and not u.link.breach and p.distance_squared_to(m.rival_pos)<minf(s.Assault.buffer(u,s.Coordination.BUFFER)**2,m.at.distance_squared_to(m.rival_pos)):continue
 		if advance and ((p-m.at).dot(center-u.pos)<.0 or not s.Assault.corridor(u,p)):continue
+		if resuming:
+			if (p-m.at).dot(m.at.direction_to(goal))<1. or p.distance_squared_to(m.at)>5.**2:continue
+			if (p-m.at).dot(m.at.direction_to(u.mission.center))<.4 or not s.walls.clear_leg(s,m.at,p):continue
 		if not s.valid(p) or not s.walls.room_for_feet(p):continue
+		if not s.spacing.clear_landing(p,s.traffic.landing_radius(s,u,m,false)):continue
 		var room=s.spacing.room(u.team,m.identity,p,not limited)
 		if advance and room<5.29:continue
 		var move=p-goal
 		var score=minf(19.,room)-.31*move.length_squared()-.77*absf(move.dot(front))+.71*move.dot(lateral)
 		if not approach.is_zero_approx():
 			score+=3.2*clampf(move.dot(approach),-4.,2.5)
+		if moving_lane and k:
+			# Prefer an interval the soldier can keep. A spot outside the
+			# moving lane used to send him out, then immediately back again.
+			var follow=lane_point(s,u,(p-u.pos).limit_length(8.6))
+			var back=(p-follow).dot(m.at.direction_to(p))
+			if back>1.:score-=minf(18.,(back-1.)*3.)
 		if not u.mission or not u.mission.direct:score-=m.movement.risk(s.tick,m.at,p)
 		if score<=best or not s.sight.clear(m.at,p):continue
 		if not s.valid(m.at.lerp(p,.25)) or not s.valid(m.at.lerp(p,.5)) or not s.valid(m.at.lerp(p,.75)):continue

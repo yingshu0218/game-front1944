@@ -885,19 +885,7 @@ func march(u):
 var occupied={}
 func formation_point(u,m,index) -> Vector2:
 	if m.field_offset.is_finite() and u.spread.deployed(self,u):
-		var point=u.pos+m.field_offset
-		# Retain the lane chosen on contact. Retire stale depth once the
-		# squad has left that wall and a new movement has been ordered.
-		if u.mission and not u.mission.direct and not u.mission.defending and not u.mission.entered:
-			var axis=Assault.direction(u) if Assault.wing(u) else u.pos.direction_to(u.mission.center)
-			if Assault.wing(u) and not Assault.corridor(u,point):
-				var across=u.mission.command.right
-				point-=across*((point-u.pos).dot(across)+4.*u.mission.wing)
-			var behind=-m.field_offset.dot(axis)
-			if behind>3.5:point+=axis*(behind-3.5)
-		if u.mission and (u.mission.direct or u.mission.defending) and u.mission.contains(u.pos):
-			point=u.mission.center+(point-u.mission.center).limit_length(u.mission.radius-.45)
-		return point
+		return u.spread.lane_point(self,u,m.field_offset)
 	var q = u.pos+m.slot.rotated(u.facing-u.team*PI)
 	# Keep a travelling party attached to the current leader. The planned
 	# path is still the destination and each actor owns their own motion.
