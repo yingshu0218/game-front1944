@@ -13,6 +13,7 @@ class House:
 	var angle:float
 	var center:Vector2
 	var radius:float
+	var ceiling=INF
 
 	func _init(r:Rect2,yaw:float):
 		center=r.get_center()
@@ -41,6 +42,7 @@ var turned={}
 func angle(r:Rect2)->float:
 	return turned[r].angle if turned.has(r) else .0
 var revision=0
+var terrain
 
 func add(r:Rect2,yaw=.0):
 	var house=House.new(r,yaw)
@@ -64,6 +66,17 @@ func candidates(a:Vector2,b:Vector2)->Array:
 func clear(a:Vector2,b:Vector2)->bool:
 	var p=Vector3(a.x,0.,a.y)
 	var q=Vector3(b.x,0.,b.y)
+	# On sloping ground a ray to a point on the beach can pass OVER
+	# a low wreck. Intersect the real local box in height as well as yaw.
+	if terrain!=null and maxf(a.x,b.x)>terrain.FOOT and minf(a.x,b.x)<terrain.CREST:
+		var eye=Vector3(a.x,terrain.ground(a)+1.49,a.y)
+		var head=Vector3(b.x,terrain.ground(b)+1.49,b.y)
+		for box:House in candidates(a,b):
+			if box.bounds.intersects_segment(p,q)==null:continue
+			var form=box.local
+			form.size.y=box.ceiling-form.position.y
+			if form.intersects_segment(box.inverse*eye,box.inverse*head)!=null:return false
+		return terrain.horizon(a,b,eye.y,head.y)>=1.
 	for box:House in candidates(a,b):
 		if box.bounds.intersects_segment(p,q)==null:continue
 		if box.angle==.0 or box.local.intersects_segment(box.inverse*p,box.inverse*q)!=null:return false
@@ -144,4 +157,11 @@ func fan(a:Vector2,r:float,heading:float,outer:float,inner:float)->PackedVector2
 			if hit!=null:
 				var p=box.world*hit
 				result[k]=Vector2(p.x,p.z)
+	if terrain!=null:
+		var eye_y=terrain.ground(a)+1.49
+		for i in RESOLUTION:
+			var q=result[i]
+			if maxf(a.x,q.x)<=terrain.FOOT or minf(a.x,q.x)>=terrain.CREST:continue
+			var stop=terrain.horizon(a,q,eye_y,terrain.grade(q)+1.49)
+			if stop<1.:result[i]=a.lerp(q,stop)
 	return result

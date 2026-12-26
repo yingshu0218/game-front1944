@@ -19,6 +19,7 @@ class Wall:
 	var half:float
 	var width:float
 	# Only the rendered top course narrows and leans. Gameplay uses width.
+	var base=.0
 	var cap_inset=.0
 	var cap_shift=.0
 	var top:Array
@@ -122,7 +123,7 @@ func support(m)->float:
 	if reach<.28 or reach>1.34:return .0
 	var contact=m.at+fwd*(reach+.1)
 	if absf((contact-wall.at).dot(wall.along))>wall.half-.05:return .0
-	return wall.height(contact)
+	return wall.base+wall.height(contact)
 
 # The front hand must have reached a real cap on this foot plant.
 # Check the ray again at release, independent of the previous pose.

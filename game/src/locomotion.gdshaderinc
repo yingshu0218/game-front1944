@@ -1,3 +1,19 @@
+// Project boot contact onto the ramp before solving each knee. The
+// instanced basis gives travel both up/down and across the slope.
+uniform vec3 ramp_limits=vec3(0.);
+float sight_pitch(sampler2D palette,int row){
+	if(ramp_limits.z==0.)return 0.;
+	return (texelFetch(palette,ivec2(31,row),0).r*255.-127.)/390.;
+}
+vec2 ramp_step(mat4 body,vec3 heel){
+	float x=body[3].x;
+	if(ramp_limits.z==0. || x<ramp_limits.x || x>ramp_limits.y)return vec2(0.);
+	float run=ramp_limits.y-ramp_limits.x;
+	float u=(x-ramp_limits.x)/run;
+	float slope=ramp_limits.z/run*(.62+.38*6.*u*(1.-u));
+	vec2 grade=slope*vec2(body[0].x,body[2].x)/max(.8,body[1].y);
+	return vec2(dot(grade,heel.xz),atan(grade.x));
+}
 // Local space: x forward, y up, z across the shoulders. Paired with
 // Footing.stride_span and contact_fraction, in full two-step cycles.
 float gait_span(float run, float low) {

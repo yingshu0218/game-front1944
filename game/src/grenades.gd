@@ -47,8 +47,9 @@ var thrown=[0,0]
 var bursts=0
 var rebounds=0
 
-func add(r:Rect2,height:float,kind:int,house=null):
-	var box=AABB(Vector3(r.position.x,-1.,r.position.y),Vector3(r.size.x,height+1.,r.size.y))
+func add(r:Rect2,height:float,kind:int,house=null,bottom=-1.):
+	# A lintel or a roof blocks a high arc, leaving the opening below it clear.
+	var box=AABB(Vector3(r.position.x,bottom,r.position.y),Vector3(r.size.x,height-bottom,r.size.y))
 	if house!=null:
 		r=Rect2(Vector2(house.bounds.position.x,house.bounds.position.z),Vector2(house.bounds.size.x,house.bounds.size.z))
 	var a=Vector2i(((r.position-Vector2.ONE*.1)/CELL).floor())
@@ -61,7 +62,8 @@ func add(r:Rect2,height:float,kind:int,house=null):
 
 func index_scene(s):
 	if s.land.get("earth",false):soil=s.site
-	for r in s.blockers:add(r,s.land.get("roof_height",11.),HOUSE,s.sight.turned.get(r))
+	var tops=s.land.get("tops",{})
+	for r in s.blockers:add(r,tops.get(r,s.land.get("roof_height",11.)),HOUSE,s.sight.turned.get(r))
 	for site in s.roadside:
 		add(Rect2(Vector2(site.x,site.y)-Road.SIZE*.5,Road.SIZE),1.198 if site.z==0 else 1.074,STONE if site.z==0 else TIMBER)
 	for item in s.land.shelter:

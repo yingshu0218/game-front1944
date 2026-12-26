@@ -703,6 +703,9 @@ void vertex(){
 		pole.z+=.51*side*same_side*sag;
 		vec3 forward_knee=wall_yaw(vec3(1.,.06,.19*side),sole.z);
 		pole=mix(pole,forward_knee,planted_wall*(1.-sole.y)*(1.-jump));
+		vec2 ramp=ramp_step(MODEL_MATRIX,foot)*living*(1.-jump);
+		foot.y+=ramp.x;
+		foot_tilt+=ramp.y*(1.-shoe_drag);
 		vec3 knee=joint(pelvis,foot,.444,.398,pole);
 		// Rear knee keeps a contact patch until both arms take the load.
 		vec3 pad=shin_contact(foot,side,slide_knee);
@@ -871,7 +874,7 @@ void vertex(){
 		float lead=step(.0,side);
 		float heft=burden>0.?1.:0.;
 		float short_form=(family==SHORT_RIFLE || family==SMG)?1.:0.;
-		float motion_arc=barrel_rise(impulse,profile,bearing,cycle_lean)+.073*laying;
+		float motion_arc=sight_pitch(pose_palette,row)+barrel_rise(impulse,profile,bearing,cycle_lean)+.073*laying;
 		float pitch0=mix(-.405-.057*heft+.109*short_form+.245*sit+.043*sin(t*2.)+.041*side_wave*speed,.006+.006*poise+motion_arc,aim);
 		// Hands follow the shoulder arc a little late. One transform drives
 		// both hand sockets and the carried prop for the whole stride.

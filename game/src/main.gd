@@ -32,6 +32,7 @@ var accumulator=.0
 var after_step=false
 var runner=SEED
 var scenario=Match.VILLAGE
+const MAPS=["village","ridge","coast"]
 var notice=""
 var notice_time=.0
 var dragging=false
@@ -288,7 +289,11 @@ func overview():
 		west=minf(west,x-9.)
 		east=maxf(east,x+9.)
 	f.focus=Vector2((west+east)*.5,1.)
-	f.zoom=maxf(98. if s.scenario==Match.RIDGE else 78.,(east-west)/viewport.aspect())
+	if s.scenario==Match.COAST:
+		west=minf(west,-137.)
+		east=maxf(east,20.)
+		f.focus=Vector2((west+east)*.5,0.)
+	f.zoom=maxf([78.,98.,103.][s.scenario],(east-west)/viewport.aspect())
 	f.target_zoom=f.zoom
 	f.target_yaw=.0
 	f.yaw=.0
@@ -553,8 +558,8 @@ func handle(key):
 		return
 	if menu:
 		if key=="play":play()
-		elif key in ["village","ridge"]:
-			var next=Match.RIDGE if key=="ridge" else Match.VILLAGE
+		elif key in MAPS:
+			var next=MAPS.find(key)
 			if scenario!=next:
 				scenario=next
 				cue(CLICK)
@@ -712,7 +717,8 @@ func keyboard(code):
 	if menu:
 		if code in [KEY_1,KEY_KP_1]:return "village"
 		if code in [KEY_2,KEY_KP_2]:return "ridge"
-		if code in [KEY_LEFT,KEY_RIGHT,KEY_TAB]:return "ridge" if scenario==Match.VILLAGE else "village"
+		if code in [KEY_3,KEY_KP_3]:return "coast"
+		if code in [KEY_LEFT,KEY_RIGHT,KEY_TAB]:return MAPS[posmod(scenario+(-1 if code==KEY_LEFT else 1),MAPS.size())]
 		return "play" if code in [KEY_ENTER,KEY_KP_ENTER,KEY_SPACE] else ""
 	if confirm!="":
 		if code in [KEY_ENTER,KEY_KP_ENTER]:return "yes"
@@ -778,7 +784,7 @@ func _input(event):
 			if multi and (u.team!=team or u.kind!=Match.Roster.INF):continue
 			for m in u.people:
 				if m.lost:continue
-				var d=f.project(m.at,.8).distance_squared_to(event.position)
+				var d=f.surface_project(m.at,.8).distance_squared_to(event.position)
 				if d>=best:continue
 				best=d
 				selected=u
@@ -853,8 +859,18 @@ func check_install():
 	ok=ok and not s.opening and unit().mission!=null and unit().mission.defending
 	handle("home")
 	handle("yes")
+	handle(keyboard(KEY_3))
+	ok=ok and menu and s.scenario==Match.COAST and f.coast.visible and not f.ridge.visible and not f.village.visible
+	handle("play")
+	for i in 56:_process(.1)
+	ok=ok and s.opening!=null and s.tick==56 and s.initial==[38,29]
+	handle("restart")
+	handle("yes")
+	ok=ok and s.scenario==Match.COAST and s.tick==0 and s.units.size()==8
+	handle("home")
+	handle("yes")
 	handle(keyboard(KEY_1))
-	ok=ok and menu and s.scenario==Match.VILLAGE and f.village.visible and not f.ridge.visible
+	ok=ok and menu and s.scenario==Match.VILLAGE and f.village.visible and not f.ridge.visible and not f.coast.visible
 	print("West1944 ",ProjectSettings.get_setting("application/config/version")," encounter install ", "PASS" if ok else "FAIL")
 	silence()
 	await get_tree().create_timer(.25).timeout

@@ -20,7 +20,17 @@ static func terrain(site=Site):
 			if not xs.has(x):xs.append(x)
 		for z in [rect.position.y,rect.position.y+Site.END,rect.end.y-Site.END,rect.end.y]:
 			if not zs.has(z):zs.append(z)
-	if site==preload("res://src/ridgeline.gd"):
+	if site==preload("res://src/coast.gd"):
+		for rect:Rect2 in site.cuts:
+			for x in [rect.position.x,rect.position.x+Site.EDGE,rect.end.x-Site.EDGE,rect.end.x]:
+				if not xs.has(x):xs.append(x)
+			for z in [rect.position.y,rect.position.y+Site.EDGE,rect.end.y-Site.EDGE,rect.end.y]:
+				if not zs.has(z):zs.append(z)
+		for i in range(-168,29):
+			if not xs.has(i*.5):xs.append(i*.5)
+		for i in range(-94,95):
+			if not zs.has(i*.5):zs.append(i*.5)
+	elif site==preload("res://src/ridgeline.gd"):
 		# Include exact trench vertices as well as samples across each lip.
 		for i in range(-162,45):
 			if not xs.has(i*.5):xs.append(i*.5)
@@ -35,8 +45,12 @@ static func terrain(site=Site):
 			var x=xs[i]
 			var z=zs[j]
 			st.set_uv(Vector2(x,z)/432.+Vector2.ONE*.5)
-			st.set_normal(Vector3.UP)
-			st.add_vertex(Vector3(x,site.ground(Vector2(x,z)),z))
+			var p=Vector2(x,z)
+			var normal=Vector3.UP
+			if site==preload("res://src/coast.gd") and x>site.FOOT and x<site.CREST:
+				normal=Vector3(site.grade(p-Vector2(.19,0))-site.grade(p+Vector2(.19,0)),.38,site.grade(p-Vector2(0,.19))-site.grade(p+Vector2(0,.19))).normalized()
+			st.set_normal(normal)
+			st.add_vertex(Vector3(x,site.ground(p),z))
 			if i==0 or j==0:continue
 			var a=j*xs.size()+i
 			var b=a-xs.size()

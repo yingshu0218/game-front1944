@@ -4,6 +4,8 @@ uniform sampler2D flecks: repeat_enable,filter_linear_mipmap;
 uniform float breeze=0.;
 uniform float winter=0.;
 uniform bool on_ridge=false;
+uniform bool concrete=false;
+uniform float keep_below=.12;
 uniform float leaves=0.0;
 uniform bool meadow=false;
 uniform bool herb=false;
@@ -34,7 +36,7 @@ float h2(vec2 p){
 	return fract(52.982*fract(dot(p,vec2(.06711,.005837))));
 }
 void fragment(){
-	if(subject.w>.01 && world_pos.y>.12){
+	if(subject.w>.01 && world_pos.y>keep_below){
 		vec3 rel=(VIEW_MATRIX*vec4(world_pos-subject.xyz,0.)).xyz;
 		float shade=(1.-smoothstep(.68,1.06,length(rel.xy/vec2(6.7,3.8))))*smoothstep(.25,1.2,rel.z);
 		// A narrow post can intersect the tracked actor's plane even
@@ -146,7 +148,14 @@ void fragment(){
 		float coarse=1.-smoothstep(.35,1.5,fwidth(lines.x)+fwidth(lines.y));
 		tint*=1.-stone_wall*coarse*(.109*lime+.084*h2(floor(lines))+.093*smoothstep(.1,.31,patch));
 	}
-	if(on_ridge){
+	if(concrete){
+		float upright=1.-abs(out_normal.y);
+		float streak=texture(flecks,vec2(dot(world_pos.xz,vec2(.127,.143)),y*.012)).r;
+		float course=abs(fract(y*3.25+patch*.018)-.5);
+		float joint=smoothstep(.46,.5,course)*(1.-smoothstep(.08,.6,fwidth(y)));
+		tint*=.73+.38*patch+.28*tooth+.25*fines+upright*(streak*.24-.16*joint);
+		tint*=.68+.32*smoothstep(-.08,.58,y+patch*.22);
+	}else if(on_ridge){
 		// The cellars are dressed in dark timber, brushwood and soil.
 		tint=pow(max(tint,vec3(.001)),vec3(low_wall?1.24:1.74));
 		if(!low_wall){

@@ -247,6 +247,10 @@ void vertex(){
 		knee=mix(knee,mix(vec3(-.217,.274,.464),vec3(-.443,.111,-.12),rear),sideways);
 		foot.x=mix(foot.x,-.358*wave-.048*side,haul*shoulder_up);
 		foot=mix(foot,vec3(-heading*(.741-.05*side),.103,side*.206),trail_body);
+		vec2 ramp=ramp_step(MODEL_MATRIX,foot)*(1.-laid)*(1.-jump);
+		foot.y+=ramp.x;
+		knee.y+=ramp.x*.42;
+		rocker+=ramp.y;
 		if(part<1.5){
 			float tuck=(legs.w+(1.-rear)*other.y)*(1.-plant);
 			rocker*=1.-clamp(legs.x+legs.y+legs.z+legs.w+other.y,0.,1.);
@@ -351,7 +355,7 @@ void vertex(){
 			holder+=throwing*vec3(-.073,-.097+.14*ground,-.153);
 			vec3 loading=loading_angles(profile,ground,refill.x,lip);
 			yaw=mix(yaw,.0,max(focus,gun_arc));
-			pitch0=mix(pitch0,barrel_rise(impulse,profile,other.x,cycle_lean)+.073*placing,max(focus,gun_arc));
+			pitch0=mix(pitch0,sight_pitch(pose_palette,row)+barrel_rise(impulse,profile,other.x,cycle_lean)+.073*placing,max(focus,gun_arc));
 			pitch0=mix(pitch0,.069,palm*(1.-focus));
 			pass_lip(holder,yaw,pitch0,lip,max(.9,length(MODEL_MATRIX[1].xyz)),shelter.b*active_base*(1.-jump),shelter.g,focus,active_base*(1.-jump)*(1.-throwing));
 			float free_grip=(1.-unavailable)*(1.-ground)*(1.-handling);

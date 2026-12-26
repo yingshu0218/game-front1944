@@ -2,7 +2,7 @@ extends Node3D
 ## Two mesh densities per uniform share a single procedural pose layout.
 const Gear=preload("res://src/gear.gd")
 const Carry=preload("res://src/weapon_carry.gd")
-const ROW_BYTES=124
+const ROW_BYTES=128
 const Body=preload("res://src/ragdoll.gd")
 const BODY_STRIDE=Body.COUNT*4
 var bones=PackedFloat32Array()
@@ -239,7 +239,7 @@ static func write_lip(data:PackedByteArray,w:int,sim,m,p:Vector2,yaw:float,conta
 	data[w]=roundi(255.*weight)
 	data[w+1]=127+roundi(127.*clampf(offset,-1.,1.))
 	var ground=sim.site.ground(p)
-	data[w+2]=clampi(roundi(127.*(lip.height(p)-ground)),0,255)
+	data[w+2]=clampi(roundi(127.*(lip.base+lip.height(p)-ground)),0,255)
 	if contact<0 or weight<=0.:return
 	# Two distinct contacts. A left palm can miss the end or touch a
 	# different step from the barrel. Neither is a cover/gameplay bonus.
@@ -255,7 +255,7 @@ static func write_lip(data:PackedByteArray,w:int,sim,m,p:Vector2,yaw:float,conta
 	var near_face=distance+lip.cap_inset-signf(gap)*lip.cap_shift
 	data[contact]=clampi(roundi(near_face*127.),0,255)
 	data[contact+1]=roundi(255.*palm_weight)
-	data[contact+2]=clampi(roundi(127.*(lip.height(palm)-ground)),0,255)
+	data[contact+2]=clampi(roundi(127.*(lip.base+lip.height(palm)-ground)),0,255)
 	data[contact+3]=roundi(255.*smoothstep(.01,.14,span)*smoothstep(.42,.62,facing))
 
 # The outgoing and incoming clicks are four ticks from either end. Only
@@ -378,6 +378,7 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 				for k in 20:dest[offset+k]=data[j+k]
 				equipped[slot]+=1
 			var w=shade*ROW_BYTES
+			pixels[w+124]=127+roundi(390.*lerpf(m.old_sight_pitch,m.sight_pitch,alpha))
 			m.action.write(pixels,w,m,alpha)
 			write_lip(pixels,w+108,sim,m,p,angle,w+116)
 			var shift=m.previous_transfer.lerp(m.stance_transfer,alpha)

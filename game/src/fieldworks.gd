@@ -52,17 +52,21 @@ static func bag_offset(course:int)->float:
 	return -.015*course
 
 static func index_scene(s,centers):
-	for r in s.site.SECTIONS:
+	for i in s.site.SECTIONS.size():
+		var r=s.site.SECTIONS[i]
+		var gun_bay=i in s.land.get("bunkers",[])
 		var boundary=wall(r)
 		s._mark(boundary.grow(1.92),false)
 		s._mark(boundary.grow(.26),true)
 		var p=boundary.get_center()
-		var cap=s.walls.add(p,boundary.size,WIDTH,[TOP-r.w])
+		var cap=s.walls.add(p,boundary.size,WIDTH,[TOP-r.w],not gun_bay)
+		cap.base=s.elevation(p)
 		var course=2 if r.w>0. else 4
-		cap.cap_inset=WIDTH-.5*bag_width(course)
-		cap.cap_shift=bag_offset(course)
+		if not gun_bay:
+			cap.cap_inset=WIDTH-.5*bag_width(course)
+			cap.cap_shift=bag_offset(course)
 		centers[p]=cap
-		s.grenades.add(boundary,TOP-r.w,s.Grenades.EARTH)
+		s.grenades.add(boundary,cap.base+TOP-r.w,s.Grenades.STONE if gun_bay else s.Grenades.EARTH)
 
 static func seats(s,b,unique):
 	# Three starting works per platoon sector. The remaining trenches
@@ -71,15 +75,19 @@ static func seats(s,b,unique):
 		var r=s.site.SECTIONS[i]
 		var boundary=wall(r)
 		var label=TRENCH if r.w>0. else BAGS
+		if i in s.land.get("bunkers",[]):label="机枪碉堡"
 		b.add_front(s,Vector2(r.x+STAND,r.y),Vector2.RIGHT,label,boundary,unique,i<s.site.SECTORS.size()*3)
 		b.add_front(s,Vector2(r.x-STAND,r.y),Vector2.LEFT,BAGS,boundary,unique)
 
 static func deploy(s,u):
 	s.set_objective([u],s.site.SECTORS[u.lane],u.team,false,true)
+	u.mission.radius=s.land.get("guard_radius",u.mission.radius)
 	u.mission.guard_name=["北侧",s.site.TARGET,"南侧"][u.lane]
 	u.mission.title=u.mission.guard_name+"防线"
+	var deployment=DETAIL[u.lane]
+	if u.lane*3 in s.land.get("bunkers",[]):deployment=[3,2,5,1,0,6,7,4,8]
 	for n in 9:
-		var m=u.people[DETAIL[u.lane][n]]
+		var m=u.people[deployment[n]]
 		var id=s.behavior.garrison[u.lane*9+n]
 		var p=s.behavior.spots[id]
 		assert(u.mission.contains(p) and not s.behavior.taken.has(id))

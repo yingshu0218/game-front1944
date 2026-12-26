@@ -43,8 +43,9 @@ const HALF=Vector2(144,108)
 const POSTS=[Vector2.ZERO]
 const Assault=preload("res://src/infantry_assault.gd")
 const Ridge=preload("res://src/ridgeline.gd")
+const Coast=preload("res://src/coast.gd")
 const Road=preload("res://src/roadside.gd")
-enum { VILLAGE, RIDGE }
+enum { VILLAGE, RIDGE, COAST }
 var scenario:int
 var site
 var roadside
@@ -249,6 +250,8 @@ class Trooper:
 	var old_gait := 0.0
 	var heading := 0.0
 	var old_heading := 0.0
+	var sight_pitch := 0.0
+	var old_sight_pitch := 0.0
 	var stride := 0.
 	var crouch := 0.
 	var work_pose := 0.
@@ -511,7 +514,7 @@ var land
 
 func _init(map_id:int=VILLAGE,battlefield=null):
 	scenario=map_id
-	site=battlefield if battlefield!=null else (Ridge if scenario==RIDGE else Works)
+	site=battlefield if battlefield!=null else [Works,Ridge,Coast][scenario]
 	land=site.terrain()
 	roadside=land.get("roadside",[])
 	LOCATIONS=[site.TITLE]
@@ -542,9 +545,14 @@ func _init(map_id:int=VILLAGE,battlefield=null):
 	# Check building corners against the actual walls before indexing seats.
 	var wall_centers=walls.index_scene(self)
 	Works.index_scene(self,wall_centers)
+	if land.has("index_ground"):land.index_ground.call(self)
 	behavior.index_scene(self)
 	walls.bind_slots(self,wall_centers)
 	grenades.index_scene(self)
+
+# Datum of a structure before trenches and shell holes are cut.
+func elevation(p:Vector2)->float:
+	return site.grade(p) if land.has("relief") else .0
 
 func _mark(rect,solid,yaw=.0):
 	var center=rect.get_center()
@@ -1102,6 +1110,9 @@ func follow(u,m,index):
 	m.arrival_gap=to_goal
 	if to_goal>43.:speed*=1.22
 	speed*=Pose.travel(u,m)
+	if land.has("relief") and m.at.x>site.FOOT-.5 and m.at.x<site.CREST+.5:
+		var rise=site.grade(m.at.move_toward(q,1.))-site.grade(m.at)
+		speed*=clampf(1.-absf(rise)*(.98 if rise>.0 else .45),.59,1.)
 	if spreading or (Default.seeking(m) and Default.engaged(self,u)):speed*=1.22
 	if m.parapet.sliding:speed=minf(speed,1.92)
 	if m.turn.post>=0 and not m.settled:speed=minf(speed,1.65+sqrt(to_goal)*.86)
@@ -1467,6 +1478,16 @@ func step():
 				m.old_change=m.change
 				m.change=move_toward(m.change,1. if m.refilling and Gear.can_refill(m,tick) else .0,.28)
 				m.action.sample(self,u,m,j)
+			if land.has("relief"):
+				m.old_sight_pitch=m.sight_pitch
+				var target=m.aim_at
+				if not target.is_finite() and tick-m.fired<8:target=m.fired_at
+				var pitch=.0
+				if target.is_finite():
+					var height=site.ground(target)-site.ground(m.at)
+					pitch=clampf(atan2(height,maxf(1.,m.at.distance_to(target))),-.32,.32)
+				# Follow the shooter's own sightline through the whole burst.
+				m.sight_pitch=move_toward(m.sight_pitch,pitch,.062)
 	for j in range(first_event,events.size()):
 		var event=events[j]
 		if event[0]!="shot":continue

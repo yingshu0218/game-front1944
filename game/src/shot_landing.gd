@@ -89,7 +89,9 @@ static func sample(s,origin:Vector2,focus:Vector2,score:float,draw:float,key:int
 		if absf(leg[axis])>.00001:
 			span=minf(span,(signf(leg[axis])*s.HALF[axis]-origin[axis])/leg[axis])
 	point=origin+leg*maxf(.0,span)
-	var contact=s.sight.clip(origin,point)
+	# A height-aware sweep resolves all the real obstructions on a bluff.
+	# A 2D footprint would prematurely end a round above a stranded boat.
+	var contact=point if s.land.has("relief") else s.sight.clip(origin,point)
 	if contact.distance_squared_to(point)>.000001:
 		var wall_y=lerpf(1.27,y,origin.distance_to(contact)/maxf(.001,origin.distance_to(point)))
 		return Vector4(contact.x,maxf(.36,wall_y),contact.y,WALL)
@@ -189,11 +191,21 @@ static func flight(s,m,tip:Vector3,hit:Vector4,level:float=-1.)->Flight:
 	# Fade into the field trajectory outside the direct-fire band.
 	# At close range the line cannot arc over an intervening wall.
 	var arc=smoothstep(DIRECT,DIRECT+5.,d)
-	f.shoulder.y=lerpf(f.shoulder.y,1.72+float((f.seed_value>>15)&255)*.0018,arc)
+	var lift=1.72+float((f.seed_value>>15)&255)*.0018
+	var lead=lift
+	if s.land.has("relief"):
+		# Both ends of the high arc stay relative to the firing line.
+		# A rising shot must not dive below the plateau in the last metres.
+		var low=s.elevation(m.at)
+		var high=s.elevation(Vector2(hit.x,hit.z))
+		lift+=lerpf(low,high,1.-last/maxf(.001,d))
+		lead+=lerpf(low,high,minf(.5,6./maxf(.001,d)))
+	f.shoulder.y=lerpf(f.shoulder.y,lift,arc)
 	if hit.w==FLOOR and level>.0 and d<DIRECT+5. and m.aim_at.is_finite():
 		carry_miss(s,f,m.aim_at,level)
 	f.rise=f.muzzle.lerp(f.shoulder,minf(1.,6./maxf(.001,f.muzzle.distance_to(f.shoulder))))
-	f.rise.y=lerpf(f.rise.y,f.shoulder.y,arc)
+	if not s.land.has("relief"):lead=f.shoulder.y
+	f.rise.y=lerpf(f.rise.y,lead,arc)
 	var impact=s.grenades.obstruction(f.muzzle,f.rise)
 	if impact!=null:
 		f.rise=impact[0]

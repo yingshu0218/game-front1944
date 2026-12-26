@@ -4,12 +4,23 @@ uniform sampler2D reconnaissance : filter_linear, repeat_disable;
 uniform sampler2D selected_view : filter_linear, repeat_disable;
 uniform bool inspect = false;
 uniform vec2 corner;
+uniform vec2 rise;
 uniform vec2 across;
 uniform vec2 down_map;
 uniform vec3 tint = vec3(.38, .82, .96);
 
 void fragment(){
 	vec2 world = corner + across * UV.x + down_map * UV.y;
+	if(dot(rise,rise)>.0001){
+		vec2 floor_pos=world;
+		for(int j=0;j<3;j++){
+			float u=clamp((world.x+28.)/18.,0.,1.);
+			float lane=(world.y<-17.?-34.:(world.y>17.?34.:0.))+(world.y<-17.?1.:-1.)*(u*4.-2.);
+			float cliff=smoothstep(-20.8,-12.18,world.x+.77*sin(.36*world.y)+.38*sin(.9*world.y));
+			float h=mix(mix(u,smoothstep(.0,1.,u),.38),cliff,smoothstep(3.38,5.,abs(world.y-lane)));
+			world=floor_pos+rise*h*4.5;
+		}
+	}
 	vec2 size = vec2(288.,216.);
 	vec2 p = world / size + .5;
 	vec2 d = vec2(1.)/size;

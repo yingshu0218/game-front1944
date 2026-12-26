@@ -152,24 +152,24 @@ func start_screen():
 	tx("西线",x-5,y-126,94,IV,BOLD)
 	tx("1944",x+199,y-123,136,GOLD,TALL)
 	# The menu remains a single step. Switching maps previews real deployable troops.
-	for i in 2:
-		var r=Rect2(x+220*i,y-48,210,78)
-		var hot=hit(["village","ridge"][i],r)
+	for i in app.MAPS.size():
+		var r=Rect2(x+148*i,y-48,138,78)
+		var hot=hit(app.MAPS[i],r)
 		var chosen=app.scenario==i
 		var ink=GOLD if chosen else (IV if hot else WEAK)
 		box(r,Color("20302ef5") if chosen else (HOT if hot else DEEP),GOLD if chosen else Color("a5beb869"),2 if chosen else 1)
 		var a=r.position
 		if chosen:box(Rect2(a.x,a.y,5,78),GOLD)
-		tx(["圣弥村","灰岭"][i],a.x+19,a.y+24,24,ink,BOLD)
-		tx(["村庄攻防","阵地攻防"][i],a.x+20,a.y+54,16,IV if chosen else WEAK)
-		box(Rect2(a.x+164,a.y+15,28,26),Color.TRANSPARENT,Color(ink,.45))
-		mid(str(i+1),a.x+178,a.y+28,17,ink,TALL)
+		tx([Model.Works.TITLE,Model.Ridge.TITLE,Model.Coast.TITLE][i],a.x+16,a.y+24,23,ink,BOLD)
+		tx(["村庄攻防","阵地攻防","海岸攻防"][i],a.x+17,a.y+54,16,IV if chosen else WEAK)
+		box(Rect2(a.x+99,a.y+13,25,25),Color.TRANSPARENT,Color(ink,.45))
+		mid(str(i+1),a.x+111.5,a.y+25,17,ink,TALL)
 	tx("美军占领%s并守住 20 秒，德军坚守 4 分钟"%app.s.site.TARGET,x,y+68,18,IV)
 	for i in 2:
 		var a=x+220*i
 		draw_circle(Vector2(a+5,y+109),5,SIDES[i],true,-1.,true)
 		tx("%s  %d 人"%[("美军进攻" if i==0 else "德军防守"),app.s.initial[i]],a+20,y+109,18,SIDES[i],BOLD)
-	var r=Rect2(x,y+153,430,68)
+	var r=Rect2(x,y+153,434,68)
 	var hot=hit("play",r)
 	box(r,PALE if hot else GOLD)
 	poly([0,-9,14,0,0,9],INK,Vector2(x+27,y+187))
@@ -185,23 +185,23 @@ func objective():
 	var path=PackedVector2Array()
 	for j in 73:
 		var p=mark+Vector2.from_angle(TAU*j/72.)*Model.AreaOrder.POST_RADIUS
-		path.append(f.project(p,.045))
+		path.append(f.surface_project(p,.045))
 	var who=s.owner[0]
 	var col=GOLD if who<0 else SIDES[who]
 	draw_polyline(path,Color(INK,.55),3.7,true)
 	draw_polyline(path,col,1.65,true)
-	var b=f.project(mark,5.5)
+	var b=f.surface_project(mark,5.5)
 	b.y-=40.
 	if b.y>108 and b.y<h-145:
 		box(Rect2(b.x-37,b.y-16,74,29),DEEP,col)
 		mid(s.site.TARGET,b.x,b.y-1,15,col)
 	var u=app.unit()
 	if u.mission and u.mission.post<0:
-		var target=f.project(u.mission.center)
+		var target=f.surface_project(u.mission.center)
 		if Model.Default.guarding(u):
 			var circle=PackedVector2Array()
 			for j in 65:
-				circle.append(f.project(u.mission.center+Vector2.from_angle(TAU*j/64.)*u.mission.radius,.06))
+				circle.append(f.surface_project(u.mission.center+Vector2.from_angle(TAU*j/64.)*u.mission.radius,.06))
 			draw_colored_polygon(circle,Color(CYAN,.09))
 			draw_polyline(circle,Color(INK,.74),4.,true)
 			draw_polyline(circle,CYAN,2.,true)
@@ -210,7 +210,7 @@ func objective():
 			return
 		draw_arc(target,10.,.0,TAU,32,GOLD,2.3,true)
 		draw_circle(target,3.,GOLD)
-		draw_dashed_line(f.project(u.pos),target,Color(GOLD,.81),1.7,9.)
+		draw_dashed_line(f.surface_project(u.pos),target,Color(GOLD,.81),1.7,9.)
 
 # Plan labels in screen space. The selected leader gets first choice. In
 # overview the bubble also serves as the squad marker and its hit target.
@@ -220,7 +220,7 @@ func commands():
 	reserved.append(Rect2(12,72,582 if not app.individual else 540,128 if not app.individual else 284))
 	if app.paused:reserved.append(Rect2(w*.5-100,77,200,40))
 	if f.zoom>=25.:
-		var post=f.project(app.s.POSTS[0],5.5)-Vector2(0,40)
+		var post=f.surface_project(app.s.POSTS[0],5.5)-Vector2(0,40)
 		reserved.append(Rect2(post-Vector2(41,20),Vector2(82,40)))
 	if f.vision.enabled:reserved.append(Rect2(w-208,116,194,44))
 	var queue=[]
@@ -293,7 +293,7 @@ func markers():
 			if not known:continue
 			point/=known
 		else:point=u.visible_center(f.saved_alpha)
-		var anchor=f.project(point,2.3)
+		var anchor=f.surface_project(point,2.3)
 		var card_width=94 if u.detachment else 76
 		var marker=Rect2(roundf(anchor.x)-card_width*.5,roundf(anchor.y)-33,card_width,28)
 		if anchor.x<0 or anchor.x>w or anchor.y<92 or anchor.y>h-95:continue

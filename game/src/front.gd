@@ -64,10 +64,13 @@ var direct=Vector2.ZERO
 var vfx_rng=RandomNumberGenerator.new()
 var village=Node3D.new()
 var ridge=Node3D.new()
+var coast=Node3D.new()
 var soil=MeshInstance3D.new()
 var village_ground
 var ridge_ground
 var ridge_data
+var coast_ground
+var coast_data
 var forest_feet=PackedVector2Array()
 
 func prepare_materials(components,open_field:bool):
@@ -83,12 +86,28 @@ func prepare_materials(components,open_field:bool):
 		detail.set_shader_parameter("leaves",1. if component.name in ["Bocage","Orchard","Meadow","Verge"] else 0.)
 		component.material_override=detail
 		detail.set_shader_parameter("on_ridge",open_field)
+		detail.set_shader_parameter("concrete",component.name=="Breakwater")
+		# Follow cameras cut through the roof, never the trench floor,
+		# sandbags or sill that the soldier is resting the weapon on.
+		if component.get_parent()==coast:
+			if component.name in ["Fieldworks","TrenchBoards"]:
+				detail.set_shader_parameter("keep_below",Model.Coast.HEIGHT+1.62)
+			elif component.name=="Breakwater":
+				detail.set_shader_parameter("keep_below",Model.Coast.HEIGHT+.705)
 		cutaways.append(detail)
 		if component.name in ["Bocage","Orchard","Meadow","Verge"]:breezes.append(detail)
 		component.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_ON if open_field else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func select_terrain(s):
 	var field_battle=s.scenario==Model.RIDGE
+	var on_coast=s.scenario==Model.COAST
+	if on_coast and not coast_ground:
+		var maker=preload("res://src/coast_mesh.gd").new()
+		maker.populate(coast,s)
+		prepare_materials(coast.get_children(),true)
+		coast_ground=FieldMesh.terrain(s.site)
+		coast_ground.surface_set_material(0,soil_mat)
+		coast_data=ImageTexture.create_from_image(maker.soil)
 	if field_battle and not ridge_ground:
 		var maker=preload("res://src/ridge_mesh.gd").new()
 		ridge.add_child(maker.build(s))
@@ -100,22 +119,31 @@ func select_terrain(s):
 		ridge_ground.surface_set_material(0,soil_mat)
 		ridge_data=ImageTexture.create_from_image(maker.soil)
 	if field_battle and s.opening:s.opening.index_trees(s,forest_feet)
-	village.visible=not field_battle
+	village.visible=not field_battle and not on_coast
 	ridge.visible=field_battle
-	soil.mesh=ridge_ground if field_battle else village_ground
-	soil_mat.set_shader_parameter("ground_data",ridge_data if field_battle else preload("res://assets/ground_data.png"))
-	soil_mat.set_shader_parameter("on_ridge",field_battle)
+	coast.visible=on_coast
+	soil.mesh=[village_ground,ridge_ground,coast_ground][s.scenario]
+	soil_mat.set_shader_parameter("ground_data",[preload("res://assets/ground_data.png"),ridge_data,coast_data][s.scenario])
+	soil_mat.set_shader_parameter("on_ridge",field_battle or on_coast)
+	soil_mat.set_shader_parameter("coast",on_coast)
 	meadow.shader.set_shader_parameter("on_ridge",field_battle)
 	meadow.shader.set_shader_parameter("earth",ridge_data if field_battle else preload("res://assets/earth.jpg"))
+	for i in flag_cloth.size():
+		flag_cloth[i].get_parent().position.y=2.65+s.elevation(Model.POSTS[i])
+	for shader in [ranks.mat,ranks.distant]:
+		shader.set_shader_parameter("ramp_limits",Vector3(s.site.FOOT,s.site.CREST,s.site.HEIGHT) if on_coast else Vector3.ZERO)
 	tracks.site=s.site
 	bursts.fire.site=s.site
-	season.apply(self,not field_battle)
+	season.apply(self,village.visible)
+	if on_coast:season.margin.albedo_color=Color("657f82")
 
 func _ready():
 	vfx_rng.seed=1944
 	add_child(village)
 	add_child(ridge)
 	ridge.visible=false
+	add_child(coast)
+	coast.visible=false
 	var scene=preload("res://assets/bocage.glb").instantiate()
 	village.add_child(scene)
 	var ornament=preload("res://assets/trim.glb").instantiate()
@@ -265,11 +293,35 @@ func point(p,h=0.):
 func project(p,h=0.):
 	return camera.unproject_position(point(p,h))
 
-func ground(p):
+func surface_project(p,h=.0):
+	return project(p,model.elevation(p)+h)
+
+func plane(p):
 	var origin=camera.project_ray_origin(p)
 	var dir=camera.project_ray_normal(p)
 	var loc=origin-dir*(origin.y/dir.y)
 	return Vector2(loc.x,loc.z)
+
+func ground(p):
+	var low=plane(p)
+	if not coast.visible:return low
+	# Intersect the first terrain face under the cursor, not a sea-level
+	# plane several metres behind the soldier selected on the bluff.
+	var ray=camera.project_ray_normal(p)
+	var high=low+Vector2(ray.x,ray.z)*(Model.Coast.HEIGHT/ray.y)
+	if high.x>=Model.Coast.CREST:return high
+	if maxf(high.x,low.x)<=Model.Coast.FOOT:return low
+	var previous=1.
+	for j in range(1,17):
+		var t=1.-float(j)/16.
+		if model.elevation(low.lerp(high,t))>=t*Model.Coast.HEIGHT:
+			for i in 6:
+				var mid=(t+previous)*.5
+				if model.elevation(low.lerp(high,mid))>=mid*Model.Coast.HEIGHT:t=mid
+				else:previous=mid
+			return low.lerp(high,t)
+		previous=t
+	return low
 
 func paint(hex):
 	var mat=StandardMaterial3D.new()
@@ -434,8 +486,14 @@ func set_view(dt):
 			yaw=-1.03+sin(movie_time*.12)*.055
 			tilt=.41+sin(movie_time*.11)*.012
 			zoom=4.65
+		elif model.scenario==Model.COAST:
+			subject=model.groups[1][0].people[2]
+			yaw=-1.23+sin(movie_time*.12)*.055
+			tilt=.195+sin(movie_time*.11)*.009
+			zoom=7.25
 		focus=subject.at-Vector2.from_angle(-yaw)*(zoom*get_viewport().get_visible_rect().size.aspect()*.19)
 		focus_height=.85
+		if model.scenario==Model.COAST:focus_height=1.36+Model.Coast.HEIGHT
 		env.fog_depth_begin=172
 		env.fog_depth_end=254.
 	else:
@@ -494,10 +552,10 @@ func set_view(dt):
 		focus+=direct.rotated(-yaw)*dt*zoom*.88
 		focus=focus.clamp(Vector2(-Model.HALF.x+2.,-48),Vector2(100,48))
 	if zoom<21. or closeup:
-		closeup=zoom<21.
+		closeup=zoom<21. and not (menu and coast.visible)
 		for mat in cutaways:
-			mat.set_shader_parameter("subject",Vector4(focus.x,1.,focus.y,1.-smoothstep(11.,21.,zoom)))
-	meadow.update_patch(focus,zoom,effect_time,menu)
+			mat.set_shader_parameter("subject",Vector4(focus.x,model.elevation(focus)+1.,focus.y,1.-smoothstep(11.,21.,zoom) if closeup else .0))
+	meadow.update_patch(focus,zoom,effect_time,menu or coast.visible)
 	soil_mat.set_shader_parameter("edge",1.-smoothstep(7.,23.,zoom))
 	# Tighter depth span improves the parallel shadow map around the subject.
 	var intimate=1.-smoothstep(6.,26.,zoom)
@@ -520,6 +578,9 @@ func set_view(dt):
 	update_silhouettes()
 	var n=Vector3(sin(yaw)*cos(tilt),sin(tilt),cos(yaw)*cos(tilt))
 	var at_height=focus_height*(1.-smoothstep(7.,20.,zoom))
+	if coast.visible and not menu:
+		var base=model.elevation(focus)
+		at_height+=base*(smoothstep(7.,20.,zoom) if actor else 1.)
 	camera.position=point(focus,at_height)+n*185.
 	camera.rotation=Vector3(-tilt,yaw,0.)
 	# Camera motion is also available on pause. Keep the visible instance set
@@ -702,7 +763,7 @@ func healed(pos):
 	if pos.distance_to(focus)>zoom or med_signs.size()>8:return
 	var cross=Node3D.new()
 	moving.add_child(cross)
-	cross.position=point(pos,2.1)
+	cross.position=point(pos,model.elevation(pos)+2.1)
 	for sz in [Vector3(.25,1.14,.085),Vector3(1.14,.25,.085)]:
 		var b=make_box(cross,Vector3.ZERO,sz,"96e1b4")
 		b.mesh.material.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED

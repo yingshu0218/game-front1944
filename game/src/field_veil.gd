@@ -19,10 +19,12 @@ func refresh(app):
 	var v=f.vision
 	visible=v.enabled and not app.menu
 	if not visible:return
-	var origin=f.ground(Vector2.ZERO)
+	var dir=f.camera.project_ray_normal(Vector2.ZERO)
+	shader.set_shader_parameter("rise",Vector2(dir.x,dir.z)/dir.y if f.coast.visible else Vector2.ZERO)
+	var origin=f.plane(Vector2.ZERO)
 	shader.set_shader_parameter("corner",origin)
-	shader.set_shader_parameter("across",f.ground(Vector2(size.x,0.))-origin)
-	shader.set_shader_parameter("down_map",f.ground(Vector2(0.,size.y))-origin)
+	shader.set_shader_parameter("across",f.plane(Vector2(size.x,0.))-origin)
+	shader.set_shader_parameter("down_map",f.plane(Vector2(0.,size.y))-origin)
 	if version!=v.generation:
 		var pixels=v.mask()
 		if field:field.update(pixels)

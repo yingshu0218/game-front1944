@@ -59,7 +59,7 @@ func highlight(h):
 	for id in picked:
 		var m=app.s.contact_system.actors[id]
 		if m.lost:continue
-		var at=h.f.project(m.visible_at(h.f.saved_alpha),.12)
+		var at=h.f.surface_project(m.visible_at(h.f.saved_alpha),.12)
 		var radius=clampf(435./h.f.zoom,7.,63.)
 		h.draw_arc(at,radius,.0,TAU,36,h.INK,4.,true)
 		h.draw_arc(at,radius,.0,TAU,36,h.PALE,2.,true)

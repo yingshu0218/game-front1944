@@ -127,7 +127,7 @@ func cache_geometry(s):
 				seen[item[0]]=true
 				var box=Collider.new(item)
 				if box.bounds.grow(9.).has_point(x[PELVIS]):boxes.append(box)
-	low_ground=origin.x>=-90. and origin.x<28. and absf(origin.y)<54.
+	low_ground=s.land.has("relief") or (origin.x>=-90. and origin.x<28. and absf(origin.y)<54.)
 	find_near()
 
 func find_near():

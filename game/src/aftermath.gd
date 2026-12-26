@@ -125,7 +125,7 @@ func step(dt):
 
 func update_view(view):
 	near_fire=100.
-	if view.model and view.model.scenario==view.model.RIDGE:
+	if view.model and view.model.scenario!=view.model.VILLAGE:
 		plumes.visible_instance_count=0
 		return
 	for p in FIRES:near_fire=minf(near_fire,Vector2(p.x,p.z).distance_to(view.focus))

@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode specular_disabled;
 uniform float winter=0.;
 uniform bool on_ridge=false;
+uniform bool coast=false;
 uniform sampler2D winter_data:filter_linear_mipmap,repeat_disable;
 uniform sampler2D earth: source_color,filter_linear_mipmap_anisotropic;
 uniform sampler2D ground_data:filter_linear_mipmap,repeat_disable;
@@ -12,6 +13,39 @@ uniform vec3 skies=vec3(1.,0.,0.);
 uniform float shower=0.;
 uniform vec4 glow=vec4(0.);
 varying vec3 world;
+// The ebb leaves a dark band under a thinner moving edge of foam.
+// Use the field clock so pausing, replay speed and surf stay together.
+vec3 shoreline(vec2 p,float t,float lump,float fine,float chips,vec3 inland){
+	float dune=smoothstep(-18.,-6.,p.x+6.*lump+2.*fine+1.35*sin(p.y*.22));
+	float grade=smoothstep(-25.,-18.,p.x)*(1.-smoothstep(-15.,-10.,p.x));
+	float lane=(p.y<-17.?-34.:(p.y>17.?34.:0.))+(p.y<-17.?1.:-1.)*(clamp((p.x+28.)/18.,.0,1.)*4.-2.);
+	float pass=1.-smoothstep(2.5,3.5,abs(p.y-lane)+fine*.71+chips*.54);
+	float beach=p.x+112.-38.*smoothstep(7.,34.,p.y)+2.7*sin(.098*p.y)+1.12*sin(.248*p.y)+.92*lump;
+	float tide=beach-2.15*sin(t*.94+.128*p.y)-.94*sin(t*1.56+p.y*.41);
+	float damp=1.-smoothstep(1.,28.,beach+3.2*fine+2.1*chips);
+	vec3 strand=mix(vec3(.684,.591,.444),vec3(.345,.337,.298),damp);
+	float ripple=sin(6.9*p.x+4.*sin(.35*p.y)+5.*lump+fine*.95);
+	strand*=1.+.25*lump+.15*fine+.13*chips+.037*ripple*(1.-smoothstep(.14,.95,fwidth(p.x)));
+	vec3 chalk=vec3(.687,.598,.473)*(.92+.47*fine+.33*chips-.14*sin(7.*world.y+3.*lump));
+	vec3 color=mix(mix(strand,inland,dune),chalk,grade);
+	float rut=smoothstep(.14,.45,abs(abs(lane-p.y+fine*.33)-1.15));
+	color=mix(color,vec3(.541,.405,.255)*(.73+.31*rut+.29*fine+.26*chips),pass*smoothstep(-32.,-27.,p.x)*(1.-smoothstep(-10.,-8.,p.x)));
+	vec2 scroll=vec2(-.038,.013)*t;
+	float wave=texture(grit,p*vec2(.053,.017)+scroll).r-.5;
+	float froth=texture(grit,p*vec2(.12,.047)+scroll*.28).r;
+	float shore=tide+wave*.74+chips*.46;
+	float current=beach+.86*sin(.35*p.y+t*.33)+1.36*wave+fine*.49;
+	float swell=.5+.5*cos(.64*current-t*1.42);
+	float curl=smoothstep(.69,.99,swell+.32*wave)*smoothstep(.0,4.,-tide);
+	vec3 sea=mix(vec3(.079,.213,.27),vec3(.269,.482,.468),smoothstep(-24.,1.,shore));
+	sea*=.94+.49*wave+.16*fine+.26*swell;
+	sea=mix(sea,vec3(.528,.653,.644),smoothstep(-4.,.2,shore)*.58);
+	float scum=smoothstep(.38,.83,froth+.46*wave+.11*chips);
+	float lace=1.-smoothstep(.02,.47+scum*.43,abs(shore));
+	float foam=clamp(lace*.95+(curl*.82+smoothstep(-3.4,.21,shore)*.79)*scum,.0,1.);
+	vec3 frosted=mix(sea,vec3(.932,.965,.913),foam);
+	return mix(frosted,color,smoothstep(.1,.55,shore));
+}
 void vertex(){world=VERTEX;}
 float hash(vec2 p){
 	vec3 p3=fract(p.xyx*vec3(.1031,.103,.0973));
@@ -59,6 +93,7 @@ void fragment(){
 		// at their centres and broken edges pick up the low sun.
 		road=max(road,scar);
 		base*=1.-smoothstep(.53,.99,scar)*.24;
+		if(coast)base=shoreline(p,t,clump,detail,chips,base);
 	}
 	float sun=(.742+.345*cloud)*skies.x+(.938+.124*cloud)*haze+.955*rain;
 	// Thin wet ruts follow the roads; darker earth and small worn cobbles in town.
@@ -136,9 +171,10 @@ void fragment(){
 	}
 	float lamp=glow.w*(1.-smoothstep(.0,glow.z,distance(glow.xy,p)));
 	// Freshly cut banks and approaches to the timber floor.
-	float bank=smoothstep(.0,.17,-world.y+(.077*detail+.066*chips)*smoothstep(.0,.04,-world.y));
+	float depth=(coast && p.x>=-10.?4.5:0.)-world.y;
+	float bank=smoothstep(.0,.17,depth+(.077*detail+.066*chips)*smoothstep(.0,.04,depth));
 	base=mix(base,vec3(.332,.259,.19)*(.83+.48*chips+.42*detail+.31*clump),bank);
-	if(on_ridge)base*=1.-.19*smoothstep(.52,.88,-world.y);
+	if(on_ridge)base*=1.-.19*smoothstep(.52,.88,depth);
 	snow_light*=1.-bank;
 	ALBEDO=base;
 	EMISSION=snow_light+vec3(.174,.215,.265)*(pools*.53+waves*edge*rain*min(1.,pools+.153))+vec3(1.,.32,.081)*lamp*.64;
