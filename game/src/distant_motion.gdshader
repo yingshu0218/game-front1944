@@ -316,7 +316,8 @@ void vertex(){
 		float can_carry=free_base*(1.-low_rest)*(1.-handling)*(1.-max(throwing,shield_head));
 		vec4 carry=carry_weights(texelFetch(pose_palette,ivec2(30,row),0),can_carry,hand.x,posture.y);
 		vec4 held_carry=carry*(1.-focus);
-		float burden=carry_mass(profile);
+		int family=carry_by_kit[int(profile)];
+		float burden=carry_mass(family);
 		carry_shoulders(bow,turn,roll,held_carry,burden,pace,phase,forward);
 		float cs=cos(roll),sn=sin(roll);
 		float shoulder_turn=turn*spine_alignment(focus,ground,fall,work,jump);
@@ -343,7 +344,7 @@ void vertex(){
 			float gun_cant;
 			float yaw=-.679+.42*turn-(.26+.096*style)*sprint-(.122*decel.w+.059*decel.z);
 			float pitch0=-.405+.245*sit+.201*sprint+.108*decel.x-.067*decel.y+.048*dip;
-			carry_gun(holder,yaw,pitch0,gun_cant,carry,profile,hip,chest,turn,phase,pace,run,style,decel);
+			carry_gun(holder,yaw,pitch0,gun_cant,carry,family,burden,hip,chest,turn,phase,pace,run,style,decel);
 			holder=mix(holder,vec3(.843,.165,.312)+cradle_offset(gather,dive,catch0),gun_arc);
 			holder=mix(holder,hip+chest*vec3(.0,.516,.193)+vec3(.294-.029*impulse.x-.019*impulse.y+.008*impulse.z,.091-.05*ground,-.076),focus);
 			holder.y=mix(holder.y,support_y,other.x*focus)+.081*placing;

@@ -1,6 +1,7 @@
 extends Node3D
 ## Two mesh densities per uniform share a single procedural pose layout.
 const Gear=preload("res://src/gear.gd")
+const Carry=preload("res://src/weapon_carry.gd")
 const ROW_BYTES=124
 const Body=preload("res://src/ragdoll.gd")
 const BODY_STRIDE=Body.COUNT*4
@@ -59,7 +60,9 @@ func _ready():
 	bones.resize(580*BODY_STRIDE)
 	bodies.set_data(Body.COUNT,580,false,Image.FORMAT_RGBAF,bones.to_byte_array())
 	body_palette.set_image(bodies)
-	for material in [mat,distant]:material.set_shader_parameter("body_palette",body_palette)
+	for material in [mat,distant]:
+		material.set_shader_parameter("body_palette",body_palette)
+		material.set_shader_parameter("carry_by_kit",PackedInt32Array(Carry.BY_KIT))
 	for i in 12:
 		var inst=MultiMeshInstance3D.new()
 		var mm=MultiMesh.new()

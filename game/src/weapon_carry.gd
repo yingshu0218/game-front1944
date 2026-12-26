@@ -6,12 +6,19 @@ const Relay=preload("res://src/squad_relay.gd")
 const Reflex=preload("res://src/near_miss.gd")
 const Corner=preload("res://src/cover_corner.gd")
 enum { PORT, READY, RUSH, TRAIL }
-const PORT_LABEL=["斜持步枪","横持步枪","收枪快步","贴胸持枪","托枪前行","抱枪前行","斜举持枪","托枪前行"]
+# Animation families, not weapon designations. Both rigs receive this same
+# table in Roster.KIT order. Actual grip sockets and operation stay per model.
+enum Family { LONG_RIFLE, SHORT_RIFLE, LIGHT_MG, HEAVY_MG, SMG, UNARMED }
+const BY_KIT=[
+	Family.LONG_RIFLE, Family.LONG_RIFLE, Family.SHORT_RIFLE, Family.SMG,
+	Family.LIGHT_MG, Family.HEAVY_MG, Family.SMG, Family.HEAVY_MG, Family.UNARMED
+]
+const PORT_LABEL=["斜持步枪","收枪快步","双手低托","抱枪前行","贴胸持枪",""]
 
 static func trail_runner(m)->bool:
 	# A stable preference follows the person through regrouping. Long
 	# rifles can be carried at the balance, automatics need both hands.
-	return m.kit in [Roster.SEMI,Roster.LONG] and (m.identity*5+3)%11<(6 if m.kit==Roster.LONG else 4)
+	return BY_KIT[m.kit]==Family.LONG_RIFLE and (m.identity*5+3)%11<5
 
 static func approaching(s,m,pace:float)->bool:
 	# Read only the destination that movement has already committed to.
@@ -50,7 +57,7 @@ static func choose(s,u,m,pace:float)->int:
 
 static func sample(s,u,m,pace:float,dead:bool):
 	m.previous_hold=m.weapon_hold
-	var occupied=dead or m.kit>=Roster.BAG or m.hand!=0 or m.work_pose>.02 or m.vault!=null
+	var occupied=dead or BY_KIT[m.kit]==Family.UNARMED or m.hand!=0 or m.work_pose>.02 or m.vault!=null
 	occupied=occupied or m.cast!=null or m.threw+s.Grenades.RECOVER>s.tick or m.bolt>=0 or m.refilling
 	occupied=occupied or m.gesture!=.0 or m.cue.y>.0 or m.guard>.01 or m.brace>.04 or m.motion.y>.03
 	if occupied or m.at.distance_squared_to(m.prev)>.49:
@@ -80,5 +87,5 @@ static func label(m)->String:
 	if m.weapon_hold.w>.58:return "单手提枪"
 	if m.weapon_hold.z>.58:return "收枪跃进" if m.walking.y>.3 else "收枪通过"
 	if m.weapon_hold.y>.58:return "持枪警戒"
-	if m.weapon_hold.x>.58 and m.kit<Roster.BAG:return PORT_LABEL[m.kit]
+	if m.weapon_hold.x>.58:return PORT_LABEL[BY_KIT[m.kit]]
 	return ""

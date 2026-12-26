@@ -350,7 +350,8 @@ void vertex(){
 	float can_carry=free_base*(1.-max(close_in,low_rest))*(1.-handling)*(1.-max(throwing,shield_head));
 	vec4 carry=carry_weights(texelFetch(pose_palette,ivec2(30,row),0),can_carry,ready,prone_input);
 	vec4 held_carry=carry*(1.-aim);
-	float burden=carry_mass(profile);
+	int family=carry_by_kit[int(profile)];
+	float burden=carry_mass(family);
 	float gather_leg=knee_bend*free_base*(1.-transfer.w);
 	float stance_load=transfer.x*gather_leg*(smoothstep(.21,.64,sit)*2.-1.);
 	float gathered=aim*(1.-prone)*(1.-down)*(1.-work);
@@ -868,8 +869,8 @@ void vertex(){
 		attach_head(p,n,upper,socket_pos,head_rotation(chest*neck,intent,locked),chest);
 	} else if(limb>3.5) {
 		float lead=step(.0,side);
-		float heft=step(3.9,profile)*((medic||profile==6.)?0.:1.);
-		float short_form=profile==6.?1.:step(1.9,profile)*(1.-step(3.9,profile));
+		float heft=burden>0.?1.:0.;
+		float short_form=(family==SHORT_RIFLE || family==SMG)?1.:0.;
 		float motion_arc=barrel_rise(impulse,profile,bearing,cycle_lean)+.073*laying;
 		float pitch0=mix(-.405-.057*heft+.109*short_form+.245*sit+.043*sin(t*2.)+.041*side_wave*speed,.006+.006*poise+motion_arc,aim);
 		// Hands follow the shoulder arc a little late. One transform drives
@@ -900,7 +901,7 @@ void vertex(){
 		holder.y+=dash*(.018*cos(2.*swing_phase+.42)-.016*weight_lag+.014*landing);
 		float gun_cant;
 		float port_pitch=.0;
-		carry_gun(holder,yaw0,port_pitch,gun_cant,carry,profile,center,chest,yaw,phase,travel,run,seed,decel);
+		carry_gun(holder,yaw0,port_pitch,gun_cant,carry,family,burden,center,chest,yaw,phase,travel,run,seed,decel);
 		// The ordinary pitch already includes the aim blend. Finish that
 		// same blend for the carried portion, without dipping through idle.
 		float drawn=carry_amount(carry);
@@ -946,7 +947,7 @@ void vertex(){
 			clavicle+=lead*vec3(-.014*kick-.011*echo-.029*bolt.y,.009*echo+.022*cycle_lean,.013*cycle_lean);
 			shoulder+=axis_frame*clavicle*align_body*(1.-.68*prone);
 			float palm_lock=join_pose*(1.-work);
-			float bulky=(profile==5.||profile==7.)?1.:0.;
+			float bulky=family==HEAVY_MG?1.:0.;
 			vec3 offset_a=vec3(.276+.042*seed+.024*heft-.072*short_form-.064*prone,-.053-.009*heft,-.021);
 			offset_a+=bulky*vec3(.087,-.018,.021);
 			// Draw the palm back at contact so the fore-end rests on the lip.
