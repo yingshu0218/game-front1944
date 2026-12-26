@@ -12,6 +12,7 @@ func low_cover(id:int)->bool:
 
 class Offer:
 	var crossing=false
+	var screened_from=Vector2.INF
 	var point=Vector2.INF
 	var route=PackedVector2Array()
 	var slot=-1
@@ -191,6 +192,7 @@ func fit_posture(s,m,ground:bool)->bool:
 	return true
 
 func release(m):
+	m.turn.leave()
 	if m.aid_post.is_finite():
 		m.aid_post=Vector2.INF
 		m.detour.clear()
@@ -226,12 +228,14 @@ func reset_unit(u,t,keep_reaction=false):
 		# prone member upright or give away a reserved shelter.
 		if not u.mission:m.movement.watch_at=Vector2.INF
 		if not keep_reaction:
+			m.turn.cleared=-1
 			m.movement.last_walk=-100
 			m.movement.passing_tick=-100
 			m.movement.failed_until=-1
 			m.movement.prior_until=-1
 			m.movement.left_at=-100
 		if keep_reaction and m.avoiding():continue
+		if keep_reaction and m.turn.post>=0 and u.mission and not u.mission.defending and not u.mission.direct:continue
 		if keep_reaction and m.seat>=0 and (u.contact or u.alert>t) and u.mission and not u.mission.direct and not u.mission.defending and not u.mission.catch_up:
 			# Same objective, different squad route. Keep a short final
 			# approach that is still making progress, not just the sentry.
@@ -397,6 +401,15 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 	# direction only tests geometry, it does not create a contact report.
 	if marching and not focus.is_finite():focus=u.pos+s.Assault.direction(u)*35. if s.Assault.wing(u) or u.mission.plan_state.active else u.dest
 	if joining and not focus.is_finite():focus=q+m.at.direction_to(q)*22.
+	# A squad can begin a bound with no personal contact yet. Rejoining
+	# walkers can be moving across the formation, towards their own leg.
+	var bound_order=arrival and u.auto and u.mission and not u.mission.direct and not u.mission.defending
+	if not focus.is_finite() and (bound_order or s.Default.attacking(u)) and intent in [NORMAL,OVERWATCH,REJOIN]:
+		var axis=m.at.direction_to(q) if relief else s.Assault.direction(u)
+		if axis==Vector2.ZERO:axis=m.at.direction_to(u.mission.center)
+		if axis!=Vector2.ZERO:focus=m.at+axis*35.
+	# A protected fire-and-movement bid requires a known sector.
+	if not focus.is_finite() and intent==COVER_BOUND:return -1
 	var advance=(joining or marching or arrival) and not relief and not from_point.is_finite() and s.Default.attacking(u) and not u.mission.catch_up
 	var checks=0
 	var direction=m.at.direction_to(focus) if focus.is_finite() else Vector2.from_angle(m.heading)
@@ -458,6 +471,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 			if not bins.has(cell):continue
 			for i in bins[cell]:
 				if taken.has(i) or corner.reserved.has(i):continue
+				if i==m.turn.cleared and s.tick<m.turn.until and intent in [MARCH,FOLLOW] and not from_point.is_finite():continue
 				if i==m.blocked_slot and s.tick<m.retry_slot and not from_point.is_finite():continue
 				var p=spots[i]
 				var window=windows.get(i)
@@ -702,6 +716,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 					if busy:continue
 				selected=i
 				if offer!=null:
+					offer.screened_from=focus
 					offer.crossing=distant or (outside and p.distance_squared_to(u.pos)>KEEP_COVER**2)
 					offer.slot=i
 					offer.point=p
@@ -726,7 +741,13 @@ func reserve(s,u,m,offer:Offer,from_point:Vector2,intent:int)->bool:
 			m.movement.previous_post=m.at
 			m.movement.left_at=s.tick
 		if m.seat>=0:release(m)
-		if focus.is_finite() and (focus!=m.shelter_focus or m.aim_at.is_finite() or from_point.is_finite()):
+		# A marching route can supply the screening direction before a
+		# sighting. Remember the geometry for a subsequent handover, but
+		# never start or renew a threat memory for a route direction.
+		if not focus.is_finite() and offer.screened_from.is_finite():
+			m.shelter_focus=offer.screened_from
+			m.shelter_until=-1
+		elif focus.is_finite() and (focus!=m.shelter_focus or m.aim_at.is_finite() or from_point.is_finite()):
 			m.shelter_focus=focus
 			m.shelter_until=s.tick+23
 		m.exposed_since=-1
@@ -811,6 +832,7 @@ func reconsider(s,u):
 	for j in u.people.size():
 		var m=u.people[j]
 		if m.lost or m.wounded>0. or m.job or m.vault or m.yielding:continue
+		if m.turn.post>=0 and m.turn.update(s,u,m):continue
 		if recover_route(s,u,m) or m.seat<0 or m.avoiding():continue
 		if m.settled and m.movement.arrived<0:m.movement.arrived=s.tick
 		var focus=cover_focus(s,u,m)

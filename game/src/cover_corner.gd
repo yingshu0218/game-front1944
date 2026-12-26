@@ -10,6 +10,7 @@ const INSET=1.23
 const TOE=.064
 const PEEK_TOLERANCE=.092
 var exits={}
+var near_exits={}
 var conflicts=[]
 var reserved={}
 var looks=0
@@ -38,6 +39,16 @@ func add_edges(s,b,rect:Rect2,unique):
 # A reservation also covers the short travel segment. Neighbours can share
 # an obstruction but cannot stand inside someone else's animation.
 func index_slots(b):
+	# The end of a wall, not the centre of the current destination, is
+	# where a passing soldier can lose the building's protection.
+	near_exits.clear()
+	for i in exits:
+		var cell=Vector2i((exits[i]/b.BIN).floor())
+		for x in range(-1,2):
+			for y in range(-1,2):
+				var key=cell+Vector2i(x,y)
+				if not near_exits.has(key):near_exits[key]=[]
+				near_exits[key].append(i)
 	conflicts.resize(b.spots.size())
 	for i in b.spots.size():conflicts[i]=PackedInt32Array()
 	for i in b.spots.size():
@@ -170,7 +181,9 @@ func pose(s,u,m,index,q:Vector2)->Vector2:
 		if interrupted and m.edge in [OUT,LOOK]:
 			m.edge=BACK
 			m.edge_deadline=t+24
-		if m.edge==TUCKED and not interrupted and t>=m.edge_tick and on_watch(s,u,m):
+		var checking=m.turn.post==m.seat
+		var braced=not checking or (m.at.distance_squared_to(rest)<.10 and Vector2.from_angle(m.heading).dot(m.edge_view)>.86)
+		if m.edge==TUCKED and not interrupted and braced and t>=m.edge_tick and (checking or on_watch(s,u,m)):
 			m.edge=OUT
 			m.edge_deadline=t+23
 			m.detour.clear()
@@ -178,6 +191,7 @@ func pose(s,u,m,index,q:Vector2)->Vector2:
 			if m.at.distance_squared_to(tip)<PEEK_TOLERANCE*PEEK_TOLERANCE:
 				m.edge=LOOK
 				m.edge_tick=t
+				if checking:m.turn.exposed=t
 				m.edge_deadline=t+23+(u.id+index*3)%8
 				m.next_scan=mini(m.next_scan,t+2)
 				m.seat_until=maxi(m.seat_until,m.edge_deadline+16)

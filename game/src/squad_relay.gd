@@ -63,6 +63,7 @@ func reset(u,t:int,delay:int=0):
 
 static func available(m,t:int,continuing=false) -> bool:
 	if m.pressure.pinned:return false
+	if m.turn.post>=0 and m.relay_role==FREE:return false
 	# Let an unassigned walker finish rounding the end before selecting
 	# them for a new bound. An existing bound may itself include a detour.
 	if m.relay_role==FREE and (m.bypass or (not continuing and m.seat>=0 and not m.settled)):return false

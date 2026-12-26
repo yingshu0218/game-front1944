@@ -67,6 +67,7 @@ class Trooper:
 	var sense=Tactics.new()
 	var mind=Mind.new()
 	var movement=preload("res://src/individual_move.gd").new()
+	var turn=preload("res://src/corner_approach.gd").new()
 	var action=ShotPose.new()
 	var bypass=null
 	var vault=null
@@ -989,6 +990,10 @@ func follow(u,m,index):
 		q=m.at
 	if opening:q=opening.point(u,m)
 	elif evading:q=Reflex.destination(self,m)
+	elif m.turn.post>=0:
+		q=behavior.spots[m.seat]
+		m.tracking_step=false
+		m.on_route=false
 	elif spreading:
 		m.tracking_step=false
 		m.on_route=false
@@ -1008,7 +1013,7 @@ func follow(u,m,index):
 		if extra>0. and m.seat<0:q-=u.line_dir*extra
 	var stressed=m.hesitate>tick or m.stagger_until>tick
 	m.brace=move_toward(m.brace,1. if stressed else 0.,.38 if stressed else .24)
-	if not hold_step and not spreading and m.relay_role==Relay.FREE and not evading:q=Stride.adjust(self,u,m,q,index)
+	if not hold_step and not spreading and m.relay_role==Relay.FREE and not evading and m.turn.post<0:q=Stride.adjust(self,u,m,q,index)
 	q=behavior.corner.pose(self,u,m,index,q)
 	behavior.corner.low_pose(self,u,m,index)
 	var watching_position=m.relay_role in [Relay.SUPPORT,Relay.SETTLE] and m.aim_at.is_finite()
@@ -1084,10 +1089,13 @@ func follow(u,m,index):
 		speed*=.41+.59*smoothstep(.0,4.,tick-m.look_at_tick)
 	var personal_route=not evading and u.mission!=null and not carrying and not attending and not m.helping and not m.yielding and u.retreat<=0.
 	if personal_route and q!=m.at:
+		var goal=q
 		if walls.try_cross(self,u,m,q):
 			walls.advance(self,m)
 			return
 		q=m.bypass.point() if m.bypass else u.mission.waypoint(self,m,q)
+		if not m.bypass and m.turn.post<0 and not planted and not stressed and not m.tracking_step:
+			q=m.turn.intercept(self,u,m,q,goal)
 	elif m.bypass:
 		m.bypass=null
 	var to_goal=m.at.distance_squared_to(q)
@@ -1096,6 +1104,7 @@ func follow(u,m,index):
 	speed*=Pose.travel(u,m)
 	if spreading or (Default.seeking(m) and Default.engaged(self,u)):speed*=1.22
 	if m.parapet.sliding:speed=minf(speed,1.92)
+	if m.turn.post>=0 and not m.settled:speed=minf(speed,1.65+sqrt(to_goal)*.86)
 	if m.edge!=0:speed=minf(speed,2.34 if m.edge==behavior.Corner.OUT else 2.87)
 	if evading:
 		if m.escape:
@@ -1112,7 +1121,10 @@ func follow(u,m,index):
 			speed*=1.-.54*m.motion.x
 			if m.motion.y>.32:speed=0.
 		elif to_goal>.0 and not Default.seeking(m):speed=minf(speed,1.95)
-	if to_goal<(.0001 if opening else m.arrival_sq(.027)) and not carrying and (evading or not m.slot.is_zero_approx()):
+	# A normal stride can finish 16 cm short. The shoulder only clears
+	# the facade with a much smaller error on the last sidestep.
+	var stop_sq=.0025 if m.edge==behavior.Corner.OUT else m.arrival_sq(.027)
+	if to_goal<(.0001 if opening else stop_sq) and not carrying and (evading or not m.slot.is_zero_approx()):
 		q=m.at
 		m.speed=0.
 	else:
@@ -1153,6 +1165,8 @@ func follow(u,m,index):
 			m.gait+=dist*3.36
 	if m.edge!=0 and not m.aim_at.is_finite() and not m.avoiding():
 		m.face=m.edge_view.angle()
+	elif m.turn.post>=0 and to_goal<1.45 and not m.avoiding():
+		m.face=(-behavior.normals[m.seat]).angle()
 	if m.parapet.sliding and m.seat>=0:m.face=(-behavior.normals[m.seat]).angle()
 	var moving=m.at.distance_squared_to(m.prev)>.001
 	if not opening:m.energy=clampf(m.energy+(.009 if not moving else -.0029/m.stamina),.17,1.)

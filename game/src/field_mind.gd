@@ -225,6 +225,12 @@ func explanation(s,u,m)->String:
 	if m.job or m.hand:return "正在协助救护"
 	if m.pressure.pinned:return "受到压制，等火力减弱"
 	if m.avoiding() or m.notice_until>s.tick:return "附近有来弹"
+	if m.turn.shielding==s.tick:return "在墙后给战友留出探身空间"
+	if m.turn.post>=0 and not m.refill_left and not m.aim_at.is_finite():
+		if not m.settled:return "转角有盲区，贴墙靠近"
+		if m.edge==s.behavior.Corner.BACK:return "退回墙后，避开火线"
+		if m.edge==s.behavior.Corner.LOOK:return "探身观察转角另一侧"
+		return "倚墙警戒，准备探身"
 	if m.sense.buddy>=0 and m.decision.action==s.Orders.Action.ASSIST:
 		if m.sense.task==s.Tactics.CHANGING:return "战友正在装填，接替射击"
 		if m.sense.task==s.Tactics.PINNED:return "战友受压制，接替警戒"

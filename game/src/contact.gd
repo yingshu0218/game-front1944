@@ -522,6 +522,7 @@ func advance(s,u):
 		elif m.settled and (m.barrier or m.edge) and not busy and not focused and not holding and not cycling and m.brace<.1 and not m.avoiding():
 			# Draw the stock close instead of swinging back to a march.
 			lift_goal=.32 if m.hide_until>s.tick or m.edge==Corner.BACK else .42
+			if m.turn.post>=0 and m.edge==Corner.LOOK and m.hide_until<=s.tick:lift_goal=.78
 			drain=.16
 			if planted and m.lift>.81 and u.alert>s.tick:
 				lift_goal=.83
