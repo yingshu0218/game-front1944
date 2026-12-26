@@ -375,6 +375,12 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 			m.action.write(pixels,w,m,alpha)
 			write_lip(pixels,w+108,sim,m,p,angle,w+116)
 			var shift=m.previous_transfer.lerp(m.stance_transfer,alpha)
+			# During the last running step the stance clock has not started
+			# yet. Carry its lead boot through the blend into the knee bend.
+			if m.brake_side!=.0 or m.previous_brake_side!=.0:
+				var before=m.previous_transfer.x if m.previous_transfer.x!=.0 else m.previous_brake_side
+				var after=m.stance_transfer.x if m.stance_transfer.x!=.0 else m.brake_side
+				shift.x=lerpf(before,after,alpha)
 			pixels[w+112]=127+roundi(127.*shift.x)
 			pixels[w+113]=roundi(255.*shift.y)
 			pixels[w+114]=roundi(255.*shift.z)

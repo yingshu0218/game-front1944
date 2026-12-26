@@ -362,8 +362,8 @@ func portrait_height(pose,member):
 	var travel=speed*(1.-seated*.93)
 	var running=walk.y*travel
 	var rise=.909-(.018+.015*walk.y)*speed-.396*seated-.126*low*(1.-seated)*(1.-.58*running)
-	rise-=.068*leverage.y+.041*leverage.x+.033*lag.w+.034*sin(PI*seated)
-	var bending=.052+(.129*walk.y+.065)*travel+.102*leverage.x-.079*leverage.y+.048*lag.x+.161*seated
+	rise-=.041*leverage.x+.016*lag.w+.034*sin(PI*seated)
+	var bending=.052+(.129*walk.y+.065)*travel+.102*leverage.x+.048*maxf(.0,lag.x)+.161*seated
 	bending+=.288*low*(1.-.86*seated)*(1.-.60*running)+.13*sin(PI*seated)
 	bending+=member.brace*.26+.24*member.work_pose
 	var shape=member.action.old_high.lerp(member.action.high,saved_alpha)
@@ -372,10 +372,22 @@ func portrait_height(pose,member):
 	rise=lerpf(rise,.735,shape.y)
 	bending=lerpf(bending,.50,shape.z+shape.y)
 	var prone=smoothstep(.19,.984,pose.y)
-	bending=lerpf(bending,1.322,smoothstep(.0,.72,pose.y))
+	# Keep the portrait and the leader's callout with the shoulders on
+	# a stop. Aiming reduces forward pitch, but not the dip of the hips.
+	var shift=member.previous_transfer.lerp(member.stance_transfer,saved_alpha)
+	var dive=shift.y*(1.-shift.z)
+	var carry=maxf(.0,-lag.x)
+	var dip=sin(PI*smoothstep(.04,.94,seated))*(1.-pose.y)*(1.-shift.w)
+	var support=(1.-alt.x)*(1.-lerpf(member.old_pose.w,member.down,saved_alpha))
+	var load_scale=(1.-.81*seated)*support
+	var aim=lerpf(member.old_lift,member.lift,saved_alpha)
+	bending=lerpf(bending,1.322,smoothstep(.014,.73-.144*dive+.13*shift.z,pose.y))
+	bending+=(.178*carry-.047*leverage.y+.052*absf(leverage.z)+.111*dip)*(1.-.56*aim)*support
 	var gather=sin(PI*smoothstep(.055,.972,pose.y))
-	var x=-.044*seated-.043*low+.052*leverage.x-.072*leverage.y+sin(bending)*.62+.129*gather
+	var x=-.044*seated-.043*low+.052*leverage.x+sin(bending)*.62+.129*gather
+	x+=(.106*carry-.068*leverage.y)*load_scale+(.041*gather*dive-.055*dip)*support
 	var y=lerpf(rise,.192,prone)+.068*gather+cos(bending)*.605-.034
+	y-=(.087*leverage.y+.034*carry+.055*absf(leverage.z))*load_scale+.027*dip*support
 	y=lerpf(y,(lerpf(member.action.old_level,member.action.level,saved_alpha)+.101)/1.14,alt.x)
 	if member.down>0. or member.old_pose.w>0.:
 		var side=member.impact_pose.w

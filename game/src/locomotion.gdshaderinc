@@ -65,6 +65,40 @@ vec2 sole_roll(float pitch0,float r,float support) {
 vec4 stance_sample(vec4 data,float free_base) {
 	return vec4((data.x*255.-127.)/127.,data.yzw)*free_base;
 }
+// Shared by the close and compact rigs. The first pair is load on the
+// braking foot and the delayed mass of the upper body. The second pair
+// separates path curvature from turning the head to look around.
+vec4 load_sample(vec4 impulse0,vec4 follow0,float mobile,float free) {
+	vec3 lag=(follow0.xyz*255.-vec3(127.))/127.;
+	float bank=(impulse0.z*255.-127.)/127.;
+	return vec4(impulse0.y,max(.0,-lag.x),bank,lag.y*mobile)*free;
+}
+vec3 weight_shift_at(vec4 load0,float side,float sit,float dip) {
+	float brake=load0.x,carry=load0.y,bank=load0.z;
+	float stop=(1.-.81*sit);
+	return vec3((-.068*brake+.106*carry)*stop-.055*dip,
+		-(.087*brake+.034*carry+.055*abs(bank))*stop-.027*dip,
+		.052*side*brake+.066*bank-.037*side*dip);
+}
+// The front sole takes the load first. Let the following boot finish
+// its step. Do not shift a toe that already has a world-space anchor.
+void catch_step(inout vec3 foot,inout float tilt,float side,vec4 load0,
+		float lead,float pace,float lock) {
+	float forward=step(.0,side*lead);
+	float catch0=abs(lead)*load0.x*(1.-smoothstep(.15,.83,pace))*(1.-lock);
+	float take=catch0*mix(.58,1.,forward);
+	foot=mix(foot,vec3(mix(-.19,.239,forward),.108,.171*side),take);
+	tilt*=1.-take;
+}
+// Let the chest continue over the hips after the lead foot has braked.
+// The butt stays close, especially while changing direction or dropping.
+vec3 carry_load(vec4 load0,float dip) {
+	return vec3(.022*load0.x+.046*load0.y-.04*abs(load0.z)-.047*dip,
+		.038*load0.x-.017*load0.y+.047*dip,-.061*load0.w-.031*load0.z);
+}
+float gather_sink(float sit,float low,float moving) {
+	return sin(PI*smoothstep(.04,.94,sit))*(1.-low)*(1.-moving);
+}
 float trailing_boot(float side,vec4 move0) {
 	return mix(step(side,0.),step(side*move0.x,0.),abs(move0.x));
 }
@@ -101,19 +135,33 @@ vec3 shin_contact(vec3 ankle,float side,float slide) {
 // waist while the rear shin stays on the ground. Keep the endpoints fixed.
 float slide_boot(float grounded,float back,vec4 move0) {
 	float dive=move0.y*(1.-move0.z);
-	float start=mix(.385-.15*dive+.079*move0.z,.127-.094*dive,back);
-	float end=mix(.92-.092*dive+.062*move0.z,.653-.076*dive+.035*move0.z,back);
+	// If the back leg extends as the chest dives, the shin pulls away
+	// from the knee. Hold the rear toe until the hand is taking weight.
+	float start=mix(.38-.069*dive+.079*move0.z,.364-.039*dive-.115*move0.z,back);
+	float end=mix(.937-.076*dive+.044*move0.z,.817-.012*dive-.086*move0.z,back);
 	return smoothstep(start,end,grounded);
 }
 float chest_drop(float grounded,vec4 move0) {
-	return smoothstep(.0,.71-.171*move0.y*(1.-move0.z)+.15*move0.z,grounded);
+	return smoothstep(.014,.73-.144*move0.y*(1.-move0.z)+.13*move0.z,grounded);
 }
 float floor_load(float grounded,vec4 move0) {
-	return smoothstep(.125-.09*move0.y,.50-.17*move0.y,grounded)*
-		(1.-smoothstep(.72+.08*move0.z,.995,grounded));
+	float dive=move0.y*(1.-move0.z);
+	return smoothstep(.11-.046*dive,.48-.089*dive,grounded)*
+		(1.-smoothstep(.652+.131*move0.z,.95,grounded));
 }
 vec3 planted_palm(float side,vec4 move0) {
-	return vec3(mix(.725+.158*move0.y,.568,move0.z),.069,side*(.361+.053*move0.z));
+	return vec3(mix(.718+.103*move0.y,.568,move0.z),.074,side*(.342+.058*move0.z));
+}
+// A short compression as the palm takes the weight, followed by transfer
+// to the forearm. No added motion after settling into the firing pose.
+vec2 prone_catch(float phase,float dive,float rise) {
+	float load0=smoothstep(.25-.08*dive,.55-.06*dive,phase)*(1.-smoothstep(.56,.82,phase));
+	float elbows=smoothstep(.55,.79,phase)*(1.-smoothstep(.8,1.,phase));
+	return vec2(load0,elbows)*(.53+.47*dive)*(1.-rise);
+}
+vec3 cradle_offset(float gather,float dive,vec2 contact) {
+	return vec3(.021+.038*dive,.224+.036*dive,.071)*gather+
+		vec3(-.059,.046,-.016)*contact.x+vec3(-.023,.022,-.042)*contact.y;
 }
 vec3 carry_stride(float phase,float run,float style) {
 	float swing=cos(phase-.46)*run;

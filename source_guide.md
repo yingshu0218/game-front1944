@@ -379,3 +379,24 @@ done
 - [二战战地照片中的负重前倾](https://commons.wikimedia.org/wiki/File:A_Marine_dashes_through_Japanese_machine_gun_fire_while_crossing_a_draw,_called_Death_Valley_by_the_men_fighting_there_HD-SN-99-02888.jpg)
 - [携带机枪的跑步姿势](https://commons.wikimedia.org/wiki/File:U.S._Army_Sgt._Ethan_Hall,_with_the_2nd_Brigade,_25th_Infantry_Division,_moves_toward_the_firing_line_with_an_M249_light_machine_gun_during_an_international_machine_gun_shooting_match_at_the_2012_Australian_Army_120509-F-MQ656-339.jpg)
 - [训练时双手持枪跑动](https://commons.wikimedia.org/wiki/File:15th_MEU_Marines_train_in_combined_arms_training_141217-M-ST621-420.jpg)
+
+## 0.93.0　奔跑中的急停、转向和变姿射击
+
+按 X 跟拍一名跑向掩体的步兵，比较冲刺后直接卧倒、停稳后再卧倒、拐弯和直跑时转头。两张地图、美德双方和编组外的单兵都使用同一份动作状态。
+
+### 真人影像
+
+参考美国陆军部 1942 年的 [Rifle Marksmanship with the M1 Rifle](https://archive.org/details/Rifle_Marksmanship_with_the_M1_Rifle)。时间对应资料页中的分段影片。
+
+- 第四部分 `part_4_rapid_fire_512kb.mp4` 01:35–01:39。持枪跑到树旁，缩短最后一步，屈膝减速并转身。
+- 第二部分 `part_2_positions_512kb.mp4` 17:04–17:14。低姿时观察双脚间距、膝盖弯曲与上身前倾的关系。
+- 第四部分 05:46–05:53。由站立转卧姿，手掌与前臂依次承重，枪托回肩。
+
+影像用于判断动作顺序。姿势由 Godot 实时生成，未导入影片、声音或动捕数据。
+
+### 动作实现
+
+- `posture.gd` 在每次姿势采样中调用 `inertia.gd`。用前后两次实际位移判断转弯的方向和幅度。头肩朝向单独处理，原地转向不触发跑动侧倾。
+- `entry_speed` 保存最近几步的速度并逐渐衰减。`brake_side` 记录急停时承重的脚。`balance.gd` 让支撑脚留在地面，另一脚收步。前后帧的承重脚与变姿状态一起写入原有的姿势纹理。
+- 近景和远景共用 `locomotion.gdshaderinc` 的身体偏移、枪身缓冲和撑地时序。冲刺后直接卧倒会有较强的前送，原地卧倒则保留更多支撑时间。到达最终射姿后，这些临时偏移归零。贴墙、受伤倒地和救护继续使用各自动作。
+- 在项目根目录执行 `godot --headless --path game --script "$PWD/braking_test.gd"`。检查左右脚轮换、急停落脚、冲刺和原地卧倒的差别、拐弯和转头的区别，以及动作采样对位置、开火计时和随机数状态的影响。

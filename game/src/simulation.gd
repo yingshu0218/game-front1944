@@ -200,6 +200,9 @@ class Trooper:
 
 	var impulse := Vector4.ZERO
 	var was_impulse := Vector4.ZERO
+	var entry_speed := .0
+	var brake_side := .0
+	var previous_brake_side := .0
 	var stance_transfer := Vector4.ZERO
 	var previous_transfer := Vector4.ZERO
 	var follow := Vector4.ZERO

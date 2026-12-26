@@ -222,6 +222,7 @@ static func sample(s,u,m,i):
 	elif m.fall_start>=0 and m.down>m.old_pose.w:
 		m.step_cycle+=Response.last_step(m,m.old_pose.w)
 
+	Inertia.approach(m,pace,not dead and m.hand==0 and not m.vault and m.work_pose<.12)
 	Balance.sample(m,pace,turn,not dead and m.hand!=2 and prone<.17 and crouch<.42)
 	Balance.expression(s,u,m,i,on_task,ground)
 	Stride.sample(u,m,pace,movement,s.tick)
