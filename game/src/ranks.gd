@@ -330,7 +330,7 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 			# shot, even when the medic kneels between them and the lens.
 			if subject!=null and subject!=m and companion!=m and (subject.job==0 or subject.job!=m.job):
 				if occludes_subject(m.visible_at(alpha)):continue
-			var idx=u.team*3+u.kind+(6 if d<detail*detail else 0)
+			var idx=u.team*3+(0 if u.station else u.kind)+(6 if d<detail*detail else 0)
 			if counts[idx]>=320:continue
 			var data=staging[idx]
 			var lag_sample=m.path_correction(alpha) if preview_time<0. else Vector4.ZERO
@@ -371,7 +371,7 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 			data[j+17]=id
 			data[j+18]=type+8*m.kit+.5*wrist_phase(m,sim.tick,alpha)
 			data[j+19]=shade
-			if m.kit<sim.Roster.BAG and not m.on_bed and equipped[m.kit+(8 if idx>=6 else 0)]<320:
+			if m.kit<sim.Roster.BAG and not (u.station and (m.work_pose>.29 or (u.station==2 and m.duty in ["炮手","接替射手"]))) and not m.on_bed and equipped[m.kit+(8 if idx>=6 else 0)]<320:
 				var slot=m.kit+(8 if idx>=6 else 0)
 				var offset=equipped[slot]*20
 				var dest=mounts[slot]

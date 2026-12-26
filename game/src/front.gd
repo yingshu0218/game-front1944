@@ -8,6 +8,9 @@ var sun=DirectionalLight3D.new()
 var env=Environment.new()
 var ranks=Ranks.new()
 var vision=preload("res://src/field_vision.gd").new()
+var support_view=preload("res://src/support_view.gd").new()
+var damage_nodes=[{},{},{}]
+var damage_seen=[0,0,0]
 var bursts=preload("res://src/battle_fx.gd").new()
 var cutaways=[]
 var closeup=false
@@ -75,6 +78,9 @@ var forest_feet=PackedVector2Array()
 
 func prepare_materials(components,open_field:bool):
 	for component in components:
+		if component.name in ["GardenWalls","Fieldworks","SeaObstacles"]:
+			var scene=Model.COAST if component.get_parent()==coast else (Model.RIDGE if open_field else Model.VILLAGE)
+			damage_nodes[scene][str(component.name)]=component
 		if component.name=="Orchard":season.orchard=component
 		var detail=ShaderMaterial.new()
 		detail.shader=preload("res://src/stipple.gdshader")
@@ -97,6 +103,25 @@ func prepare_materials(components,open_field:bool):
 		cutaways.append(detail)
 		if component.name in ["Bocage","Orchard","Meadow","Verge"]:breezes.append(detail)
 		component.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_ON if open_field else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func refresh_damage():
+	var scene=model.scenario
+	var broken=model.support.broken if model.support else {}
+	if damage_seen[scene]==broken.size():return
+	damage_seen[scene]=broken.size()
+	var nodes=damage_nodes[scene]
+	var section=FieldMesh.new().build(model.site,broken,scene==Model.COAST)
+	nodes.Fieldworks.mesh=section.mesh
+	section.free()
+	if scene==Model.COAST:
+		var maker=preload("res://src/coast_mesh.gd").new()
+		maker.tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+		maker.barriers(broken)
+		nodes.SeaObstacles.mesh=maker.tool.commit()
+	else:
+		var road=preload("res://src/roadside.gd").build(model.roadside,broken)
+		nodes.GardenWalls.mesh=road.mesh
+		road.free()
 
 func select_terrain(s):
 	var field_battle=s.scenario==Model.RIDGE
@@ -148,7 +173,7 @@ func _ready():
 	village.add_child(scene)
 	var ornament=preload("res://assets/trim.glb").instantiate()
 	village.add_child(ornament)
-	ornament.add_child(preload("res://src/roadside.gd").build())
+	ornament.add_child(preload("res://src/roadside.gd").build(Model.Works.terrain().roadside))
 	ornament.add_child(FieldMesh.new().build())
 	prepare_materials(scene.get_children()+ornament.get_children(),false)
 	var plane=FieldMesh.terrain()
@@ -208,6 +233,7 @@ func _ready():
 	add_child(moving)
 	add_child(ranks)
 	add_child(bursts)
+	add_child(support_view)
 	add_child(skies)
 	add_child(aftermath)
 	add_child(season)
@@ -348,7 +374,10 @@ func change_side(team:int):
 	puffs.clear()
 	for mark in stains:mark.queue_free()
 	stains.clear()
-	vision.update(model,team,true)
+	for pulse in med_signs:pulse[0].queue_free()
+	med_signs.clear()
+	support_view.clear_tracks()
+	vision.update(model,team)
 	sync(saved_alpha)
 
 func reset(s):
@@ -375,6 +404,7 @@ func reset(s):
 	menu=false
 	model=s
 	select_terrain(s)
+	support_view.deploy(self,s)
 	target_zoom=64.
 	target_yaw=.0
 	zoom=target_zoom
@@ -773,6 +803,8 @@ func healed(pos):
 func sync(alpha):
 	sync_infantry(alpha)
 	bursts.sync(self,model,alpha)
+	refresh_damage()
+	if model.support:support_view.sync(self,model,alpha)
 	for i in flag_cloth.size():
 		var o=model.owner[i]
 		flag_cloth[i].material_override.set_shader_parameter("dye",TEAM[o] if o>=0 else Color("e2d4b6"))

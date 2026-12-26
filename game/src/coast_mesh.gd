@@ -62,14 +62,7 @@ func pillbox(r:Vector4):
 	brush(Vector2(r.x+1.6,r.y-3.),Vector2(r.x+1.6,r.y+3.),4.2,Color(.97,.86,.26,.07))
 
 func trench_art(parent):
-	var para=Field.new()
-	para.tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	para.rng.seed=440606
-	for i in Beach.SECTIONS.size():
-		var r=Beach.SECTIONS[i]
-		if i not in Beach.BUNKERS:para.parapet(r)
-	var bags=MeshInstance3D.new()
-	bags.mesh=para.tool.commit()
+	var bags=Field.new().build(Beach,{},true)
 	bags.position.y=HIGH
 	bags.name="Fieldworks"
 	parent.add_child(bags)
@@ -165,9 +158,28 @@ func craft(at:Vector3,length:float,width:float,yaw:float,wreck:bool):
 	brush(Vector2(at.x,at.z),Vector2(at.x,at.z),width*1.4,Color(.22,.89,.91,.074))
 
 
-func obstacle(site:Vector3i):
+func obstacle(site:Vector3i,initial):
 	var p=Vector3(site.x,0.,site.y)
-	brush(Vector2(site.x,site.y-1.72),Vector2(site.x,site.y+1.72),1.11,Color(.65,.84,.39,.12))
+	if initial:brush(Vector2(site.x,site.y-1.72),Vector2(site.x,site.y+1.72),1.11,Color(.65,.84,.39,.12))
+	if site.z==3:
+		# Tripod stakes, lower stringers and stranded strands of wire.
+		var top=[]
+		for z in [-1.68,.08,1.74]:
+			var foot=p+Vector3(-.42,-.15,z)
+			var peak=p+Vector3(.22,rng.randf_range(1.02,1.31),z+rng.randf_range(-.12,.12))
+			beam(foot,peak,.185,WOOD*rng.randf_range(.76,1.14))
+			beam(p+Vector3(.49,-.13,z+.13),peak-Vector3.UP*.23,.127,WOOD*.81)
+			piece(peak,Vector3(.23,.097,.231),RUST)
+			top.append(peak)
+		for i in 2:
+			beam(top[i]-Vector3.UP*.27,top[i+1]-Vector3.UP*.27,.106,WOOD*.77)
+			for drop in [.14,.52]:
+				var a=top[i]-Vector3.UP*drop
+				var b=top[i+1]-Vector3.UP*drop
+				var mid=a.lerp(b,.5)-Vector3.UP*.121
+				beam(a,mid,.024,RUST*.62)
+				beam(mid,b,.024,RUST*.62)
+		return
 	if site.z==0:
 		for j in 4:
 			var v=p+Vector3(0,.0,j-1.5)
@@ -290,6 +302,16 @@ func dunes():
 		if i%13==0:length*=5.1
 		piece(at,Vector3(width,.63*width,length),Color("7a664c")*rng.randf_range(.41,1.38),rng.randf_range(-.68,.68))
 
+func barriers(broken,initial=false):
+	for site in Beach.BREAKERS:
+		rng.seed=440606+site.x*263+site.y
+		if not broken.has(Vector2(site.x,site.y)):
+			obstacle(site,initial)
+			continue
+		for i in 12:
+			var q=Vector3(site.x+rng.randf_range(-.82,.82),.08,site.y+rng.randf_range(-2.1,2.1))
+			piece(q,Vector3(.135,.15,.89),RUST,i*.76)
+
 func populate(parent,s):
 	rng.seed=440606
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -301,7 +323,9 @@ func populate(parent,s):
 	trench_art(parent)
 	finish(parent,"TrenchBoards")
 	bluff()
-	for site in Beach.BREAKERS:obstacle(site)
+	finish(parent,"CliffFace")
+	barriers({},true)
+	finish(parent,"SeaObstacles")
 	for i in Beach.WRECKS.size():
 		var row=Beach.WRECKS[i]
 		craft(Vector3(row[0],0,row[1]),row[2],row[3],-Beach.YAW[i],true)

@@ -118,6 +118,23 @@ func tab(key,label,r,chosen=false,action=false,px=17):
 	var c=r.get_center()
 	mid(label,c.x,c.y,px,INK if action else (PALE if chosen else IV))
 
+func fog_switch():
+	var r=Rect2(w-235,120,212,38)
+	var hot=hit("fog",r)
+	var on=f.vision.fog
+	var x=r.position.x
+	var y=139
+	box(r,HOT if hot else DEEP,GOLD if on else LINE)
+	tx("战争迷雾",x+15,y,16,IV,BOLD)
+	tx("M",x+93,y,15,WEAK,BOLD)
+	line(Vector2(x+117,y-11),Vector2(x+117,y+11))
+	mid("开" if on else "关",x+140,y,16,PALE if on else WEAK,BOLD)
+	var col=Color("987037") if on else Color("41504e")
+	line(Vector2(x+169,y),Vector2(x+190,y),col,21.)
+	draw_circle(Vector2(x+169,y),10.5,col,true,-1.,true)
+	draw_circle(Vector2(x+190,y),10.5,col,true,-1.,true)
+	draw_circle(Vector2(x+(190 if on else 169),y),7.4,PALE if on else IV,true,-1.,true)
+
 func speaker(x,y):
 	var r=Rect2(x,y,46,42)
 	var hot=hit("sound",r)
@@ -169,13 +186,15 @@ func start_screen():
 		var a=x+220*i
 		draw_circle(Vector2(a+5,y+109),5,SIDES[i],true,-1.,true)
 		tx("%s  %d 人"%[("美军进攻" if i==0 else "德军防守"),app.s.initial[i]],a+20,y+109,18,SIDES[i],BOLD)
-	var r=Rect2(x,y+153,434,68)
+	var arms="火力支援   开     ·     重机枪   迫击炮   坦克" if app.reinforced else "火力支援   关     ·     步兵战"
+	tab("reinforce",arms+"     L",Rect2(x,y+138,434,42),app.reinforced,false,16)
+	var r=Rect2(x,y+193,434,68)
 	var hot=hit("play",r)
 	box(r,PALE if hot else GOLD)
-	poly([0,-9,14,0,0,9],INK,Vector2(x+27,y+187))
-	tx("开始攻防战",x+62,y+187,24,INK,BOLD)
-	box(Rect2(x+337,y+173,68,28),Color.TRANSPARENT,Color("22281877"),1.)
-	mid("ENTER",x+371,y+187,18,INK,TALL)
+	poly([0,-9,14,0,0,9],INK,Vector2(x+27,y+227))
+	tx("开始攻防战",x+62,y+227,24,INK,BOLD)
+	box(Rect2(x+337,y+213,68,28),Color.TRANSPARENT,Color("22281877"),1.)
+	mid("ENTER",x+371,y+227,18,INK,TALL)
 	tx("单机    /    "+str(ProjectSettings.get_setting("application/config/version")),x,h-43,15,Color("d6d8caac"),BOLD)
 
 func objective():
@@ -222,10 +241,10 @@ func commands():
 	if f.zoom>=25.:
 		var post=f.surface_project(app.s.POSTS[0],5.5)-Vector2(0,40)
 		reserved.append(Rect2(post-Vector2(41,20),Vector2(82,40)))
-	if f.vision.enabled:reserved.append(Rect2(w-208,116,194,44))
+	if f.vision.active:reserved.append(Rect2(w-470,116,460,116 if app.following else 48))
 	var queue=[]
 	for u in app.s.units:
-		if f.vision.enabled and u.team!=app.team:continue
+		if u.station or u.team!=app.team:continue
 		if not u.orders.visible(app.s,u):continue
 		var m=u.people[u.lead]
 		var tip=f.helmet(m)
@@ -279,7 +298,7 @@ func markers():
 	var used=[Rect2(18,74,476,114),Rect2(w*.5-291,12,582,67),Rect2(w-248,10,240,109)]
 	used.append_array(call_boxes)
 	for u in app.s.units:
-		if u.total()==0 or calls.has(u.id):continue
+		if u.station or u.total()==0 or calls.has(u.id):continue
 		var sel=u==app.unit()
 		var col=SIDES[u.team]
 		var hostile=f.vision.enabled and u.team!=app.team
@@ -562,13 +581,27 @@ func readout():
 		tab("guard","就地防守 H",Rect2(w-356,76,115,38),Model.Default.guarding(u),false,16)
 	tab("gear","看装备 G",Rect2(w-235,76,103,38),false,false,16)
 	tab("formation","收起 F" if app.panel.opened else "编组 F",Rect2(w-126,76,103,38),app.panel.opened,false,16)
-	if f.vision.enabled and not app.panel.opened:
+	if f.vision.active and not app.panel.opened:
+		fog_switch()
 		var label="视野范围  Y"
 		if f.vision.outline:label="单兵视野  Y" if person else "班组视野  Y"
-		tab("vision",label,Rect2(w-143,120,120,36),f.vision.outline,false,15)
+		tab("vision",label,Rect2(w-356,120,115,38),f.vision.outline,false,15)
+		if app.s.support:
+			tab("support","看支援 K",Rect2(w-462,120,100,38),app.following!=null,false,16)
+		if app.following:
+			var c=app.following
+			box(Rect2(w-397,164,374,64),DEEP,LINE)
+			tx(c.title,w-381,182,17,GOLD,BOLD)
+			right("K  切换    Home  全景",w-38,182,14,WEAK)
+			var info=""
+			if c.kind==3:
+				info="装甲 %d%%     炮弹 %d     机枪弹 %d"%[roundi(c.hp*100),c.reserve,c.mg] if c.hp>0. else "已被击毁"
+			else:
+				info="%s     在位 %d / 3     %s %d"%[c.unit.state,c.unit.alive,"备用弹带" if c.kind==1 else "炮弹",c.reserve]
+			tx(info,w-381,210,16,IV)
 		if f.vision.outline and person and Model.Coordination.standing(person):
-			box(Rect2(w-228,120,81,36),DEEP,LINE)
-			mid("%.0f 米"%Model.Mind.radius(person),w-187,138,15,CYAN)
+			box(Rect2(w-550,120,81,38),DEEP,LINE)
+			mid("%.0f 米"%Model.Mind.radius(person),w-510,139,15,CYAN)
 		if person and Model.Coordination.standing(person):intel(person)
 	app.panel.draw(self)
 	if show_pressure and Rect2(23,146,width,37).has_point(mouse):
@@ -629,7 +662,7 @@ func intel(m):
 # The uncertainty patch is deliberately hollow, ages in game time, and
 # is drawn over fog without ever altering exploration or contact records.
 func search_hint():
-	if not f.vision.enabled or not f.vision.outline or not app.individual:return
+	if not f.vision.active or not f.vision.outline or not app.individual:return
 	var m=f.actor
 	var t=app.s.tick
 	if not Model.Coordination.standing(m) or (m.aim_at.is_finite() and not m.pressing):return
@@ -665,7 +698,7 @@ func search_hint():
 		line(v,b,col,1.6)
 
 func sight_direction():
-	if not f.vision.enabled or not f.vision.outline or not app.individual or f.zoom>=26.:return
+	if not f.vision.active or not f.vision.outline or not app.individual or f.zoom>=26.:return
 	var m=f.actor
 	if not Model.Coordination.standing(m):return
 	var p=m.visible_at(f.saved_alpha)

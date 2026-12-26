@@ -236,15 +236,15 @@ func streak(start:Vector3,end:Vector3,width:float,hot:bool,alpha:float,u0=.0,u1=
 func trace(view,path:Landing.Flight,age:float):
 	var t=clampf(age/path.duration,.0,1.)
 	var length=path.muzzle.distance_to(path.end)
-	var length_cap=clampf(view.zoom*.176,1.86,12.1)
+	var length_cap=clampf(view.zoom*.238,2.26,15.8)
 	var lit=path.tracer
-	var dt=minf(.024 if lit else .014,(length_cap if lit else length_cap*.74)*path.duration/maxf(length,.01))
+	var dt=minf(.036 if lit else .016,(length_cap if lit else length_cap*.74)*path.duration/maxf(length,.01))
 	# Let the last fraction of the streak decay at the actual impact.
 	# A fast nearby pass can otherwise cross the whole view between frames.
-	var fade=1.-smoothstep(.0,.036,age-path.duration)
+	var fade=1.-smoothstep(.0,.052,age-path.duration)
 	var tail=clampf(t-dt*fade/path.duration,.0,1.)
 	if tail>=t:return
-	var w=clampf(view.zoom*.0125,.058,1.45)*(1. if lit else .73)
+	var w=clampf(view.zoom*.0136,.067,1.48)*(1. if lit else .73)
 	var alpha=fade*(1.1 if lit else lerpf(.93,.71,smoothstep(18.,90.,view.zoom)))
 	# Retain bends at a wall or on the last descent.
 	var start=tail
@@ -368,7 +368,7 @@ func impact(view,path:Landing.Flight,age:float,seed0:float):
 		cloud(path,center+axis*(seed0-.5)*w*.78+Vector3.UP*.09,w*.75,w*.72,2,t*1.36,seed0+.17)
 	if age>.56 or view.zoom>56.:return
 	var small=view.lite or view.zoom>27.
-	var sparks=hard and path.seed_value%5==0
+	var sparks=hard and path.seed_value%3==0
 	var count=5 if small else (14 if wood else 16)
 	for i in count:
 		var key=hash(Vector2i(path.seed_value,i))
@@ -418,12 +418,12 @@ func sync(view,clock:float):
 		if elapsed>TTL:
 			active.remove_at(i)
 			continue
-		if age<.29 and view.zoom<28. and path.muzzle.distance_squared_to(focus)<radius*radius:
+		if age<.53 and view.zoom<43. and path.muzzle.distance_squared_to(focus)<radius*radius:
 			var subject=view.ranks.subject
 			if subject==null or subject.identity==r.shooter or not view.ranks.occludes_subject(r.origin):
-				var smoke=path.muzzle+path.muzzle.direction_to(path.end)*(.13+.72*age)+Vector3.UP*age*.51
-				cloud(path,smoke,.19+age*1.56,.17+age*1.28,3,age/.29,float(path.seed_value&63)/63.)
-		if elapsed<.036:trace(view,path,age)
+				var smoke=path.muzzle+path.muzzle.direction_to(path.end)*(.12+1.17*age)+Vector3.UP*age*.66+Vector3(.33,0.,-.15)*age
+				cloud(path,smoke,.21+age*1.48,.19+age*1.34,3,age/.53,float(path.seed_value&63)/63.)
+		if elapsed<.052:trace(view,path,age)
 		if not r.passed and r.audible and view.zoom<42. and path.muzzle.distance_squared_to(focus)>16.:
 			var nearest=Geometry3D.get_closest_point_to_segment(focus,path.muzzle,path.end)
 			var along=path.muzzle.distance_to(nearest)/maxf(.001,path.muzzle.distance_to(path.end))

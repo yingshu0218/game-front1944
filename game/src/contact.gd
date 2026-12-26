@@ -75,7 +75,7 @@ func prepare(s):
 
 func legal(s,a:Vector2,b:Vector2,reach:float)->bool:
 	var gap=a.distance_squared_to(b)
-	return gap>.000001 and gap<=reach*reach and s.sight.clear(a,b)
+	return gap>.000001 and gap<=reach*reach and s.sight.observed(a,b)
 
 func eligible(u,m):
 	if m.pressure.pinned:return false
@@ -149,7 +149,7 @@ func find_infantry(s,team:int,at:Vector2,reach:float,salt:int,observer=null,bear
 			if u.kind==Roster.AID:cost+=limit*8.
 			if cost>=best or masked(s,shooter,target.identity):continue
 			if observer and not s.behavior.faces(observer,p):cost+=limit*16.
-			if cost>=best or Corner.screened(s,target,at) or not s.sight.clear(at,p):continue
+			if cost>=best or Corner.screened(s,target,at) or not s.sight.observed(at,p):continue
 			best=cost
 			choice=target.identity
 	return choice

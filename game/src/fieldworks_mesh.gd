@@ -134,14 +134,22 @@ func revetment(r:Vector4):
 		piece(Vector3(center.x+.69,-r.w+.11,z),Vector3(.39,.22,.51),Color("605738"))
 		for dx in [-.10,.10]:piece(Vector3(center.x+.69+dx,-r.w+.119,z),Vector3(.026,.24,.52),Color("423929"))
 
-func build(site=Site):
+func build(site=Site,broken={},coastal=false):
 	# Index the box geometry as well as the bags so a single draw call
 	# includes both kinds of detail.
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	rng.seed=194406
-	for r in site.SECTIONS:
-		parapet(r)
-		if r.w>0.:revetment(r)
+	for i in site.SECTIONS.size():
+		if coastal and i in site.BUNKERS:continue
+		var r=site.SECTIONS[i]
+		rng.seed=194406+i*13
+		if broken.has(Vector2(r.x,r.y)):
+			for n in 18:
+				var p=Vector3(r.x+rng.randf_range(-.62,.24),.038,r.y+rng.randf_range(-r.z*.5,r.z*.5))
+				if n%5==0:sack(p,Vector3(.72,.105,.6),Color("7f7152"),n*.46)
+				else:piece(p,Vector3(.49,.092,.36),Color("5e4936"),n*1.71)
+		else:parapet(r)
+		if not coastal and r.w>0.:revetment(r)
 	var node=MeshInstance3D.new()
 	node.name="Fieldworks"
 	node.mesh=tool.commit()

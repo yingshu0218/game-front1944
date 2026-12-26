@@ -42,6 +42,28 @@ var turned={}
 func angle(r:Rect2)->float:
 	return turned[r].angle if turned.has(r) else .0
 var revision=0
+var smoke=[]
+
+func smoke_limit(a:Vector2,b:Vector2)->float:
+	var ray=b-a
+	var length=ray.length()
+	if length<3.:return 1.
+	var axis=ray/length
+	var stop=length
+	for cloud in smoke:
+		var v=cloud.at-a
+		var t=v.dot(axis)
+		if t < -cloud.radius or t>stop+cloud.radius:continue
+		var d=cloud.radius*cloud.radius-v.cross(axis)**2
+		if d<=0.:continue
+		var reach=sqrt(d)
+		var enter=maxf(.0,t-reach)
+		if minf(stop,t+reach)-enter>2.55:stop=enter+2.55
+	return stop/length
+
+func observed(a:Vector2,b:Vector2)->bool:
+	return (smoke.is_empty() or smoke_limit(a,b)>=1.) and clear(a,b)
+
 var terrain
 
 func add(r:Rect2,yaw=.0):
@@ -164,4 +186,8 @@ func fan(a:Vector2,r:float,heading:float,outer:float,inner:float)->PackedVector2
 			if maxf(a.x,q.x)<=terrain.FOOT or minf(a.x,q.x)>=terrain.CREST:continue
 			var stop=terrain.horizon(a,q,eye_y,terrain.grade(q)+1.49)
 			if stop<1.:result[i]=a.lerp(q,stop)
+	if smoke:
+		for i in result.size():
+			var q=result[i]
+			result[i]=a.lerp(q,smoke_limit(a,q))
 	return result

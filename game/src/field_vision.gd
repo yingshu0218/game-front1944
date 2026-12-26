@@ -6,7 +6,10 @@ const OFFSET=Vector2(144.,108.)
 const SIZE=Vector2i(288,216)
 const REMEMBERED=Color(.43,.43,.43)
 const RECT=Rect2i(Vector2i.ZERO,SIZE)
-var enabled:=false
+var active:=false
+var fog:=true
+var enabled:bool:
+	get:return active and fog
 var team:=-1
 var observer_id:=-1
 var squad_id:=-1
@@ -41,7 +44,7 @@ class ArmySight:
 	var refresh:=-1
 
 func reset():
-	enabled=false
+	active=false
 	team=-1
 	observer_id=-1
 	squad_id=-1
@@ -126,7 +129,7 @@ func terrain(s,force:bool):
 			var r=Mind.radius(m)
 			var outer=Mind.cone(m,false)
 			var inner=Mind.cone(m,true)
-			if not force and v.at.distance_squared_to(p)<(.01 if immediate else .33) and absf(angle_difference(v.heading,m.heading))<.045 and absf(r-v.radius)<2. and outer==v.far_cos and inner==v.near_cos:continue
+			if not force and s.sight.smoke.is_empty() and v.at.distance_squared_to(p)<(.01 if immediate else .33) and absf(angle_difference(v.heading,m.heading))<.045 and absf(r-v.radius)<2. and outer==v.far_cos and inner==v.near_cos:continue
 			v.at=p
 			v.radius=r
 			v.far_cos=outer
@@ -150,13 +153,15 @@ func terrain(s,force:bool):
 # Recheck eye, real silhouette and house occlusion on each simulation
 # tick, including when a target ducks out of a window or behind a wall.
 func visible_at(s,p:Vector2,target=null)->bool:
-	if not enabled:return true
+	return not enabled or in_sight(s,p,target)
+
+func in_sight(s,p:Vector2,target=null)->bool:
 	for eye in eyes:
 		var delta=p-eye[1]
 		if delta.length_squared()>eye[2]*eye[2]:continue
 		if not Mind.in_view(eye[0],eye[1],p,eye[2]):continue
 		if target and s.behavior.Corner.screened(s,target,eye[1]):continue
-		if s.sight.clear(eye[1],p):return true
+		if s.sight.observed(eye[1],p):return true
 	return false
 
 func sees(side:int,m)->bool:
@@ -175,12 +180,12 @@ func show_shot(s,event)->bool:
 
 func update(s,perspective:int,force:bool=false):
 	if sides.is_empty():reset()
-	if not force and enabled and team==perspective and tick==s.tick and revision==s.sight.revision:return
-	force=force or not enabled or team!=perspective or revision!=s.sight.revision
+	if not force and active and team==perspective and tick==s.tick and revision==s.sight.revision:return
+	force=force or not active or team!=perspective or revision!=s.sight.revision
 	team=perspective
 	revision=s.sight.revision
-	enabled=s.winner<0
-	if not enabled:return
+	active=s.winner<0
+	if not active:return
 	tick=s.tick
 	contacts.clear()
 	count=0
@@ -193,7 +198,7 @@ func update(s,perspective:int,force:bool=false):
 	for u in s.units:
 		if u.team==team or u.aboard:continue
 		for m in u.people:
-			if not visible_at(s,s.behavior.Corner.origin(s,m),m):continue
+			if not in_sight(s,s.behavior.Corner.origin(s,m),m):continue
 			contacts[m.identity]=true
 			if s.Coordination.standing(m):
 				count+=1
@@ -201,7 +206,7 @@ func update(s,perspective:int,force:bool=false):
 	for u in s.resting:
 		if u.team==team:continue
 		for m in u.people:
-			if visible_at(s,m.at):contacts[m.identity]=true
+			if in_sight(s,m.at):contacts[m.identity]=true
 	terrain(s,force)
 
 func mask()->Image:

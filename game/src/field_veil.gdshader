@@ -1,4 +1,5 @@
 shader_type canvas_item;
+uniform bool fog_active=true;
 render_mode unshaded;
 uniform sampler2D reconnaissance : filter_linear, repeat_disable;
 uniform sampler2D selected_view : filter_linear, repeat_disable;
@@ -31,7 +32,7 @@ void fragment(){
 	float value = inside * mix(centre,soft,.38);
 	float live = smoothstep(.47,.96,value);
 	float visited = smoothstep(.03,.41,value);
-	float opacity = mix(.77,.43,visited)*(1.-live);
+	float opacity = fog_active ? mix(.77,.43,visited)*(1.-live) : 0.;
 	vec3 fog = mix(vec3(.037,.08,.115),vec3(.09,.145,.176),visited);
 	if(inspect){
 		float mid = texture(selected_view,p).r;

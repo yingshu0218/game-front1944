@@ -106,7 +106,7 @@ static func call_bearing(s,u,m)->Vector2:
 	for guard in u.people:
 		if guard==m or guard.fired<0 or s.tick-guard.fired>12 or not guard.fired_at.is_finite():continue
 		if guard.pressure.pinned or guard.refill_left or not s.Coordination.standing(guard):continue
-		if m.at.distance_squared_to(guard.at)>RANGE*RANGE or not s.sight.clear(m.at,guard.at):continue
+		if m.at.distance_squared_to(guard.at)>RANGE*RANGE or not s.sight.observed(m.at,guard.at):continue
 		if direction.dot(m.at.direction_to(guard.fired_at))<.91:continue
 		return m.at+direction*maxf(16.,snappedf(m.at.distance_to(guard.fired_at),16.))
 	return m.at+direction*(s.Coordination.RELEASE+RANGE)
@@ -139,7 +139,7 @@ func check_neighbours(s,u,m,focus:Vector2):
 		var assisting=other.refill_left>0 or other.job or other.pressure.pinned or other.relay_role==s.Relay.TRAVEL
 		var firing=other.fired>=0 and s.tick-other.fired<=14 and not other.refill_left and not other.pressure.pinned and not other.avoiding()
 		if not assisting and not firing:continue
-		if m.at.distance_squared_to(other.at)>RANGE*RANGE or not s.sight.clear(m.at,other.at):continue
+		if m.at.distance_squared_to(other.at)>RANGE*RANGE or not s.sight.observed(m.at,other.at):continue
 		if assisting:nearby_help=true
 		if firing and other.fired_at.is_finite() and (not focus.is_finite() or m.at.direction_to(other.fired_at).dot(m.at.direction_to(focus))>.72):
 			covered_by_peer=true

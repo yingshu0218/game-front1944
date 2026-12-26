@@ -57,6 +57,7 @@ const HOLD_TIME=20.
 var heads=[[0],[0]]
 var groups=[[],[]]
 var initial=[0,0]
+var support
 var ended_by=""
 
 const Stride=preload("res://src/stride_action.gd")
@@ -409,6 +410,7 @@ class Unit:
 	var style=Default.ACTIVE
 	var id := 0
 	var team := 0
+	var station=0
 	var kind := 0
 	var pos := Vector2.ZERO
 	var dest := Vector2.ZERO
@@ -590,7 +592,7 @@ func nearest(p):
 	return Vector2.ZERO
 
 # Callers studying an engagement can still deploy directly on the line.
-func start(seed_value:int=194407,approach_metres:float=.0):
+func start(seed_value:int=194407,approach_metres:float=.0,reinforced=false):
 	assert(units.is_empty())
 	rng.seed=seed_value
 	for team in 2:
@@ -599,6 +601,9 @@ func start(seed_value:int=194407,approach_metres:float=.0):
 			var u=spawn(team,Roster.AID if slot==3 else Roster.INF,pos,slot)
 			groups[team].append(u)
 			initial[team]+=u.people.size()
+	if reinforced:
+		support=preload("res://src/battle_support.gd").new()
+		support.deploy(self)
 	refresh_numbers()
 	owner[0]=1
 	control[0]=-1.
@@ -963,6 +968,9 @@ func follow(u,m,index):
 		m.work_pose=0.
 		m.lift=move_toward(m.lift,0.,.26)
 		m.kick=0.
+		return
+	if u.station:
+		m.kick=move_toward(m.kick,.0,.66)
 		return
 	m.fall_start=-1
 	m.blackout_end=-1
@@ -1403,7 +1411,7 @@ func finish_falls(seconds:float)->bool:
 func count_heads(n:int):
 	for team in 2:heads[team][n]=0
 	for u in units:
-		if u.kind==Roster.AID or u.alive<=0 or u.pos.distance_squared_to(POSTS[n])>pow(AreaOrder.POST_RADIUS+u.extent,2):continue
+		if u.station or u.kind==Roster.AID or u.alive<=0 or u.pos.distance_squared_to(POSTS[n])>pow(AreaOrder.POST_RADIUS+u.extent,2):continue
 		for i in range(u.front,u.people.size()):
 			var m=u.people[i]
 			if not m.lost and m.wounded<=0. and m.at.distance_squared_to(POSTS[n])<=AreaOrder.POST_RADIUS*AreaOrder.POST_RADIUS:
@@ -1445,6 +1453,7 @@ func step():
 	for u in units:
 		for m in u.people:m.pressure.recover(self,u,m)
 	grenades.advance(self)
+	if support:support.advance(self)
 	relief.step(self)
 	reflex.begin(self)
 	# Resolve new paths before allocating movement, including a squad
@@ -1461,15 +1470,16 @@ func step():
 		if u.total()==0 or u.aboard:
 			if u.relay.active:u.relay.reset(u,tick)
 			continue
-		march(u)
+		if not u.station:march(u)
 	move_people()
 	relief.finish(self)
 	contact_system.prepare(self)
 	var first_event=events.size()
 	for u in units:
-		if u.total()>0 and not u.aboard:
+		if not u.station and u.total()>0 and not u.aboard:
 			contact_system.advance(self,u)
 			behavior.finish(self,u)
+	if support:support.step(self)
 	for u in units:
 		if u.kind!=Roster.INF or u.aboard:continue
 		for j in u.people.size():

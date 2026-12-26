@@ -179,7 +179,7 @@ static func flight(s,m,tip:Vector3,hit:Vector4,level:float=-1.)->Flight:
 	var f=Flight.new()
 	f.seed_value=hash(Vector3i(m.identity,s.tick,m.series_step))
 	var rapid=Gear.TRAIN[m.kit]>1
-	f.tracer=(m.exchanges+m.identity)%4==0 if rapid else f.seed_value%7==0
+	f.tracer=(m.exchanges+m.identity)%3==0 if rapid else f.seed_value%7==0
 	f.lead=.1-Gear.delay(m.kit,m.series_step) if rapid else .048+float(f.seed_value&15)*.0016
 	f.surface=int(hit.w)
 	f.muzzle=tip

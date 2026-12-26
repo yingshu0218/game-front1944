@@ -35,7 +35,7 @@ static func seats(s,b,unique):
 		var r=Rect2(point-SIZE*.5,SIZE)
 		for side in [-1.,1.]:
 			var normal=Vector2.RIGHT*side
-			b.add_front(s,point+normal*1.38,normal,"柴垛旁" if site.z else "石墙旁",r,unique)
+			b.add_front(s,point+normal*1.38,normal,["石墙旁","柴垛旁","弹药箱旁","木障旁"][site.z],r,unique)
 
 # Bake the scenery in one vertex-coloured surface. No per-object draws.
 static func piece(tool,box,p:Vector3,size:Vector3,tint:Color,yaw=.0):
@@ -45,7 +45,7 @@ static func piece(tool,box,p:Vector3,size:Vector3,tint:Color,yaw=.0):
 		tool.set_normal(basis*box[Mesh.ARRAY_NORMAL][i])
 		tool.add_vertex(p+basis*(box[Mesh.ARRAY_VERTEX][i]*size))
 
-static func build(piles=SECTIONS):
+static func build(piles=SECTIONS,broken={}):
 	var tool=SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var box=BoxMesh.new().get_mesh_arrays()
@@ -53,7 +53,34 @@ static func build(piles=SECTIONS):
 	rng.seed=9381
 	for site in piles:
 		var pt=Vector3(site.x,0.,site.y)
+		rng.seed=9381+site.x*191+site.y
 		piece(tool,box,pt+Vector3.UP*.018,Vector3(1.22,.038,4.31),Color("403a30"))
+		if broken.has(Vector2(site.x,site.y)):
+			for j in 21:
+				var v=pt+Vector3(rng.randf_range(-1.,1.),.066,rng.randf_range(-2.3,2.3))
+				piece(tool,box,v,Vector3(.11,.12,rng.randf_range(.18,1.05)),Color("534130")*rng.randf_range(.48,1.45),j*.56)
+			continue
+		if site.z==3:
+			# Field gate infilled with split timber and brush.
+			for k in 4:
+				var p=pt+Vector3(.0,.56,k*1.31-1.96)
+				piece(tool,box,p,Vector3(.185,1.19,.185),Color("554330"))
+			for i in 5:
+				var p=pt+Vector3(-.14,.17+.186*i,.01)
+				piece(tool,box,p,Vector3(.143,.16,4.09),Color("785b3e")*rng.randf_range(.73,1.22))
+			for j in 31:
+				var p=pt+Vector3(.18,rng.randf_range(.07,.51),rng.randf_range(-1.48,1.48))
+				piece(tool,box,p,Vector3(.064,.10,1.17),Color("4b482c")*rng.randf_range(.63,1.41),rng.randf_range(-.33,.41))
+			continue
+		if site.z==2:
+			for n in 4:
+				for i in (2 if n==0 else 3):
+					var v=pt+Vector3(0.,.173+.35*i,n-1.5)
+					piece(tool,box,v,Vector3(.86,.343,.95),Color("665839")*rng.randf_range(.73,1.18))
+					for side in [-1.,1.]:
+						piece(tool,box,v+Vector3(0,0,side*.32),Vector3(.878,.352,.061),Color("363526"))
+						piece(tool,box,v+Vector3(side*.434,0,0),Vector3(.019,.114,.36),Color("bfaa69"))
+			continue
 		if site.z:
 			for i in 5:
 				for side in [-1.,1.]:

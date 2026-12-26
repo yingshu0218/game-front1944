@@ -17,7 +17,8 @@ func _ready():
 func refresh(app):
 	var f=app.f
 	var v=f.vision
-	visible=v.enabled and not app.menu
+	visible=v.active and (v.fog or (v.outline and not app.clean)) and not app.menu
+	shader.set_shader_parameter("fog_active",v.enabled)
 	if not visible:return
 	var dir=f.camera.project_ray_normal(Vector2.ZERO)
 	shader.set_shader_parameter("rise",Vector2(dir.x,dir.z)/dir.y if f.coast.visible else Vector2.ZERO)
@@ -39,6 +40,7 @@ func refresh(app):
 	if app.individual:ids.append(f.actor.identity)
 	else:
 		var group=app.s.groups[app.team][3] if app.view==app.CARE else app.unit()
+		if app.following and app.following.kind!=3:group=app.following.unit
 		for m in group.people:ids.append(m.identity)
 	if pick and v.selected==ids and v.rendered==version:return
 	var chosen=v.selection(ids)

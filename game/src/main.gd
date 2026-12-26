@@ -57,6 +57,10 @@ var heard_person=null
 var heard_step=-1
 var last_posture=0.
 
+var reinforced=true
+var following=null
+var support_index=-1
+
 func _ready():
 	get_tree().auto_accept_quit=false
 	Engine.max_fps=75
@@ -190,9 +194,13 @@ func render_events(audible=true):
 		if f.vision.enabled:
 			if event[0]=="shot":
 				if not f.vision.show_shot(s,event):continue
-			elif event[0] in ["blast","bounce","impact","drop","aid","cloth"] and not f.vision.visible_at(s,event[1]):continue
+			elif event[0] in ["vehicle_shot","tank_bloom"]:
+				if event[3]!=team and not f.vision.visible_at(s,event[1]):continue
+			elif event[0] in ["breach","blast","bounce","impact","drop","aid","cloth"] and not f.vision.visible_at(s,event[1]):continue
 		if event[0]=="shot":
 			f.bursts.remember(f,event,audible and sound)
+		elif event[0] in ["vehicle_shot","tank_bloom","breach"]:
+			f.support_view.event(f,event)
 		elif event[0]=="blast":
 			f.grenade_burst(event[1],event[2])
 		elif event[0]=="bounce":
@@ -230,7 +238,9 @@ func prepare():
 	current_job=null
 	last_job_at=-100
 	s=Match.new(scenario)
-	s.start(runner,Match.Opening.DISTANCE)
+	following=null
+	support_index=-1
+	s.start(runner,Match.Opening.DISTANCE,reinforced)
 	f.direct=Vector2.ZERO
 	f.reset(s)
 	veil.visible=false
@@ -267,6 +277,7 @@ func unit():
 	return s.groups[team][squad]
 
 func disengage():
+	following=null
 	f.actor=null
 	f.track_patient=null
 	f.track_unit=null
@@ -303,7 +314,8 @@ func choose(group,index,center=false):
 	if index<0 or index>=s.groups[group].size():return
 	panel.close()
 	var old=view
-	if old==CARE:overview()
+	if old==CARE or following:overview()
+	support_index=-1
 	team=group
 	squad=index
 	s.side=team
@@ -445,7 +457,7 @@ func seek_care(force=false):
 	var best=null
 	var priority=-1
 	for job in s.relief.jobs:
-		if f.vision.enabled and job.squad.team!=team:continue
+		if job.squad.team!=team:continue
 		var weight=8*int(job.squad.kind==Match.Roster.AID)+4*int(job.squad.team==team)
 		if job.phase in [s.Relief.GRIP,s.Relief.PULL,s.Relief.SET_DOWN]:weight+=3
 		elif job.drag or job.bed:weight+=1
@@ -558,6 +570,9 @@ func handle(key):
 		return
 	if menu:
 		if key=="play":play()
+		elif key=="reinforce":
+			reinforced=not reinforced
+			home()
 		elif key in MAPS:
 			var next=MAPS.find(key)
 			if scenario!=next:
@@ -622,8 +637,26 @@ func handle(key):
 			if view==CARE:overview()
 			else:watch_care()
 		"pixel":f.set_pixel_view(not f.pixel_view)
+		"support":
+			if not s.support:return
+			var list=s.support.own(team)
+			panel.close()
+			disengage()
+			support_index=(support_index+1)%list.size()
+			following=list[support_index]
+			f.focus=following.at
+			f.target_zoom=11. if following.kind==3 else 7.
+			f.target_yaw=.73 if team==0 else -.73
+			vision_scope()
+		"fog":
+			f.vision.fog=not f.vision.fog
+			vision_scope(f.vision.enabled)
+			if not f.vision.enabled:f.sync(f.saved_alpha)
+			veil.refresh(self)
+			notify_user("战争迷雾已开启" if f.vision.enabled else "战争迷雾已关闭，士兵视野不变")
 		"vision":
 			f.vision.outline=not f.vision.outline
+			veil.refresh(self)
 			veil.refresh(self)
 			if f.vision.outline:notify_user("亮边为视野，琥珀色虚线为待搜索区域")
 			else:notify_user("显示全队视野，战争迷雾保持开启")
@@ -637,17 +670,18 @@ func handle(key):
 				choose(team,int(key[-1]))
 			elif key.begins_with("mark"):
 				var owner=s.contact_system.by_id.get(int(key.substr(4)))
-				if owner and (not f.vision.enabled or owner.team==team):
+				if owner and owner.team==team:
 					if individual:overview()
 					choose(owner.team,s.groups[owner.team].find(owner))
 	if key not in ["pause","step","speed"]:cue(CLICK,-14.)
 
 # Change what can be drawn, including on pause. Do not invoke any
 # simulation, communication or order when the player changes lenses.
-func vision_scope():
+func vision_scope(restoring=false):
 	var id=f.actor.identity if individual and f.actor else -1
 	var selected_unit=unit().id if view==SQUAD else -1
-	if f.vision.limit_to(id,selected_unit) or f.vision.team!=team:
+	if following and following.kind!=3:selected_unit=following.unit.id
+	if f.vision.limit_to(id,selected_unit) or f.vision.team!=team or restoring:
 		f.change_side(team)
 
 func step_once():
@@ -670,6 +704,7 @@ func paint(dt,alpha,camera_delta=-1.):
 	s.events.clear()
 	f.simulate_fx(dt)
 	f.saved_alpha=alpha
+	if following and following.kind==3:f.focus=following.before.lerp(following.at,alpha)
 	f.set_view(dt if camera_delta<0. else camera_delta)
 	f.sync(alpha)
 	veil.refresh(self)
@@ -700,6 +735,7 @@ func _process(delta):
 		f.sync_infantry(1.)
 		f.bursts.fire.sync(f,(s.tick+s.aftermath)*s.STEP)
 	elif paused or confirm!="" or s.winner>=0:
+		if s.winner<0:vision_scope()
 		f.set_view(dt)
 		veil.refresh(self)
 	else:
@@ -715,6 +751,7 @@ func _process(delta):
 func keyboard(code):
 	if code==KEY_V:return "sound"
 	if menu:
+		if code==KEY_L:return "reinforce"
 		if code in [KEY_1,KEY_KP_1]:return "village"
 		if code in [KEY_2,KEY_KP_2]:return "ridge"
 		if code in [KEY_3,KEY_KP_3]:return "coast"
@@ -738,7 +775,7 @@ func keyboard(code):
 	return {KEY_SPACE:"pause",KEY_T:"speed",KEY_PERIOD:"step",KEY_R:"restart",
 		KEY_F3:"squad",KEY_F4:"care",KEY_F9:"hide",KEY_F:"formation",KEY_G:"gear",KEY_X:"person",KEY_C:"cover",KEY_Z:"shots",KEY_TAB:"team",
 		KEY_BRACKETLEFT:"prev",KEY_BRACKETRIGHT:"next",KEY_HOME:"wide",KEY_N:"standby",KEY_H:"guard",KEY_J:"injury",
-		KEY_ENTER:"lens",KEY_B:"objective",KEY_F10:"pixel",KEY_Y:"vision"}.get(code,"")
+		KEY_ENTER:"lens",KEY_B:"objective",KEY_F10:"pixel",KEY_Y:"vision",KEY_M:"fog",KEY_K:"support"}.get(code,"")
 
 func _input(event):
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -768,7 +805,7 @@ func _input(event):
 		var loc=f.ground(event.position)
 		if key.begins_with("mark"):
 			var owner=s.contact_system.by_id.get(int(key.substr(4)))
-			if not owner or (f.vision.enabled and owner.team!=team):return
+			if not owner or owner.team!=team:return
 			loc=owner.visible_center(f.saved_alpha)
 		assign(loc,false,event.shift_pressed)
 	elif event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
@@ -780,8 +817,8 @@ func _input(event):
 		var member=null
 		var multi=panel.opened or event.shift_pressed
 		for u in s.units:
-			if f.vision.enabled and u.team!=team:continue
-			if multi and (u.team!=team or u.kind!=Match.Roster.INF):continue
+			if u.station or u.team!=team:continue
+			if multi and u.kind!=Match.Roster.INF:continue
 			for m in u.people:
 				if m.lost:continue
 				var d=f.surface_project(m.at,.8).distance_squared_to(event.position)
@@ -809,7 +846,9 @@ func _notification(what):
 func check_install():
 	set_process(false)
 	await get_tree().process_frame
-	var ok=menu and s.initial==[38,29] and s.units.size()==8
+	var ok=menu and s.initial==[44,35] and s.units.size()==12 and s.support.armor.size()==2
+	handle(keyboard(KEY_L))
+	ok=ok and not s.support and s.initial==[38,29] and s.units.size()==8
 	ok=ok and ui.cards.size()==Match.Roster.BAG and ui.cards.all(func(pic):return pic is Texture2D and pic.get_width()>0)
 	handle("play")
 	var start_x=unit().pos.x
@@ -859,14 +898,17 @@ func check_install():
 	ok=ok and not s.opening and unit().mission!=null and unit().mission.defending
 	handle("home")
 	handle("yes")
+	handle(keyboard(KEY_L))
 	handle(keyboard(KEY_3))
 	ok=ok and menu and s.scenario==Match.COAST and f.coast.visible and not f.ridge.visible and not f.village.visible
 	handle("play")
 	for i in 56:_process(.1)
-	ok=ok and s.opening!=null and s.tick==56 and s.initial==[38,29]
+	ok=ok and s.opening!=null and s.tick==56 and s.initial==[44,35] and s.support.armor.size()==1
+	handle(keyboard(KEY_K))
+	ok=ok and following==s.support.posts[0]
 	handle("restart")
 	handle("yes")
-	ok=ok and s.scenario==Match.COAST and s.tick==0 and s.units.size()==8
+	ok=ok and s.scenario==Match.COAST and s.tick==0 and s.units.size()==12 and not following
 	handle("home")
 	handle("yes")
 	handle(keyboard(KEY_1))

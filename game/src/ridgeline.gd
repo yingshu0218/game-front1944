@@ -18,14 +18,17 @@ const SECTIONS=[
 	# Overrun outer works, in front of the main defensive line.
 	Vector4(-34,-24,6.4,0),Vector4(-30,-9,5.4,0),Vector4(-26,6,6.8,0),
 	Vector4(-37,18,7.6,0),Vector4(-27,28,5.8,0),
-	Vector4(-63,-12,6.7,0),Vector4(-59,-1,6.3,0),Vector4(-62,25,6.8,0),
-	Vector4(-51,-27,7.4,0),Vector4(-49,-6,6.5,0),Vector4(-52,12,6.6,0),
-	Vector4(-39,-17,9.4,0),Vector4(-43,4,9.0,0),Vector4(-36,24,9.4,0)
+	# One abandoned firing trench curves around the destroyed dugout.
+	# The centre has only isolated traverses, with a bare field to the south.
+	Vector4(-61,-12,6.7,.48),Vector4(-59,-5,5.6,.44),Vector4(-56,1,4.8,.43),
+	Vector4(-52,-29,5.8,.45),Vector4(-50,-23,5.7,.46),
+	Vector4(-39,-17,9.4,0),Vector4(-43,4,6.1,0),Vector4(-36,24,5.3,0)
 ]
 const TIMBER=[
+	Vector3i(-78,15,2),Vector3i(6,18,2),Vector3i(3,-12,2),Vector3i(-52,16,2),
 	Vector3i(-68,-19,1),Vector3i(-66,-4,1),Vector3i(-70,24,1),
-	Vector3i(-60,-27,1),Vector3i(-56,-15,1),Vector3i(-56,4,1),
-	Vector3i(-62,15,1),Vector3i(-58,30,1),Vector3i(-57,20,1),
+	Vector3i(-60,-27,1),Vector3i(-56,-15,1),Vector3i(-55,6,1),
+	Vector3i(-65,32,3),Vector3i(-64,36,3),Vector3i(-63,40,3),
 	Vector3i(-42,-24,1),Vector3i(-43,-8,1),Vector3i(-43,13,1),
 	Vector3i(-22,-14,1),Vector3i(-20,16,1),Vector3i(16,1,1)
 ]
@@ -66,7 +69,7 @@ static var bowls=Holes.new(CRATERS)
 
 static func ground(p:Vector2)->float:
 	if p.x< -81. or p.x>22. or absf(p.y)>49.:return .0
-	if p.x>=-8. and p.x<=14.1:
+	if p.x>=-62. and p.x<=14.1:
 		var trench=Works.height_at(p,SECTIONS)
 		if trench<.0:return trench
 	return bowls.bowl(p)
@@ -87,5 +90,7 @@ const TURNS={"0":-.22,"1":.19,"2":-.28,"3":.31,"4":-.29,"5":.13,"6":-.19,"7":.11
 
 static func terrain()->Dictionary:
 	return {"buildings":SHELTERS,"turns":TURNS,"trees":STUMPS,"shelter":[],
+		"support":[[Vector2(-74,11),Vector2(-100,-13),Vector2(-105,5),Vector2(-71,6)],
+			[Vector2(-5,-10),Vector2(25,22),Vector2(40,-6),Vector2(8,-7)]],
 		"roadside":TIMBER,"roof_height":2.85,"attached_gun":1,
 		"earth":true,"extra_cover":seats}

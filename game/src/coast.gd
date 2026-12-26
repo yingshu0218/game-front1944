@@ -52,7 +52,12 @@ const SPURS=[
 	[-34,-41,4.,6.77,-.08],[-32,41,5.,7.22,.16],
 	[-32,-13,4.3,10.1,.32],[-31,11,3.9,8.4,-.32]
 ]
+# Surviving log ramps lie in two broken oblique runs just above the ebb.
 const BREAKERS=[
+	Vector3i(-89,-38,3),Vector3i(-88,-33,3),Vector3i(-87,-28,3),
+	Vector3i(-84,-14,3),Vector3i(-83,-9,3),Vector3i(-82,-4,3),
+	Vector3i(-80,13,3),Vector3i(-79,18,3),Vector3i(-73,23,3),
+	Vector3i(-60,33,3),Vector3i(-58,38,3),Vector3i(-56,43,3),
 	Vector3i(-78,-33,1),Vector3i(-74,6,1),Vector3i(-76,19,1),Vector3i(-72,-24,1),
 	Vector3i(-62,-4,1),Vector3i(-58,-24,1),Vector3i(-60,9,1),
 	Vector3i(-50,-15,1),Vector3i(-48,23,1),Vector3i(-42,3,1),Vector3i(-38,15,1),
@@ -188,6 +193,8 @@ static func terrain()->Dictionary:
 	for i in BUNKERS:forms.append_array(shell(SECTIONS[i]))
 	return {"buildings":forms,"turns":turns,"trees":[],"shelter":[],"roadside":BREAKERS,
 		"guard_radius":10.95,"tops":{},"relief":true,"roof_height":CEILING,"earth":true,"extra_cover":seats,"bunkers":BUNKERS,
+		"support":[[Vector2(-84,6),Vector2(-100,-18),Vector2(-108,-10),Vector2(-81,-10)],
+			[Vector2(-6,-5),Vector2(18,17)]],
 		"attached_gun":1,"index_ground":index_ground}
 
 static func index_ground(s):

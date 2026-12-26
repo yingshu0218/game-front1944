@@ -14,6 +14,7 @@ var motor_pos=Vector2.ZERO
 var patina=ShaderMaterial.new()
 var track_material=ShaderMaterial.new()
 var winter=true
+var armor_only=false
 
 func _ready():
 	var prototype=ART.instantiate()
@@ -54,11 +55,14 @@ void fragment(){
 	track_material.shader=preload("res://src/tyres.gdshader")
 	track_material.set_shader_parameter("flecks",preload("res://assets/mottle.png"))
 	for t in 2:
-		for k in Fleet.PER_SIDE:create(t,k)
+		for k in Fleet.PER_SIDE:
+			if armor_only and k!=4:rigs.append(null)
+			else:create(t,k)
 
 func set_season(snow:bool):
 	winter=snow
-	for rig in rigs:rig.paint.set_shader_parameter("winter",1. if snow else 0.)
+	for rig in rigs:
+		if rig:rig.paint.set_shader_parameter("winter",1. if snow else 0.)
 	track_material.set_shader_parameter("winter",1. if snow else 0.)
 
 func part(root,model):
@@ -133,6 +137,7 @@ func reset():
 	for a in tracks:a.queue_free()
 	tracks.clear()
 	for rig in rigs:
+		if not rig:continue
 		rig.last=Vector2.INF
 		if rig.roof:
 			rig.roof.rotation.y=0.

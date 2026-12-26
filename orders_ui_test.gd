@@ -63,5 +63,5 @@ func run():
 	print("Visible issuers, non-overlap, selection, clean view and read-only drawing PASS")
 	game.silence()
 	game.queue_free()
-	await process_frame
+	await create_timer(.35).timeout
 	quit()

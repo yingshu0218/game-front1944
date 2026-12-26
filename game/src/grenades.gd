@@ -181,29 +181,43 @@ func transmission(s,g:Flight,m)->float:
 	return [.0,.11,.31,.67,.0][hit[2]]
 
 func explode(s,g:Flight):
+	var affected=blast_area(s,g,RADIUS,1.89)
+	bursts+=1
+	s.events.append(["blast",g.flat(),g.position.y,g.team,affected,g.actor,s.tick])
+
+# Cover absorbs the current blast before any damaged section is removed.
+func blast_area(s,g:Flight,radius:float,power:float)->int:
 	var affected=0
 	for u in s.units:
 		if u.aboard:continue
 		for m in u.people:
 			if m.lost or m.wounded>0. or m.on_bed:continue
-			var distance=g.position.distance_to(Vector3(m.at.x,.48,m.at.y))
-			if distance>=RADIUS:continue
+			var ground=s.site.ground(m.at)
+			var distance=g.position.distance_to(Vector3(m.at.x,ground+.48,m.at.y))
+			if distance>=radius:continue
 			var strength=transmission(s,g,m)
 			if strength<=0.:continue
-			var impact=(1.-smoothstep(.85,RADIUS,distance))*strength
+			var impact=(1.-smoothstep(.85,radius,distance))*strength
 			if impact<.02:continue
 			affected+=1
-			var amount=1.89*impact*lerpf(1.,.79,m.motion.y)
+			var amount=power*impact*lerpf(1.,.79,m.motion.y)
 			var direction=m.at.direction_to(g.flat())
 			var offset=m.at+direction*.19
 			var base=lerpf(1.12,.36,m.motion.y)
-			var dy=clampf((g.position.y-base)*.12,-.12,.12)
+			var dy=clampf((g.position.y-ground-base)*.12,-.12,.12)
 			s.Injury.record(m,Vector4(offset.x,base+dy,offset.y,0.),m.at,base)
 			m.notice_origin=g.flat()
 			m.notice_until=s.tick+10
 			s.apply_pressure(u,m,amount,false,.28+.59*impact,impact>.38,impact,true)
-	bursts+=1
-	s.events.append(["blast",g.flat(),g.position.y,g.team,affected,g.actor,s.tick])
+	return affected
+
+func breach(at:Vector2):
+	for bucket in tiles.values():
+		for j in range(bucket.size()-1,-1,-1):
+			var item=bucket[j]
+			if item[2]!=null or item[1] not in [TIMBER,EARTH]:continue
+			var c=item[0].get_center()
+			if Vector2(c.x,c.z).distance_squared_to(at)<.0001:bucket.remove_at(j)
 
 func advance(s):
 	for i in range(live.size()-1,-1,-1):

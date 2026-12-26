@@ -16,13 +16,14 @@ void fragment(){
 	float head=1.-smoothstep(.87,1.,x);
 	float w=mix(.17,1.,sqrt(x));
 	float vapor=1.-smoothstep(.04,.97,y/w);
-	float hot=1.-smoothstep(.052,.313,y/w);
+	float hot=1.-smoothstep(.056,.29,y/w);
+	float filament=(1.-smoothstep(.03,.102,y/w))*smoothstep(.08,.66,x);
 	float rim=smoothstep(.0,.49,x)*head;
 	if(cue.x>0.){
-		vec3 flame=mix(vec3(1.,.18,.017),vec3(1.,.97,.74),.06+.94*hot*x*x);
-		ALBEDO=mix(vec3(.63,.116,.032),flame,hot);
-		EMISSION=vec3(.6,.19,.016)*x*hot;
-		ALPHA=(vapor*.42+hot*.73)*sqrt(x)*rim*abs(cue.x);
+		vec3 flame=mix(vec3(1.,.35,.043),vec3(1.,.985,.85),max(filament,hot*x*x));
+		ALBEDO=mix(vec3(.91,.208,.024),flame,hot);
+		EMISSION=vec3(.8,.27,.037)*x*hot+vec3(.74,.54,.28)*filament;
+		ALPHA=min(1.,(vapor*.33+hot*.92+filament*.34)*sqrt(x)*rim*abs(cue.x));
 	}else{
 		// A cold, faint wake. Only the occasional tracer has a hot core.
 		ALBEDO=mix(vec3(.195,.158,.126),vec3(.994,.948,.81),hot);

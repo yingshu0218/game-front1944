@@ -20,6 +20,7 @@ class Offer:
 const Corner=preload("res://src/cover_corner.gd")
 var corner=Corner.new()
 var bins={}
+var destroyed={}
 var spots=PackedVector2Array()
 var normals=PackedVector2Array()
 var source=PackedStringArray()
@@ -122,6 +123,7 @@ func index_scene(s):
 # even when the map cell is marked as being close to scenery.
 const FRONT=.46
 func screens(i:int,p:Vector2,focus:Vector2)->bool:
+	if destroyed.has(i):return false
 	if i<0 or not focus.is_finite():return false
 	if pits.has(i):
 		var row=pits[i]
@@ -733,6 +735,7 @@ func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false
 # two offers must not put a temporary claim on either firing position.
 func reserve(s,u,m,offer:Offer,from_point:Vector2,intent:int)->bool:
 	var selected=offer.slot
+	if destroyed.has(selected):return false
 	if selected>=0:
 		var focus=from_point if from_point.is_finite() else cover_focus(s,u,m)
 		var deployed=u.spread.deployed(s,u)

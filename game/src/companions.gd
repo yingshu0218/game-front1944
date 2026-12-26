@@ -5,6 +5,7 @@ extends RefCounted
 class Resting:
 	var id:int
 	var team:int
+	var station=0
 	var kind:int
 	var origin:int
 	var people:Array
@@ -12,6 +13,7 @@ class Resting:
 		id=u.id
 		team=u.team
 		kind=u.kind
+		station=u.station
 		origin=i
 		people=[m]
 

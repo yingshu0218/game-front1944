@@ -267,6 +267,9 @@ func armor_mix(view,e):
 	if e[0]=="tank_bloom":
 		armor_counts[2]+=1
 		emit(front,BURST if range0<63. else ECHO,-6.45-loss,1.02 if e[2] else .929,pan)
+	elif e[7]=="mortar":
+		armor_counts[0]+=1
+		emit(front,THUNDER[e[3]] if range0<44. else ECHO,-9.8-loss,1.33+.012*(e[6]%6),pan)
 	elif e[7]=="main":
 		armor_counts[0]+=1
 		emit(front,THUNDER[e[3]] if range0<52. else ECHO,-3.15-loss,.975+.011*((e[6]+e[3])%6),pan)

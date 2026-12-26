@@ -31,6 +31,7 @@ func mouse_down(where,button,shift=false):
 
 func formation_controls():
 	press(KEY_SPACE)
+	game.s.launch_attack()
 	var s=game.s
 	var state=s.rng.state
 	var order=game.unit().mission
@@ -109,6 +110,7 @@ func formation_controls():
 
 func guard_controls():
 	press(KEY_SPACE)
+	game.s.launch_attack()
 	var s=game.s
 	var team=game.team
 	var original=game.unit()
@@ -167,9 +169,13 @@ func run():
 	for key in [KEY_C,KEY_F,KEY_Y,KEY_B,KEY_9,KEY_J,KEY_X,KEY_F3,KEY_F4,KEY_1]:
 		press(key)
 		game._process(.1)
+	assert(game.menu and game.s.support)
+	press(KEY_L)
 	assert(game.menu and game.s.tick==0 and game.s.units.size()==8)
 	await click("play")
-	assert(not game.menu and not game.paused and game.ui.regions.size()==2)
+	assert(not game.menu and not game.paused)
+	for action in ["play","village","ridge","coast","reinforce","sound"]:
+		assert(game.ui.regions.any(func(entry):return entry[1]==action))
 	await formation_controls()
 	await guard_controls()
 	for i in 47:game._process(.1)
@@ -199,6 +205,8 @@ func run():
 	game.assign(Vector2(31,22))
 	assert(game.unit().mission==null)
 	press(KEY_1)
+	# An explicit order ends the approach for both sides. Isolate order routing afterwards.
+	game.s.launch_attack()
 	var untouched=game.s.groups[0][0].mission
 	game.assign(Vector2(31,22))
 	assert(game.unit().mission.center==Vector2(31,22))
@@ -224,7 +232,14 @@ func run():
 	var tracked_escape=false
 	for i in 2400:
 		game.s.step()
-		if not checked and game.s.tick==137:
+		var shooters=0
+		if not checked and not game.s.opening:
+			for u in game.s.groups[0]:
+				if u.kind!=game.s.Roster.INF:continue
+				for m in u.people:
+					if game.s.Coordination.standing(m) and m.action.mode and m.lift>=.67 and (m.mark>=0 or m.watching>=0) and not m.avoiding() and not m.job:
+						shooters+=1
+		if not checked and shooters>=2:
 			var now=game.s.tick
 			var rng=game.s.rng.state
 			var missions=game.s.groups[0].map(func(u):return u.mission)
