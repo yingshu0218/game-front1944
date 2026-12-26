@@ -17,6 +17,7 @@ var spacing=Spread.Space.new()
 var walls=Walls.new()
 const Relay=preload("res://src/squad_relay.gd")
 const Orders=preload("res://src/field_orders.gd")
+const Tactics=preload("res://src/local_tactics.gd")
 ## Simulation time is independent of the display rate. Coordinates are map X/Z.
 const Roster=preload("res://src/roster.gd")
 const Pose=preload("res://src/posture.gd")
@@ -62,6 +63,7 @@ const Reactions=preload("res://src/companions.gd")
 var resting=[]
 class Trooper:
 	var decision=Orders.Decision.new()
+	var sense=Tactics.new()
 	var movement=preload("res://src/individual_move.gd").new()
 	var action=ShotPose.new()
 	var bypass=null
@@ -851,8 +853,6 @@ func march(u):
 	else:tempo*=Default.pace(self,u)
 	u.relay.update(self,u,braking)
 	u.orders.handoff(self,u)
-	for m in u.people:
-		if m.decision.squad==u.id:m.decision.assess(self,u,m)
 	if not u.path.is_empty() and u.medwork==0 and not braking:
 		var speed = 3.6 * tempo * (1.22 if u.order=="撤回" else (.65 if u.aiming>0 else (.86 if u.contact else 1.)))
 		u.pos = u.pos.move_toward(u.path[0],u.relay.allowance(STEP*speed))
@@ -1164,6 +1164,8 @@ func follow(u,m,index):
 			m.face=(m.aim_at-m.at).angle()
 		elif m.settled and m.seat>=0:
 			m.face=m.at.angle_to_point(m.aim_at) if m.aim_at.is_finite() else behavior.Corner.rest_direction(self,u,m)
+		elif m.decision.action in [Orders.Action.OBSERVE,Orders.Action.ASSIST,Orders.Action.REAR] and m.sense.focus(tick).is_finite():
+			m.face=m.at.angle_to_point(m.sense.focus(tick))
 		elif m.decision.action==Orders.Action.OBSERVE and m.decision.squad==u.id:
 			m.face=(u.look if u.contact or u.alert>tick else u.facing)+m.decision.sector
 		elif u.contact or u.shock>tick:m.face=u.look+.11*sin(m.gait+index*5.)
@@ -1422,6 +1424,7 @@ func step():
 	if not groups[0].is_empty() or not groups[1].is_empty():
 		Coordination.survey(self)
 		for side_id in 2:coordination[side_id].decide(self,side_id)
+	Tactics.plan(self)
 	spacing.prepare(self)
 	for u in units:
 		if u.total()==0 or u.aboard:
@@ -1460,9 +1463,11 @@ func step():
 func move_people():
 	traffic.begin(self)
 	for u in units:
-		if u.aboard or (opening and u.team!=Roster.US):continue
+		if u.aboard:continue
 		for j in u.people.size():
 			var member=u.people[j]
+			member.decision.assess(self,u,member)
+			if opening and u.team!=Roster.US:continue
 			follow(u,member,j)
 			traffic.admit(self,u,member)
 	traffic.solve(self)

@@ -467,8 +467,11 @@ func readout():
 		var m=f.actor
 		head+="   /   "+Org.call_sign(m)+"   ·   "+m.duty
 		text=Model.Pose.label(u,m,s.tick)
-		if not m.lost and m.wounded<=.0 and m.decision.squad==u.id and u.orders.visible(s,u) and m.decision.action!=Model.Orders.Action.FREE:
-			text+="  ·  "+Model.Orders.VERB[m.decision.action]
+		if not m.lost and m.wounded<=.0 and m.decision.action!=Model.Orders.Action.FREE:
+			var intent=Model.Orders.VERB[m.decision.action]
+			if m.decision.action==Model.Orders.Action.ASSIST and m.sense.buddy>=0:intent=Model.Tactics.TASK[m.sense.task]
+			if m.sense.blocked==s.tick:intent="等友军通过"
+			if intent!=text:text+="  ·  "+intent
 		if not m.lost:text+="     "+Org.condition(m)
 		var bleeding=Model.Injury.blood_status(m)
 		if bleeding!="":text+="     "+bleeding

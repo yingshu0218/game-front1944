@@ -33,7 +33,7 @@ static func approaching(s,m,pace:float)->bool:
 	return m.at.distance_squared_to(point)<reach*reach and (point-m.at).dot(m.at-m.prev)>=-.02
 
 static func choose(s,u,m,pace:float)->int:
-	var alert=u.contact or u.alert>s.tick
+	var alert=u.contact or u.alert>s.tick or m.sense.focus(s.tick).is_finite()
 	var target=m.mark>=0 or m.watching>=0 or m.tracking_step
 	var close=m.movement.approach
 	var entering=close.choice==close.ENTER and close.start>=0

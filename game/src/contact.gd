@@ -266,10 +266,11 @@ func update_focus(s,u,m,i,allow,reach):
 		m.ready=s.tick+(2 if change!=NONE else 0)
 		m.until=m.ready+9
 
-func target_height(tag:int) -> float:
-	if tag<0:return 1.53
-	var at=actors[tag]
+static func body_height(at)->float:
 	return lerpf(1.2-.38*at.motion.x,.36,at.motion.y)
+
+func target_height(tag:int) -> float:
+	return 1.53 if tag<0 else body_height(actors[tag])
 
 # Only one in-place teammate takes the watch. Keep a working sightline
 # and a live burst. A covered target must be visible to this observer too.
@@ -327,6 +328,29 @@ static func urgent(m)->bool:
 	var gap=m.at.distance_squared_to(m.rival_pos)
 	var old=m.at.distance_squared_to(m.aim_at)
 	return (old>CLOSE*CLOSE and old>gap*1.44) or (gap<15.*15. and old>gap*2.25 and old>gap+32.)
+
+# A call for cover suggests a patch of ground, never a live enemy tag.
+# On a free scan, confirm a visible threat near that patch independently.
+func watch_partner(s,u,m,origin:Vector2,reach:float)->int:
+	var sector=m.sense.sector
+	if not sector.is_finite() or not m.sense.holding(s,u,m):return NONE
+	var best=INF
+	var pick=NONE
+	for peer in s.groups[1-u.team]:
+		if peer.kind!=Roster.INF or peer.aboard or not peer.alive:continue
+		for enemy in peer.people:
+			var p=point(s,u.team,enemy.identity,origin)
+			if not p.is_finite() or p.distance_squared_to(sector)>64.:continue
+			if masked(s,m,enemy.identity) or not legal(s,origin,p,reach):continue
+			if m.seat>=0 and not s.behavior.faces(m,p):continue
+			if Vector2.from_angle(m.heading).dot(origin.direction_to(p))<.57:continue
+			if not s.Assault.Command.channel(s,origin,p,m.seat):continue
+			var cost=p.distance_squared_to(sector)
+			if enemy.fired>=0 and s.tick-enemy.fired<10:cost-=16.
+			if cost<best:
+				best=cost
+				pick=enemy.identity
+	return pick
 
 # A short local handoff. Only called during a free scan. A buddy's last
 # shot suggests a direction, but the relief shooter must see the target
@@ -427,7 +451,8 @@ func advance(s,u):
 					pick=u.link.reported
 					u.link.assigned=m.identity
 			if pick==NONE and not nearby and not cover_friend:
-				pick=relieve(s,u,m,origin,reach)
+				pick=watch_partner(s,u,m,origin,reach)
+				if pick==NONE:pick=relieve(s,u,m,origin,reach)
 				if pick>=0:
 					m.movement.assisting=pick
 					m.movement.help_tick=s.tick
@@ -442,7 +467,14 @@ func advance(s,u):
 			if p.is_finite() and legal(s,origin,p,reach):
 				var sector=screened_contact(s,u,m,origin,p,reach,salt,bearing) if nearby and pick==m.rival else NONE
 				m.mark=sector if sector!=NONE else pick
-			else:m.mark=find_infantry(s,u.team,origin,reach,salt,observer,bearing,m)
+			else:
+				# A spoken bearing or a fading sighting only orders the scan.
+				# It grants neither a target nor the faster raised-gun timing.
+				var scan=bearing
+				var local=m.sense.focus(s.tick)
+				if u.auto and scan==Vector2.ZERO and local.is_finite():
+					scan=origin.direction_to(local)
+				m.mark=find_infantry(s,u.team,origin,reach,salt,observer,scan,m)
 			if m.mark!=NONE and s.Default.guarding(u) and s.Default.hold_sector(s,u,m,point(s,u.team,m.mark,origin)):
 				m.mark=NONE
 			if m.mark==NONE:
@@ -556,7 +588,13 @@ func advance(s,u):
 			m.recheck=mini(m.recheck,s.tick+1)
 			release(m,s.tick+1)
 			continue
-		if m.pressing and m.sequence_left==TRAIN[m.kit] and s.Assault.applies(s,u) and not u.mission.command.clear_lane(s,u,m,Vector2(tip.x,tip.z),tip.y):continue
+		# A runner may enter the line after the first shot. Test again
+		# after all movement, before spending rounds or sampling recoil.
+		if not s.Assault.Command.clear_lane(s,u,m,Vector2(tip.x,tip.z),tip.y,m.aim_at,level,origin):
+			if m.sense.check_fire(s.tick,m.mark):
+				m.blocked_aim[m.mark]=BlockedLine.new(s.tick,m,target)
+				release(m,maxi(s.tick+1,m.rest))
+			continue
 		# Each pulse has its own animation, cue, visibility check and outcome.
 		# A broken lock cancels every pending pulse. No deferred hit timers.
 		if m.sequence_left==TRAIN[m.kit]:

@@ -2,9 +2,9 @@ extends RefCounted
 ## A leader states a task, not a list of destinations. Delivery, intention
 ## and response belong to the individual. Nothing here uses the camera or RNG.
 enum { NONE, ADVANCE, EXPECT, DEFEND, CONTACT, COVER, BOUND, RELIEVE, ENTER, SECURE, RALLY, WATCH, MOVE }
-enum Action { FREE, LISTEN, MOVE, PROTECT, COVER, SEEK, WORK, RELOAD, WAIT, OBSERVE, CATCH }
+enum Action { FREE, LISTEN, MOVE, PROTECT, COVER, SEEK, WORK, RELOAD, WAIT, OBSERVE, CATCH, ASSIST, REAR, RESPOND, CARRY, FALL_BACK, MAKE_ROOM }
 const CAPTION=["","分散前进！","原地接应！","守住阵地！","有敌人，散开！","找掩体，掩护！","掩护，交替前进！","换组，跟上！","分批进入！","守住目标！","后撤重整！","就地警戒！","向指定地点前进！"]
-const VERB=["自主行动","接收口令","跟进","避弹","掩护队友","转移隐蔽","救护中","装填","待机","警戒","跟进就位"]
+const VERB=["自主行动","接收口令","跟进","避弹","掩护射击","转移隐蔽","救护中","装填","待机","警戒","跟进就位","掩护队友","后方待命","接近伤员","转运伤员","重整","让出通道"]
 const DISPLAY=31
 var issuer:=-1
 var serial:=0
@@ -76,14 +76,30 @@ class Decision:
 	func assess(s,u,m):
 		if m.lost or m.wounded>0. or m.down>.1:
 			choose(Action.FREE,s.tick)
-		elif m.hand or m.job or m.helping or m.yielding:
+		elif m.hand in [2,3]:
+			choose(Action.CARRY,s.tick)
+		elif m.yielding:
+			choose(Action.MAKE_ROOM,s.tick)
+		elif m.hand or m.job or m.helping:
 			choose(Action.WORK,s.tick)
 		elif under_fire(s,m):
 			choose(Action.PROTECT,s.tick)
+		elif u.waiting:
+			choose(Action.WAIT,s.tick)
+		elif u.retreat>0. or u.order in ["撤回","重整"]:
+			choose(Action.FALL_BACK,s.tick)
+		elif s.opening:
+			choose(Action.MOVE if u.team==s.Roster.US else Action.OBSERVE,s.tick)
+		elif u.kind==s.Roster.AID:
+			if m.aid_call>=0:choose(Action.RESPOND,s.tick)
+			elif m.aid_post.is_finite() and m.at.distance_squared_to(m.aid_post)>.36:choose(Action.SEEK,s.tick)
+			else:choose(Action.REAR,s.tick)
 		elif m.spread_until>s.tick or (m.seat>=0 and not m.settled):
 			choose(Action.SEEK,s.tick)
 		elif m.refill_left>0 and not m.vault:
 			choose(Action.RELOAD,s.tick)
+		elif m.sense.holding(s,u,m):
+			choose(Action.ASSIST,s.tick)
 		elif s.Relay.in_burst(s,m) or m.cast or m.cover_for>=0:
 			choose(Action.COVER,s.tick)
 		elif heard>s.tick:
@@ -106,7 +122,7 @@ class Decision:
 	# sheltered destination, but will not volunteer for an exposed dash.
 	func willing(s,m,protected_path:bool)->bool:
 		if m.pressure.pinned or m.cast or m.refill_left or m.ammo<=0 or s.Relay.in_burst(s,m):return false
-		if order==NONE:return true
+		if m.sense.buddy>=0 and m.sense.until>s.tick:return false
 		if under_fire(s,m) or m.hand or m.job or m.yielding:return false
 		if m.pressure.value>=s.Suppression.ALERT and not protected_path and m.settled:return false
 		if not protected_path and m.energy<.38 and not m.aim_at.is_finite():return false
@@ -131,6 +147,7 @@ class Decision:
 		return maxi(heard,s.tick+clampi(roundi(delay),1,8))
 
 	func hold_step(s,u,m)->bool:
+		if action==Action.ASSIST and m.seat>=0 and m.sense.holding(s,u,m):return true
 		if squad!=u.id or serial!=u.orders.serial or m.vault or m.cast or m.avoiding() or m.job or m.hand or m.yielding:return false
 		if m.spread_until>s.tick or m.relay_role!=s.Relay.FREE or m.edge or u.retreat>0.:return false
 		if m.seat>=0 and not m.settled and s.Default.engaged(s,u):return false

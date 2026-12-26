@@ -51,6 +51,8 @@ class Rear:
 
 	func direction(s,m)->Vector2:
 		if s.tick<m.notice_until and m.notice_origin.is_finite():return m.notice_origin
+		var local=m.sense.focus(s.tick)
+		if local.is_finite():return local
 		var closest=Vector2.INF
 		for p in close if not close.is_empty() else reports:
 			if m.at.distance_squared_to(p)<m.at.distance_squared_to(closest):closest=p
@@ -259,6 +261,20 @@ static func step(s,m)->Vector2:
 		return m.at
 	return p
 
+# Use evidence available to this helper, not the opposing roster. When
+# two helpers can reach the same casualty, prefer the screened approach.
+# Urgent calls still win and a sole responder is never disqualified.
+static func approach_cost(s,m,place:Vector2,urgent:bool)->float:
+	var source=m.sense.focus(s.tick)
+	var cost=.0
+	if m.pressure.pinned:cost+=8.
+	if Evac.blast_zone(s,place):cost+=10.
+	if source.is_finite() and not urgent:
+		for f in [.33,.67]:
+			var p=m.at.lerp(place,f)
+			if Evac.protection(s,p,source,.88)==Evac.FREE:cost+=3.
+	return cost
+
 # Allocate the approach per person. The regular relief system takes over
 # at the actual pickup radius, including two-person stretcher jobs.
 static func dispatch(s,u):
@@ -269,7 +285,7 @@ static func dispatch(s,u):
 			if patient.lost or patient.wounded<=0. or (patient.job and not s.relief.local_job(patient)):continue
 			for m in u.people:
 				if not available(u,m) or m.avoiding() or m.yielding:continue
-				var cost=m.at.distance_to(patient.at)+patient.wounded*.62
+				var cost=m.at.distance_to(patient.at)+patient.wounded*.62+approach_cost(s,m,patient.at,patient.wounded<=6.)
 				if not s.sight.clear(m.at,patient.at):cost+=5.
 				if m.aid_call==patient.identity:cost-=11.
 				calls.append([cost,m,patient])

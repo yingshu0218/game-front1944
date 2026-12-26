@@ -139,12 +139,14 @@ func bedside(s,p:Vector2,q:Vector2,source=Vector2.INF)->Vector2:
 			best=place
 	return best
 
-func best_helper(s,u,place:Vector2,skip):
-	var cost=19.*19.
+func best_helper(s,u,place:Vector2,skip,urgent=false):
+	var cost=INF
 	var chosen=null
 	for m in u.people:
 		if m==skip or m.job!=0 or m.farewell_until>s.tick or not available(m):continue
 		var d=m.at.distance_squared_to(place)
+		if d>=19.*19.:continue
+		if u.kind==s.Roster.AID:d=sqrt(d)+s.AidFollow.approach_cost(s,m,place,urgent)
 		if d<cost and s.sight.clear(m.at,place):
 			cost=d
 			chosen=m
@@ -185,7 +187,7 @@ func pick(s,u,host,patient):
 	# A lone medic can pull an exposed patient. Already protected patients
 	# stay where they are. Reserve the longer stretcher trip for quiet ground.
 	if u.kind==s.Roster.AID:
-		var helper=best_helper(s,u,j.center,null)
+		var helper=best_helper(s,u,j.center,null,patient.wounded<=6.)
 		if not helper:return false
 		request_drag(s,j,helper,Evac.direction(s,host,patient))
 	# The stretcher has a separate route for quiet ground only.
@@ -210,7 +212,7 @@ func pick(s,u,host,patient):
 				front.job_spot=j.center+j.axis*END
 				break
 	if not j.bed and not j.drag:
-		var m=best_helper(s,u,j.center,null)
+		var m=best_helper(s,u,j.center,null,patient.wounded<=6.)
 		if m==null:return false
 		j.crew=[m]
 		solo(s,j)
@@ -260,7 +262,7 @@ func assign(s,u):
 			if patient.job!=0 and (u.kind!=s.Roster.AID or not local_job(patient)):continue
 			var d=patient.at.distance_squared_to(u.pos)
 			if u.kind==2:
-				var helper=best_helper(s,u,patient.at,null)
+				var helper=best_helper(s,u,patient.at,null,patient.wounded<=6.)
 				if helper==null:continue
 				d=patient.at.distance_squared_to(helper.at)
 				if d>256. and patient.wounded>10. and u.medwork==0:continue

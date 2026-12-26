@@ -148,6 +148,8 @@ static func cover_focus(s,u,m)->Vector2:
 	if s.Default.hold_sector(s,u,m,target):return u.link.other
 	if m.aim_at.is_finite():return m.aim_at
 	if m.rival_pos.is_finite():return m.rival_pos
+	var remembered=m.sense.focus(s.tick)
+	if remembered.is_finite():return remembered
 	if s.tick<m.shelter_until:return m.shelter_focus
 	if u.link.other.is_finite():return u.link.other
 	if u.alert>s.tick or u.contact:

@@ -181,25 +181,32 @@ func can_suppress(s,u,m,origin:Vector2,tag:int)->bool:
 	# Avoid committing the next burst down a lane the bounds team is using.
 	return clear_lane(s,u,m,origin)
 
-# Leave space for a crossing before ordering fresh fire. Recheck
-# from the actual muzzle before starting the new burst.
-static func clear_lane(s,u,m,origin:Vector2,muzzle_height=INF,target=Vector2.INF)->bool:
+# Broad planning clearance and the final muzzle check share the same
+# geometry. A person between shoulder and muzzle also blocks the shot.
+static func clear_lane(s,u,m,origin:Vector2,muzzle_height=INF,target=Vector2.INF,level=1.16,shoulder=Vector2.INF)->bool:
 	var initial=not is_finite(muzzle_height)
 	if not target.is_finite():target=m.aim_at
 	var delta=target-origin
-	for peer in s.groups[u.team]:
+	var length_sq=delta.length_squared()
+	if not is_finite(length_sq) or length_sq<.000001:return false
+	var rear=shoulder if shoulder.is_finite() else origin
+	var end_y=.0 if initial else s.site.ground(target)+level
+	for peer in s.units:
+		if peer.team!=u.team or peer.aboard:continue
 		for buddy in peer.people:
-			if buddy==m or not s.Coordination.standing(buddy):continue
-			var along=(buddy.at-origin).dot(delta)
-			if along<=0.:continue
-			var near=Geometry2D.get_closest_point_to_segment(buddy.at,origin,target)
-			var margin=buddy.collision_radius()+.18
-			if buddy.at.distance_squared_to(near)>=(1.7 if initial else margin*margin):continue
+			if buddy==m or buddy.lost:continue
+			var offset=buddy.at-origin
+			var along=offset.dot(delta)
+			if along>=length_sq or (buddy.at-rear).dot(delta)<=.0:continue
+			var fraction=maxf(.0,along/length_sq)
+			var closest=origin+delta*fraction if along>.0 else Geometry2D.get_closest_point_to_segment(buddy.at,rear,origin)
+			var margin=buddy.collision_radius()+(.18 if not shoulder.is_finite() else .06)
+			if buddy.at.distance_squared_to(closest)>=(1.7 if initial else margin*margin):continue
 			if initial:return false
-			# A teammate down in a shell hole may be below the muzzle.
-			# Use the same terrain and body posture as the projectile path.
-			var h=lerpf(muzzle_height,s.site.ground(target)+1.16,clampf(along/delta.length_squared(),.0,1.))
-			if h<=s.site.ground(buddy.at)+s.contact_system.target_height(buddy.identity)+.56:return false
+			# Respect posture, craters and patients being dragged or carried.
+			var top=lerpf(s.Contact.body_height(buddy)+.56,.43,buddy.down)+buddy.height
+			var h=lerpf(muzzle_height,end_y,fraction)
+			if h<=s.site.ground(buddy.at)+top:return false
 	return true
 
 # A route marker at the flag is not a report. Either two real members
