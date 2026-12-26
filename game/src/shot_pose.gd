@@ -167,6 +167,14 @@ func label():
 # pose is untouched, so changing mesh detail never alters a match.
 func pose(m,a:float)->Vector4:
 	var p=m.previous_pose.lerp(m.motion,a)
+	# Standing up from prone can take several more ticks than accelerating.
+	# Once the moving boot is bearing weight let the hips rise with it.
+	# Preserve the ground phase, slow kneels and authored cover stances.
+	if p.x>.22 and p.y<.53:
+		var run=lerpf(m.previous_walk.y,m.walking.y,a)
+		var mobile=lerpf(m.previous_transfer.w,m.stance_transfer.w,a)
+		var takeoff=mobile*smoothstep(.10,.90,run)*(1.-smoothstep(.06,.53,p.y))
+		p.x=lerpf(p.x,.22,takeoff)
 	var b=old_high.lerp(high,a)
 	var c=old_low.lerp(low,a)
 	var amount=clampf(b.x+b.y+b.z+b.w+c.x+c.y+c.w,.0,1.)*(1.-p.y)

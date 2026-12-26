@@ -143,20 +143,26 @@ static func hinge(a:Vector3,b:Vector3,pole:Vector3,upper:float,lower:float)->Vec
 	return a+axis*mid+push*sqrt(maxf(.0001,upper*upper-mid*mid))
 
 # Match the stance, planted foot and swing phase used by locomotion.gdshaderinc.
-static func ankle(m,side:float,phase:float,walk:float,side_step:float)->Vector3:
+static func ankle(m,side:float,phase:float,walk:float,style:float)->Vector3:
+	var idle=Vector3(-.085*side,.108,.138*side)
+	if walk<=.0:return idle
 	var r=fposmod(phase/TAU+(.5 if side<0. else .0),1.)
 	var run=m.walking.y
 	var span=Feet.compact_span(m,Feet.stride_span(run,m.motion.z))
-	var support_time=Feet.contact_fraction(run)
-	var f=clampf((r-support_time)/(1.-support_time),.0,1.)
-	var a=f*(1.-f)
-	var reach=span*(.5*support_time-minf(r,support_time)+support_time*f*f*(3.-2.*f))
-	reach-=span*(1.-support_time)*a*((1.-f)*(1.-f)-f*f*f*f)
-	var lift=(.057+.134*run)*16.*a*a*(1.+.84*(1.-2.*f))
-	var step=Vector3(reach*m.load_pose.w,.108+lift,.138*side+reach*side_step)
-	return Vector3(-.085*side,.108,.138*side).lerp(step,walk)
+	var gait=Feet.track(r,run,span,style)
+	var aim=Feet.gather(m)
+	var lateral=m.walking.z
+	var across=absf(lateral)*aim
+	var narrow=Feet.flight(run)*maxf(.0,m.load_pose.w)*(1.-aim)
+	var toe_yaw=(.096-.052*narrow)*side+.22*lateral
+	var tilt=gait.z*(1.-.47*across-1.42*maxf(.0,-m.load_pose.w)*aim)
+	var rocker=Feet.sole_roll(tilt,r,Feet.contact_fraction(run))
+	var spot=Vector2(m.load_pose.w,lateral).limit_length()*gait.x+Vector2.from_angle(toe_yaw)*rocker.x
+	spot+=Vector2(-.069*across,Feet.lane(m.motion.z,narrow)+.074*across)*side
+	var up=rocker.y+gait.y*(1.-.29*aim-.22*across)
+	return idle.lerp(Vector3(spot.x,up,spot.y),walk)
 
-func seed_pose(m,phase:float):
+func seed_pose(m,phase:float,style:float):
 	var sit=smoothstep(.08,.92,posture.x)
 	var prone=smoothstep(.09,.9,posture.y)
 	var walk=m.walking.x*(1.-sit)*(1.-prone)
@@ -165,11 +171,19 @@ func seed_pose(m,phase:float):
 	var bank=m.lean*.25+m.peek*.19
 	var vy=.905-.395*sit-.126*low*(1.-.58*walk)-.026*walk
 	var vx=-.043*sit-.044*low
+	var run=m.walking.y
+	var angle=phase-PI*Feet.contact_fraction(run)
+	var air=Feet.flight(run)*walk
+	var dash=air*(1.-aim)
+	var landing=smoothstep(.08,.97,cos(2.*angle+.49))
+	vy-=air*(.004+.015*run+(.027+.013*run)*cos(2.*angle+.32)+.013*landing)
+	vx+=dash*(.012-.012*sin(2.*angle+.29))
 	var h=m.action.high
 	vy=lerpf(lerpf(vy,.735,h.y),.405,h.z)
 	vx=lerpf(lerpf(vx,.107,h.y),-.133,h.z)
 	vy=lerpf(vy,.18,prone)
 	var bow=-.058-.191*walk-.189*sit-.283*low*(1.-.58*walk)-.096*aim
+	bow-=dash*(.046*(1.-low)+.027*cos(2.*angle-.28)+(.053+.062*style)*run)
 	bow=lerpf(bow,-1.322,prone)
 	bank+=m.action.low.z*1.07
 	var frame=Basis(Vector3.BACK,bow)*Basis(Vector3.RIGHT,bank)*Basis(Vector3.UP,-.18*aim)
@@ -195,7 +209,7 @@ func seed_pose(m,phase:float):
 		var side=2.*i-1.
 		x[HIP+i]=x[PELVIS]+across*(.111*side)
 		x[SHOULDER+i]=x[PELVIS]+up*.516+across*(side*.232)
-		var foot=ankle(m,side,phase,walk,m.walking.z)
+		var foot=ankle(m,side,phase,walk,style)
 		var tucked=(1. if i==0 else .0)
 		if m.action.low.y>.5:tucked=1.-tucked
 		tucked=lerpf(tucked,1.,h.w)
@@ -273,7 +287,8 @@ func start(s,m,pose:Vector4,offset:Vector3):
 	var phase=m.step_cycle
 	var rate=clampf(m.step_cycle-m.previous_step,.0,3.2)/s.STEP
 	phase+=rate*flight
-	seed_pose(m,phase)
+	var style=fposmod(id*.618034+.321,1.)
+	seed_pose(m,phase,style)
 	for i in COUNT:x[i]=base+yaw*(x[i]*Vector3(width,height,width))
 	skeleton()
 	cache_geometry(s)
@@ -283,7 +298,15 @@ func start(s,m,pose:Vector4,offset:Vector3):
 	var sign0=1. if side else -1.
 	var kick=incoming*(1.69*m.hit_weight)
 	var low=pose.y>.35
-	if m.vault:speed.y=clampf((m.arc.y-m.was_arc.y)/s.STEP,-3.2,3.2)
+	var rolling=Feet.flight(m.walking.y)*m.walking.x*(1.-pose.x)*(1.-pose.y)
+	if m.vault:
+		speed.y=clampf((m.arc.y-m.was_arc.y)/s.STEP,-3.2,3.2)
+	elif rolling>.0:
+		# Preserve the vertical velocity of the pelvis at impact. A runner
+		# settling on the lead boot is already moving down before the fall.
+		var angle=phase-PI*Feet.contact_fraction(m.walking.y)
+		var bounce=2.*rate*height*(.027+.013*m.walking.y)*sin(2.*angle+.32)
+		speed.y=clampf(bounce,-1.2,1.2)*rolling
 	var fold=facing*(.28+minf(.8,speed.length()*.18)) if not low else Vector3.ZERO
 	var stagger=incoming*.52+fold+side_axis*sign0*.35
 	# Resolve the feasible pose before assigning velocities. Otherwise
@@ -292,6 +315,9 @@ func start(s,m,pose:Vector4,offset:Vector3):
 	for j in 7:
 		articulate()
 		collide(true)
+	# A boot rolling onto the toe has a high ankle even though the sole
+	# still carries the runner. Transfer velocity from actual clearance.
+	var step_span=Feet.compact_span(m,Feet.stride_span(m.walking.y,m.motion.z))
 	for i in COUNT:
 		var v=speed+Vector3.DOWN*.31
 		if i in [CHEST,HEAD,PACK,SHOULDER,RIGHT_SHOULDER]:v+=stagger
@@ -300,8 +326,11 @@ func start(s,m,pose:Vector4,offset:Vector3):
 		if i in [ANKLE,RIGHT_ANKLE,TOE,RIGHT_TOE]:
 			var raised=clampf((x[i].y-base.y-.13)*6.,.0,1.)
 			var which=-1. if i in [ANKLE,TOE] else 1.
-			var foot=ankle(m,which,phase,m.walking.x,m.walking.z)
-			var next=ankle(m,which,phase+rate*DT,m.walking.x,m.walking.z)
+			var r=fposmod(phase/TAU+(.5 if which<.0 else .0),1.)
+			var clear=Feet.track(r,m.walking.y,step_span,style).y
+			raised=lerpf(raised,smoothstep(.0,.125,clear),rolling)
+			var foot=ankle(m,which,phase,m.walking.x,style)
+			var next=ankle(m,which,phase+rate*DT,m.walking.x,style)
 			var swing=(yaw*(next-foot)*(width/DT)).limit_length(3.)
 			v=(speed+swing)*(.08+.92*raised)+Vector3.DOWN*.21
 		if i in [ELBOW,RIGHT_ELBOW,HAND,RIGHT_HAND]:v+=Vector3.DOWN*.46

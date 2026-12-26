@@ -6,6 +6,19 @@ float gait_span(float run, float low) {
 float gait_support(float run) {
 	return .615/(1.+1.08*run);
 }
+// Flight replaces double support through the walk/jog transition. Keep
+// the same phase clock and distance for the two gaits, including stops.
+float gait_flight(float run) {
+	return smoothstep(.16,.56,run);
+}
+float gait_lane(float low,float narrow) {
+	return .138+.052*low-(.046+.023*low)*narrow;
+}
+// Move the pelvis through its low point just before mid-support. Both
+// feet are clear near the crest. The head and the pack react separately.
+float gait_rise(float angle,float flight,float run) {
+	return mix(.022*cos(2.*angle+.05),-.016-(.027+.013*run)*cos(2.*angle+.32),flight);
+}
 
 // x = fore-aft ankle position, y = sole clearance, z = boot pitch.
 // Both ends of the swing match the backwards velocity of a planted
@@ -14,24 +27,37 @@ vec3 gait_step(float r,float run,float span,float support,float style) {
 	float s=clamp((r-support)/(1.-support),0.,1.);
 	float v=1.-s;
 	float arc=s*v;
-	float flight=span*(1.-support);
-	float reach=span*(.5*support-min(r,support));
-	reach+=span*support*s*s*(3.-2.*s)-flight*arc*(v*v-s*s*s*s);
+	float flight=gait_flight(run);
+	// Contact is closer to the hips at speed. The extra travel is behind
+	// the runner. The cubic adds one whole span with zero endpoint slopes.
+	float reach=span*(support*(.5-.167*flight)-r+s*s*(3.-2.*s));
+	reach-=span*(1.-support)*arc*s*s*(1.-s*s)*(1.-flight);
 	float lift=16.*arc*arc;
-	float up=(.057+.134*run)*lift*(1.+.84*(1.-2.*s))*(.96+.07*style);
-	float heel=1.-smoothstep(.0,.095,r)+smoothstep(.81,1.,s);
-	float toe=smoothstep(support*.70,support,r)*(1.-smoothstep(.0,.38,s));
-	float fold=lift*(1.-smoothstep(.18,.76,s));
-	// Recover the heel behind the thigh, then unfold the shin. The edits
-	// and their derivatives vanish at both contacts (including a walk).
-	float recovery=run*lift*(.84+.28*style);
-	float extend=smoothstep(.24,.73,s);
-	up+=recovery*(.157-.13*extend);
-	reach+=recovery*(.203*extend-.038);
-	float rocker=(.167-.082*run)*heel-(.455+.135*run)*toe;
-	rocker-=(.24+.58*run)*fold-.075*lift*smoothstep(.39,.75,s);
-	rocker-=recovery*(.35-.51*extend);
+	// Shorten the free leg early, then carry it under the thigh. The
+	// heel is already descending when the knee is furthest forward.
+	float walk_up=(.057+.134*run)*(1.+.84*(1.-2.*s))*(.96+.07*style);
+	float heel_up=(.114+.184*run)*(.90+.20*style)*2.85*v*v+.023;
+	float up=lift*mix(walk_up,heel_up,flight);
+	// Keep the shin folded through the passing pose. A little clearance
+	// on terminal swing keeps hip-to-ankle reach inside the IK chain.
+	up+=flight*(.041+.041*run)*smoothstep(.27,.64,s)*(1.-smoothstep(.76,1.,s));
+	reach-=flight*(.040+.060*run)*lift*smoothstep(.16,.76,s);
+	float heel=1.-smoothstep(.0,.095,r)+smoothstep(.74,.93,s);
+	float toe=smoothstep(support*mix(.70,.49,flight),support,r);
+	float release=smoothstep(.0,.38,s);
+	float roll_walk=.167*heel-.455*toe*(1.-release)-.24*lift*(1.-smoothstep(.18,.76,s));
+	float push=(.72+.18*run)*toe*(1.-smoothstep(.10,.74,s));
+	float roll_run=(.077-.044*run)*heel-push-.17*lift*(1.-smoothstep(.24,.68,s));
+	float rocker=mix(roll_walk,roll_run,flight);
 	return vec3(reach,up,rocker);
+}
+// The sole pivots around the toe through push-off. Release before the
+// boot swings through. Use the same ankle origin at both detail levels.
+vec2 sole_roll(float pitch0,float r,float support) {
+	float radius=pitch0<0.?.204:-.092;
+	float planted=1.-smoothstep(support,support+.19,r)+smoothstep(.88,1.,r);
+	float sn=sin(pitch0),cs=cos(pitch0);
+	return vec2((radius*(1.-cs)-.102*sn)*planted,.006+.102*cs-radius*sn);
 }
 
 // Both detail levels use the same sequence. Custom stances (wall, vault,
@@ -48,8 +74,8 @@ float kneel_reach(float sit,float back) {
 // At the start of a sidestep the sights may still be turning. Shorten
 // the inside step as it closes and stagger the boots fore and aft, so
 // neither foot passes through the other shin as the walk takes over.
-vec2 step_clearance(vec2 place,float side) {
-	float inside=max(.0,.132-side*place.y);
+vec2 step_clearance(vec2 place,float side,float narrow) {
+	float inside=max(.0,.132-.046*narrow-side*place.y);
 	float shorten=inside*inside/(inside+.045);
 	return vec2(place.x-side*min(.084,.48*shorten),place.y+side*shorten);
 }
@@ -90,8 +116,8 @@ vec3 planted_palm(float side,vec4 move0) {
 	return vec3(mix(.725+.158*move0.y,.568,move0.z),.069,side*(.361+.053*move0.z));
 }
 vec3 carry_stride(float phase,float run,float style) {
-	float swing=cos(phase-.51)*run;
-	return vec3(-.028*run-.042*swing,(.059+.037*style)*run+.025*sin(phase*2.-.83)*run,-.061*swing);
+	float swing=cos(phase-.46)*run;
+	return vec3(-.042*run-.016*swing,(.085+.037*style)*run,-.031*swing);
 }
 
 // Turn the shoulder girdle about the pitched spine. Turning the entire

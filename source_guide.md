@@ -363,3 +363,19 @@ done
 - `behavior.gd` 和 `individual_move.gd` 为每名士兵短时记录最近两处走不通的落点。同一面墙的相邻编号若落在同一人所占的范围内，也会暂时跳过。重新选路时优先找能挡住来火的掩体。持续进攻且获准前进的队员找不到空位时，可以先走一段不超过 5 米的通路再找。该步不计作掩体，且仍受压制、接敌距离和队形限制。
 - `area_order.gd` 在行进路线受阻时就地更新拐点，验证整段地面和墙角的净空后才抄近路。
 - 双方各按四个方向运行 `maneuver_test.gd`。共 88 项检查，包括途中新增伤员、空地继续前进、驻守队员与狭窄通道、连排占位、旧拐点和墙角。运行命令见上一节。
+
+## 0.92.0　持枪奔跑
+
+- 美军步枪手和德军机枪手共用一套按实际位移推进的步态。步长、步频、单位移动速度和地图数据保持原值。真人参考只用于观察，未导入动捕、照片或视频素材。
+- `footing.gd` 和 `locomotion.gdshaderinc` 以两次同脚触地为一个周期。跑步时落脚更靠近髋部，脚尖支撑后抬起脚跟。腾空末段小腿逐渐展开，落脚后再锁定地面。改动两处曲线时须同步复测。
+- `motion.gdshader` 与 `distant_motion.gdshader` 共用靴底支点和骨盆起伏。持枪手随同一把枪运动，肘部吸收身体起伏。`shot_pose.gd` 根据移动速度和承重阶段衔接卧姿起跑，不写回行动指令。
+- `ragdoll.gd` 按中弹瞬间的步态计算脚踝位置和髋部垂直速度。脚跟已离地、脚尖仍在支撑时，脚踝高度会高估脚底的腾空量，因此改用鞋底离地距离计算释放速度。
+- 在仓库根目录执行 `godot --headless --path game --script "$PWD/running_test.gd"`。检查触地和离地的速度连续性、靴底支点、足尖离地量、膝盖伸展范围及卧姿起跑。换用 `footing_test.gd` 可检查步频和落脚误差。`ragdoll_test.gd` 分别检查身体和掉落武器碰到沙袋。
+
+### 真人动作参考
+
+- [慢镜头中的脚掌支撑与脚跟离地](https://commons.wikimedia.org/wiki/File:Running_form.ogv)
+- [跑步的支撑和腾空阶段](https://www.physio-pedia.com/Running_Biomechanics)
+- [二战战地照片中的负重前倾](https://commons.wikimedia.org/wiki/File:A_Marine_dashes_through_Japanese_machine_gun_fire_while_crossing_a_draw,_called_Death_Valley_by_the_men_fighting_there_HD-SN-99-02888.jpg)
+- [携带机枪的跑步姿势](https://commons.wikimedia.org/wiki/File:U.S._Army_Sgt._Ethan_Hall,_with_the_2nd_Brigade,_25th_Infantry_Division,_moves_toward_the_firing_line_with_an_M249_light_machine_gun_during_an_international_machine_gun_shooting_match_at_the_2012_Australian_Army_120509-F-MQ656-339.jpg)
+- [训练时双手持枪跑动](https://commons.wikimedia.org/wiki/File:15th_MEU_Marines_train_in_combined_arms_training_141217-M-ST621-420.jpg)

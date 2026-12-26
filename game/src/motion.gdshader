@@ -314,6 +314,7 @@ void vertex(){
 	// causes loading, extension and push-off with a short flight on runs.
 	float support=gait_support(run);
 	float swing_phase=phase-PI*support;
+	float flight=gait_flight(run);
 	float load=cos(swing_phase);
 	float favour=sore*speed*smoothstep(-.38,.79,falling_side*load);
 	float pant_guard=sore*(.78+.22*sin(breath_phase));
@@ -340,6 +341,7 @@ void vertex(){
 	float travel=speed*(1.-prone)*(1.-.93*(sit-underfoot))*(1.-pivot);
 	float running=run*travel;
 	float sprint=running*free_base*(1.-aim)*(1.-handling);
+	float dash=flight*travel*free_base*(1.-aim)*(1.-handling);
 	float gather_leg=knee_bend*free_base*(1.-transfer.w);
 	float stance_load=transfer.x*gather_leg*(smoothstep(.21,.64,sit)*2.-1.);
 	float gathered=aim*(1.-prone)*(1.-down)*(1.-work);
@@ -353,10 +355,9 @@ void vertex(){
 	float reach_swing=cos(phase-.15)*travel;
 	float weight=(.047-.023*run)*travel*load+.024*calm*sin(t*.97)+.021*slide-.02*swivel;
 	// Double-support rise in a walk, suspension and landing in a run.
-	float bob=travel*mix(.022*cos(swing_phase*2.+.05),-.029*cos(2.*swing_phase+.17),run);
+	float bob=travel*gait_rise(swing_phase,flight,run);
 	bob*=1.-.49*walk_focus;
-	bob-=.016*sprint*cos(2.*swing_phase-.21);
-	float landing=travel*smoothstep(.08,.97,cos(2.*swing_phase+.17));
+	float landing=travel*smoothstep(.08,.97,cos(2.*swing_phase+.17+.32*flight));
 	float compression=(.018+.015*run)*travel+.013*landing+.023*abs(swivel);
 	weight+=.079*shift+.046*tuck+.052*bank+.055*knee_bend*(1.-align_body)*(1.-free_base);
 	weight+=.077*stance_load+.022*transfer.x*sit*(1.-prone);
@@ -384,6 +385,7 @@ void vertex(){
 	hip_y-=.047*knee_brake+.026*sitting_load;
 	hip_y+=.034*catch_arm+.019*clutch+.017*effort_lift;
 	float fore=-.044*sit-.043*low-.044*job+.052*push-.072*stop_load;
+	fore+=dash*(.012-.012*sin(2.*swing_phase+.29));
 	fore-=.158*low_rest;
 	fore+=.047*back_step-.039*walk_focus;
 	fore+=knee_bend*(.028+.115*rising)+.129*gather-.031*crawl*sin(phase*2.);
@@ -416,7 +418,10 @@ void vertex(){
 	torso_angle+=.025*cycle_lean+.038*accent-.41*job*(.69+.31*labor);
 	torso_angle-=align_body*(.11-.055*sit)+.004*poise;
 	if(porter)torso_angle=mix(torso_angle,-.04-.37*sit,work);
-	torso_angle-=.147*gather_leg+.106*underfoot+(.047+.062*seed)*sprint;
+	torso_angle-=.147*gather_leg+.106*underfoot+(.053+.062*seed)*sprint;
+	// The load comes forward after impact. Let the chest follow the
+	// pelvis with a delay instead of rotating the rifle with the knees.
+	torso_angle-=dash*(.046*(1.-low)+.027*cos(2.*swing_phase-.28));
 	torso_angle=mix(torso_angle,-1.322+.038*crawl*cos(phase*2.),trunk);
 	torso_angle+=gather*(.062*(1.-dive)+.117*transfer.z-.114*dive);
 	torso_angle+=.124*buckle*(1.-travel_in)-.169*curve*(1.-already_low);
@@ -438,13 +443,13 @@ void vertex(){
 	yaw+=align_body*(1.-.84*prone)*(.173+.086*seed+.022*accent)+.006*poise;
 	// A planted sole drives the pelvis. Carry only part of that rotation
 	// through the chest, keeping both wrists on the same animated frame.
-	yaw+=.071*sprint*cos(phase-.35)+.095*brace_arm;
+	yaw+=.028*sprint*cos(phase-.35)+.095*brace_arm;
 	yaw-=walk_focus*(.086*reach_swing+.097*slide);
 	torso_angle+=walk_focus*(.091*run+.048*landing)+.068*back_step;
 	if(porter)yaw*=.26;
 	float tilt_body=.085*swivel-.042*load*travel+.022*slide+.135*tuck+.05*shift;
 	tilt_body+=walk_focus*(.038*load-.046*slide)+.034*back_step*load;
-	tilt_body+=.055*stance_load-.051*brace_arm-.026*sprint*load;
+	tilt_body+=.055*stance_load-.051*brace_arm+.012*sprint*load;
 	tilt_body+=.175*bank+.152*crawl*crawl_wave-.12*palm+.029*stop_load;
 	yaw+=.431*glance_turn+falling_side*.167*brace_hit+tend*(.082-.164*assist_change);
 	yaw+=.153*checking-.11*falling_side*favour;
@@ -564,7 +569,8 @@ void vertex(){
 		// foot remains fixed when the step amplitude drops during braking.
 		float hop=(side>.0?step_data.g:step_data.b)*pivot;
 		settle*=1.-pivot;
-		float toe_yaw=mix(.096*side+slide*.22+swivel*.17,anchor.b*(255./127.)-1.,lock);
+		float narrow=flight*max(.0,forward)*(1.-gathered);
+		float toe_yaw=mix((.096-.052*narrow)*side+slide*.22+swivel*.17,anchor.b*(255./127.)-1.,lock);
 		float foot_tilt=gait.z*settle;
 		raise*=1.-.29*walk_focus-.22*crossing;
 		foot_tilt*=1.-.47*crossing-1.42*back_step;
@@ -572,15 +578,13 @@ void vertex(){
 		vec2 axis=vec2(cos(toe_yaw),sin(toe_yaw));
 		vec2 travel_dir=vec2(forward,slide);
 		travel_dir/=max(1.,length(travel_dir));
-		vec2 place=mix(vec2(-.085*side,side*.138),advance*travel_dir+vec2(-.069*side*side_base,side*(.138+.052*low+.074*side_base)),settle);
+		vec2 place=mix(vec2(-.085*side,side*.138),advance*travel_dir+vec2(-.069*side*side_base,side*(gait_lane(low,narrow)+.074*side_base)),settle);
 		place=mix(place,goal,lock);
-		place=step_clearance(place,side);
+		place=step_clearance(place,side,narrow);
 		// Rotate the sole *around* the contact edge rather than the ankle.
-		float radius=foot_tilt<0.?.204:-.092;
-		float planted=1.-smoothstep(support,support+.19,r)+smoothstep(.88,1.,r);
-		place+=axis*(radius*(1.-cos(foot_tilt))-.102*sin(foot_tilt))*planted;
-		float sample_h=.006+.102*cos(foot_tilt)-radius*sin(foot_tilt);
-		vec3 foot=vec3(place.x,sample_h+raise*settle+.074*hop,place.y);
+		vec2 rocker=sole_roll(foot_tilt,r,support);
+		place+=axis*rocker.x;
+		vec3 foot=vec3(place.x,rocker.y+raise*settle+.074*hop,place.y);
 		float rear=side<0.?1.:0.;
 		float back=trailing_boot(side,transfer);
 		float free_foot=1.-smoothstep(.0,.49,feet.x)*living;
@@ -656,7 +660,7 @@ void vertex(){
 		foot.z+=side*(.109*weak_leg*same_side*prone+.089*slack*slide0*trail_leg);
 		foot_tilt=mix(foot_tilt,mix(1.237,-1.84,forward_fall)+.14*side,slide0);
 		foot=mix(foot,vec3(-fall_dir*(.741-.05*side),.103,side*.206),trail_body);
-		vec3 pelvis=hip+vec3((.053+.026*sprint)*side*reach_swing-.041*side*crawl*twist_crawl,-.014*side*load*travel,.109*side);
+		vec3 pelvis=hip+vec3((.053-.018*dash)*side*reach_swing-.041*side*crawl*twist_crawl,-.014*side*load*travel,.109*side);
 		pelvis.x-=side*crossing*(.048+.035*reach_swing);
 		pelvis.z+=.023*crossing*load;
 		pelvis.y+=.073*side_roll*(1.-2.*trail_leg);
@@ -716,7 +720,7 @@ void vertex(){
 		nod+=-.176*reply+.055*attention.w-.048*squeeze_body-.083*brake*upright;
 		float level=(.71+.11*aim+.165*prone)*(-torso_angle)*(1.-down)+nod;
 		level-=.036*landing+.032*push-.044*trail.w+.065*gather;
-		level+=.043*sprint*cos(2.*swing_phase-.55)-.074*gather_leg;
+		level+=.019*sprint*cos(2.*swing_phase-.55)-.074*gather_leg;
 		look-=.086*reach_swing+.09*bank;
 		vec3 base=SKULL_PIVOT;
 		// Blend toward the same line of attention in standing and kneeling.
@@ -857,7 +861,8 @@ void vertex(){
 		yaw0-=.36*close_in+.13*low_rest;
 		pitch0+=.207*close_in-.296*low_rest;
 		yaw0-=(.195+.096*seed-.044*heft)*sprint;
-		pitch0+=sprint*(.182+.084*weight_lag-.058*sway);
+		pitch0+=sprint*(.201-.009*weight_lag-.024*sway);
+		pitch0-=dash*(.032*side_wave+.031*sin(t*2.));
 		float lift_arc=sin(PI*aim);
 		vec3 approach=vec3(.284,1.211+.102*sit+.058*short_form,.124);
 		vec3 held=focus_at+axis_frame*vec3(-.029*kick+.008*recovery,.002*poise-.004*heft,0.);
@@ -868,6 +873,8 @@ void vertex(){
 		holder=mix(holder,center+chest*vec3(.179,.333,.216),jump);
 		vec3 lift_path=vec3(.064*lift_arc-.016*seat,.024*lift_arc-.009*seat,.025*lift_arc);
 		holder+=vec3(-.034*sway+.038*stop_load-.027*push,.016*weight_lag+.019*surge-.014*landing,.03*bank-.033*sway)*free_arm;
+		// Elbows absorb the impact while both grips stay on one rigid rifle.
+		holder.y+=dash*(.018*cos(2.*swing_phase+.42)-.016*weight_lag+.014*landing);
 
 		float elbow_r=fract(phase/TWOPI);
 		float arm_pull=pull_stroke(elbow_r)*speed;
@@ -1263,7 +1270,7 @@ void vertex(){
 		float pack=(1.-smoothstep(-.215,-.146,p.x))*smoothstep(.91,1.08,p.y);
 		float trail_load=sin(2.*swing_phase-.89)*travel;
 		float settle_lag=follow.x-(push-stop_load);
-		p.y+=pack*((.017+.027*run)*trail_load+.026*landing-.027*settle_lag+.037*change+.023*crawl*twist_crawl);
+		p.y+=pack*((.017+.005*run)*trail_load+.016*landing-.027*settle_lag+.037*change+.023*crawl*twist_crawl);
 		p.z-=pack*(.059*follow.y+.038*travel*cos(phase-.63)+.022*tuck+.04*bank-.033*crawl*crawl_wave);
 		p.x+=pack*(.032*settle_lag+.017*trail_load-.019*stop_load);
 		// Keep the lower coat with the hip turn, easing into the chest.

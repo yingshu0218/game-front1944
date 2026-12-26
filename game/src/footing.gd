@@ -18,6 +18,42 @@ static func stride_span(run:float,low:float)->float:
 static func contact_fraction(run:float)->float:
 	return .615/(1.+1.08*run)
 
+static func flight(run:float)->float:
+	return smoothstep(.16,.56,run)
+
+static func lane(low:float,narrow:float)->float:
+	return .138+.052*low-(.046+.023*low)*narrow
+
+# Counterpart of gait_step in locomotion.gdshaderinc. Only a fall needs
+# CPU joint samples, including the next sample for the free leg's velocity.
+static func track(r:float,run:float,span:float,style:float)->Vector3:
+	var support=contact_fraction(run)
+	var air=flight(run)
+	var s=clampf((r-support)/(1.-support),.0,1.)
+	var v=1.-s
+	var arc=s*v
+	var lift=16.*arc*arc
+	var reach=span*(support*(.5-.167*air)-r+s*s*(3.-2.*s))
+	reach-=span*(1.-support)*arc*s*s*(1.-s*s)*(1.-air)
+	var walk_up=(.057+.134*run)*(1.+.84*(1.-2.*s))*(.96+.07*style)
+	var heel_up=(.114+.184*run)*(.90+.20*style)*2.85*v*v+.023
+	var up=lift*lerpf(walk_up,heel_up,air)
+	up+=air*(.041+.041*run)*smoothstep(.27,.64,s)*(1.-smoothstep(.76,1.,s))
+	reach-=air*(.040+.060*run)*lift*smoothstep(.16,.76,s)
+	var heel=1.-smoothstep(.0,.095,r)+smoothstep(.74,.93,s)
+	var toe=smoothstep(support*lerpf(.70,.49,air),support,r)
+	var roll_walk=.167*heel-.455*toe*(1.-smoothstep(.0,.38,s))-.24*lift*(1.-smoothstep(.18,.76,s))
+	var push=(.72+.18*run)*toe*(1.-smoothstep(.10,.74,s))
+	var roll_run=(.077-.044*run)*heel-push-.17*lift*(1.-smoothstep(.24,.68,s))
+	return Vector3(reach,up,lerpf(roll_walk,roll_run,air))
+
+static func sole_roll(pitch:float,r:float,support:float)->Vector2:
+	var radius=.204 if pitch<.0 else -.092
+	var planted=1.-smoothstep(support,support+.19,r)+smoothstep(.88,1.,r)
+	var sn=sin(pitch)
+	var cs=cos(pitch)
+	return Vector2((radius*(1.-cs)-.102*sn)*planted,.006+.102*cs-radius*sn)
+
 static func compact_span(m,span:float) -> float:
 	var cross_weight=absf(m.walking.z)
 	var rear=maxf(.0,-m.load_pose.w)
@@ -35,11 +71,13 @@ static func landing(m,side:int,span:float,support:float,heading:float,travel:Vec
 	var center=m.at.lerp(m.prev,part)
 	var yaw=lerp_angle(heading,m.old_heading,part)
 	var spread=gather(m)*absf(m.walking.z)
-	var width=.138+.052*m.motion.z+.074*spread
-	var step=travel*(span*support*.5)
+	var air=flight(m.walking.y)
+	var narrow=air*maxf(.0,travel.dot(Vector2.from_angle(heading)))*(1.-gather(m))
+	var width=lane(m.motion.z,narrow)+.074*spread
+	var step=travel*(span*support*(.5-.167*air))
 	var reach=Vector2(-.069*side*spread,side*width).rotated(yaw)
 	var place=center+(step+reach)*WIDTH
-	var angle=yaw+.096*side+clampf(angle_difference(yaw,travel.angle()),-.25,.25)*.46
+	var angle=yaw+(.096-.052*narrow)*side+clampf(angle_difference(yaw,travel.angle()),-.25,.25)*.46
 	return Vector4(place.x,place.y,angle,float(key))
 
 static func update(m,pace:float,turn:float,movement:Vector2,span:float,active:bool,alert:bool):
@@ -72,7 +110,8 @@ static func anchor(plant:Vector4,phase:float,side:int,run:float,at:Vector2,yaw:f
 	if r<-.10 or r>support+.14:return Vector4.ZERO
 	var toe=(Vector2(plant.x,plant.y)-at).rotated(-yaw)/width
 	var twist=angle_difference(yaw,plant.z)
-	var w=smoothstep(-.088,.0,r)*(1.-smoothstep(support,support+.128-.045*run,r))
+	# Don't pull the incoming shin straight before the boot has descended.
+	var w=smoothstep(-.088+.054*flight(run),.0,r)*(1.-smoothstep(support,support+.128-.045*run,r))
 	w*=1.-smoothstep(.48,.65,toe.length())
 	w*=1.-smoothstep(.39,.94,absf(twist))
 	return Vector4(clampf(toe.x,-.74,.74),clampf(toe.y,-.74,.74),clampf(twist,-1.,1.),w)

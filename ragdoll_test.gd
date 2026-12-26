@@ -128,9 +128,11 @@ func field():
 	var trench=hit(9,Vector2(-30.69,-19.6),Vector2.ZERO,Vector2(.554,.0),3,PI)
 	settle(trench)
 	assert(trench.body.x[Body.PELVIS].y<.0)
-	var bags=hit(10,Vector2(-28.69,-10.3),Vector2.ZERO,Vector2(.554,.0),3,PI)
+	# The standard firing slot leaves enough clearance that only the loose
+	# rifle can reach the bags. Check a falling limb at the lip separately.
+	var bags=hit(10,Vector2(-29.10,-10.3),Vector2.ZERO,Vector2(.554,.0),3,PI)
 	settle(bags)
-	assert(bags.body.obstacle_contacts>0 and bags.body.x[Body.PELVIS].y>.0)
+	assert(bags.body.obstacle_mask&((1<<Body.STOCK)-1) and bags.body.x[Body.PELVIS].y>.0)
 	var soldier=hit(11,P,run,Vector2.ZERO,2)
 	var before=s.tick
 	var rng=s.rng.state
@@ -138,6 +140,19 @@ func field():
 	while s.finish_falls(1./60.):pass
 	assert(soldier.body.sleeping and s.tick==before and s.rng.state==rng)
 	print("Physical poses, impulses, solid links, terrain, sleep and final shot PASS. Open %.2f m, wall %.2f m"%[clear,stopped])
+
+func sandbag_weapon():
+	# Reproduce the original shoulder hit independently. The release spin
+	# depends on hit_tick, so it must not depend on prior bodies' sleep times.
+	s=Sim.new()
+	s.start()
+	s.tick=283
+	u=s.groups[0][0]
+	var bags=hit(10,Vector2(-28.69,-10.3),Vector2.ZERO,Vector2(.554,.0),3,PI)
+	settle(bags)
+	assert(bags.body.obstacle_contacts>0 and bags.body.x[Body.PELVIS].y>.0)
+	assert(bags.body.obstacle_mask&(1<<Body.BARREL))
+	print("Released barrel against sandbags PASS")
 
 func pickup():
 	var m=null
@@ -198,5 +213,6 @@ func _initialize():
 	rotated()
 	field()
 	pickup()
+	sandbag_weapon()
 	weapons()
 	quit()
