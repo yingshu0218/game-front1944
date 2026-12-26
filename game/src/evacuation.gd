@@ -40,7 +40,7 @@ static func direction(s,host,p)->Vector2:
 		for other in foe.people:
 			if not s.Coordination.standing(other):continue
 			var d=p.at.distance_squared_to(other.at)
-			if d<best and s.sight.clear(p.at,other.at):
+			if d<best and s.Mind.in_view(p,p.at,other.at) and not s.behavior.Corner.screened(s,other,p.at) and s.sight.clear(p.at,other.at):
 				best=d
 				source=other.at
 	return source
@@ -86,8 +86,8 @@ static func free_place(s,j,helper,p:Vector2)->bool:
 			if m.seat>=0 and s.behavior.spots[m.seat].distance_squared_to(p)<1.17:return false
 	return true
 
-# Follow the friendly line, even when one shot comes from a flank. Each
-# active squad contributes one observed bearing rather than one per man.
+# The front is a friendly formation reference. Distant enemy observations
+# cannot rotate an evacuation that is already underway.
 static func rear_axis(s,host,from:Vector2,source:Vector2)->Vector2:
 	var home=Vector2.LEFT if host.team==0 else Vector2.RIGHT
 	var observed=Vector2.ZERO
@@ -95,7 +95,8 @@ static func rear_axis(s,host,from:Vector2,source:Vector2)->Vector2:
 	for u in s.groups[host.team]:
 		if u.kind!=s.Roster.INF or u.aboard or u.alive<=0:continue
 		groups+=1
-		if u.link.other.is_finite():observed+=u.link.other.direction_to(u.link.center)
+		if u.link.other.is_finite() and u.link.center.distance_squared_to(from)<=16.*16. and s.sight.clear(from,u.link.center):
+			observed+=u.link.other.direction_to(u.link.center)
 	var away=source.direction_to(from)
 	if groups==0 and away!=Vector2.ZERO:return away
 	return (home*2.+observed.normalized()+away*.48).normalized()

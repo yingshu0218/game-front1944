@@ -33,7 +33,8 @@ static func approaching(s,m,pace:float)->bool:
 	return m.at.distance_squared_to(point)<reach*reach and (point-m.at).dot(m.at-m.prev)>=-.02
 
 static func choose(s,u,m,pace:float)->int:
-	var alert=u.contact or u.alert>s.tick or m.sense.focus(s.tick).is_finite()
+	# A general alarm can change the carry without identifying a target.
+	var alert=m.mind.aware(m,s.tick) or (u.contact and u.last_caller<0) or (m.decision.order in [s.Orders.CONTACT,s.Orders.COVER] and m.decision.heard<=s.tick and u.alert>s.tick)
 	var target=m.mark>=0 or m.watching>=0 or m.tracking_step
 	var close=m.movement.approach
 	var entering=close.choice==close.ENTER and close.start>=0
@@ -43,7 +44,7 @@ static func choose(s,u,m,pace:float)->int:
 	# Protect the muzzle while squeezing through a gap or changing cover.
 	# Once there is room, approach the last steps with the weapon forward.
 	if tight or danger:return RUSH
-	if entering or (alert and (approaching(s,m,pace) or (m.impulse.y>.45 and pace<2.1))):return READY
+	if entering or ((alert or crossing) and (approaching(s,m,pace) or (m.impulse.y>.45 and pace<2.1))):return READY
 	if crossing and pace>2.65:return RUSH
 	if target or m.relay_role==Relay.SUPPORT:return READY
 	if m.carry_choice==READY and s.tick<m.carry_until:return READY

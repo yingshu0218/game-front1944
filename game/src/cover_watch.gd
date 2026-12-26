@@ -107,11 +107,14 @@ func adjust(s,u,m,focus:Vector2)->bool:
 	if b.Corner.withdrawing(s,m) or m.ammo<=0 or m.hand or m.job or m.avoiding() or m.pressure.value>=s.Suppression.ALERT:return false
 	var opening=crowded(s,u,m)
 	if support and (not opening or s.tick<u.spread.next_support or not m.movement.backed(s,u,m,focus)):return false
-	if not opening and (not checking or m.rise>.26 or s.tick>=pause_until or not u.path.is_empty() or committed(s,m)):return false
+	var obstructed=not opening and not committed(s,m) and m.sense.needs_lane(s,u,m)
+	if obstructed:
+		focus=m.sense.obstruction
+	elif not opening and (not checking or m.rise>.26 or s.tick>=pause_until or not u.path.is_empty() or committed(s,m)):return false
 	if m.at.distance_squared_to(focus)>s.Gear.REACH[m.kit]**2 or not b.screens(m.seat,m.at,focus):return false
 	checking=false
 	next_move=s.tick+(5 if temporary and opening else 13)
-	if not opening and lane(s,m.at,focus,m.seat):return false
+	if not opening and not obstructed and lane(s,m.at,focus,m.seat):return false
 	var face=b.windows[m.seat].front
 	var radius=m.collision_radius()
 	var x=(m.at-face.center).dot(face.along)
@@ -142,6 +145,7 @@ func adjust(s,u,m,focus:Vector2)->bool:
 			var d=absf(y-x)
 			if (not widen and d<.72) or d>=best:continue
 			var p=face.center+face.along*y
+			if obstructed and not s.Assault.Command.clear_lane(s,u,m,p,INF,focus):continue
 			if not safe_slide(s,u,m,focus,id,p,radius,gap):continue
 			slot=id
 			best=d

@@ -54,7 +54,7 @@ func reorient(s,u,m,origin:Vector2,reach:float)->int:
 		if contacts.masked(s,m,tag):continue
 		var p=contacts.point(s,u.team,tag,origin)
 		if not p.is_finite() or p.distance_to(sector)>=best:continue
-		if not contacts.legal(s,origin,p,reach) or not s.behavior.faces(m,p):continue
+		if not s.Mind.in_view(m,origin,p) or not contacts.legal(s,origin,p,reach) or not s.behavior.faces(m,p):continue
 		if not s.Assault.Command.channel(s,origin,p,m.seat) or not s.Assault.Command.clear_lane(s,u,m,origin,INF,p):continue
 		pick=tag
 		best=p.distance_to(sector)

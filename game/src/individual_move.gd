@@ -100,7 +100,7 @@ func backtrack_cost(s,u,m,p:Vector2)->float:
 static func crossfire(s,u,m,primary:Vector2)->Vector2:
 	if not primary.is_finite() or not s.Default.attacking(u):return Vector2.INF
 	var forward=m.at.direction_to(primary)
-	for point in [m.rival_pos,m.aim_at,u.link.other,u.last_focus if s.tick-u.last_shot<=18 else Vector2.INF]:
+	for point in [m.rival_pos,m.aim_at,m.mind.bearing(m,s.tick),m.fired_at if m.fired>=0 and s.tick-m.fired<=18 else Vector2.INF]:
 		if not point.is_finite() or point.distance_squared_to(primary)<64.:continue
 		if forward.dot(m.at.direction_to(point))>.94:continue
 		if s.sight.clear(m.at,point):return point
@@ -229,7 +229,7 @@ func move_up(s,u,m)->bool:
 	var lead=(m.at-u.pos).dot(axis)
 	# A rifleman still abreast of a moving line keeps covering it.
 	# Take the initiative only when left behind or progress has stopped.
-	if lead>4. or (lead> -4. and u.alive>1 and (u.relay.active or s.tick-u.mission.plan_state.gained<35)):return false
+	if lead>4. or (lead> -4.+m.mind.advance_bias*1.5 and u.alive>1 and (u.relay.active or s.tick-u.mission.plan_state.gained<35)):return false
 	m.recheck=s.tick+5+m.identity%4
 	var focus=s.behavior.cover_focus(s,u,m)
 	var support=focus.is_finite() and backed(s,u,m,focus)
@@ -267,7 +267,7 @@ func wait_for_gap(s,u,m,goal:Vector2,sheltered:bool)->bool:
 		return true
 	if sheltered and not close and m.at.distance_squared_to(goal)<4.*4.:return false
 	if backed(s,u,m,focus):return false
-	var delay=3.+(1.-m.decision.initiative)*5.+(1.-m.energy)*3.+m.pressure.value*.06
+	var delay=3.-1.8*m.mind.advance_bias+(1.-m.decision.initiative)*5.+(1.-m.energy)*3.+m.pressure.value*.06
 	if not sheltered:delay+=4.
 	if close:delay+=3.
 	if risk(s.tick,m.at,goal)>1.:delay+=3.

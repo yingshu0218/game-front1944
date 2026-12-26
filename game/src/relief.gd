@@ -338,15 +338,17 @@ func new_fire(s,j,m)->Vector2:
 	# Once that warning has expired, ask the closest squad in contact for
 	# a current bearing. Do not discard a real threat just because we wait.
 	if j.waiting>=9 and j.waiting%9==0 and s.tick>=m.notice_until+9:
-		var best=INF
-		var contact=Vector2.INF
+		var contact=m.mind.bearing(m,s.tick)
+		if contact.is_finite() and contact.distance_squared_to(j.center)>1.:return contact
+		# Ask a member close enough to reply. Use the report only to
+		# orient the drag, never to aim or to authorise an unsafe drop.
 		for u in s.groups[j.squad.team]:
-			if u.kind!=s.Roster.INF or u.alive<=0 or u.aboard or not u.link.other.is_finite():continue
-			var d=u.link.center.distance_squared_to(j.center)
-			if d<best and u.link.other.distance_squared_to(j.center)>1.:
-				best=d
-				contact=u.link.other
-		if contact.is_finite():return contact
+			if u.aboard or u.kind!=s.Roster.INF or not u.link.other.is_finite() or u.link.other.distance_squared_to(j.center)<=1.:continue
+			for buddy in u.people:
+				if not s.Coordination.standing(buddy) or buddy.pressure.pinned:continue
+				if buddy.at.distance_squared_to(m.at)>s.Tactics.REPORT_RANGE**2 or not s.sight.clear(m.at,buddy.at):continue
+				if buddy.rival_pos.is_finite():return buddy.rival_pos
+				if s.Mind.in_view(buddy,buddy.at,u.link.other) and s.sight.clear(buddy.at,u.link.other):return u.link.other
 	return j.source
 
 func ready_to_lower(s,j,source:Vector2)->bool:

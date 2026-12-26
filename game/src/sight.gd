@@ -12,9 +12,11 @@ class House:
 	var inverse:Transform3D
 	var angle:float
 	var center:Vector2
+	var radius:float
 
 	func _init(r:Rect2,yaw:float):
 		center=r.get_center()
+		radius=r.size.length()*.5
 		angle=yaw
 		var pivot=Vector3(center.x,0.,center.y)
 		var basis=Basis(Vector3.UP,-angle)
@@ -99,4 +101,47 @@ func outline(a:Vector2,r:float)->PackedVector2Array:
 		if absf(vec.y)>.00001:length=minf(length,(signf(vec.y)*108.-a.y)/vec.y)
 		var edge=clip(a,a+vec*maxf(0.,length))
 		if result.is_empty() or result[-1].distance_squared_to(edge)>.0005:result.append(edge)
+	return result
+
+# Only the one-metre terrain overlay uses this sampled fan. For each house
+# the projected bounding circle gives a small contiguous run of ray indices.
+# Intersect those rays against the actual rotated rectangle. No broad
+# query, sort or world-space ray traversal is needed for each angle.
+const RESOLUTION=160
+const BINS=float(RESOLUTION)/TAU
+var vectors:=PackedVector2Array()
+
+func fan(a:Vector2,r:float,heading:float,outer:float,inner:float)->PackedVector2Array:
+	if vectors.is_empty():
+		for i in RESOLUTION:vectors.append(Vector2.from_angle(i/BINS))
+	var front=Vector2.from_angle(heading)
+	var result=PackedVector2Array()
+	result.resize(RESOLUTION)
+	for i in RESOLUTION:
+		var vec=vectors[i]
+		var dot=front.dot(vec)
+		var d=r if dot>=outer else (minf(25.,r) if dot>=inner else 8.)
+		result[i]=a+vec*d
+	var origin=Vector3(a.x,0.,a.y)
+	for box:House in hulls:
+		var delta=box.center-a
+		var distance=delta.length()
+		if distance>r+box.radius:continue
+		if distance>25.+box.radius and front.dot(delta)<outer*distance-box.radius*1.6:continue
+		var left=0
+		var end=RESOLUTION
+		if distance>box.radius:
+			var mid=delta.angle()*BINS
+			var width=asin(box.radius/distance)*BINS
+			left=ceili(mid-width)
+			end=floori(mid+width)+1
+		var eye=box.inverse*origin
+		if box.local.has_point(eye):return PackedVector2Array()
+		for j in range(left,end):
+			var k=posmod(j,RESOLUTION)
+			var q=result[k]
+			var hit=box.local.intersects_segment(eye,box.inverse*Vector3(q.x,0.,q.y))
+			if hit!=null:
+				var p=box.world*hit
+				result[k]=Vector2(p.x,p.z)
 	return result

@@ -144,18 +144,22 @@ func fleck(at:Vector2,axis:Vector2,span:float,stamp:float,key:float):
 
 # Advance once per simulation tick even when several are drawn together.
 # Never use zoom, redraws or a random combat roll to create a trace.
-func bleeding_step(s,first:int=0):
+func bleeding_step(s,first:int=0,vision=null):
 	if s.tick==last_step:return
 	last_step=s.tick
 	for i in range(first,s.events.size()):
 		var e=s.events[i]
 		if e[0]=="drop":
+			if vision and vision.enabled and not vision.visible_at(s,e[1]):continue
 			ground_mark(e)
 			trails.erase(e[2])
 			if pools.has(e[2]):pools[e[2]].anchor=Vector2.INF
 	for u in s.units:
 		for m in u.people:
 			if not m.bleeding and not pools.has(m.identity) and not trails.has(m.identity):continue
+			if vision and not vision.sees(u.team,m):
+				trails.erase(m.identity)
+				continue
 			bleed(m,s.tick,s.STEP)
 
 func bleed(m,tick:int,step:float):

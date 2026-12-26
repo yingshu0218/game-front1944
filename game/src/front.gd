@@ -7,6 +7,7 @@ var camera=Camera3D.new()
 var sun=DirectionalLight3D.new()
 var env=Environment.new()
 var ranks=Ranks.new()
+var vision=preload("res://src/field_vision.gd").new()
 var bursts=preload("res://src/battle_fx.gd").new()
 var cutaways=[]
 var closeup=false
@@ -286,7 +287,21 @@ func make_box(parent,pos,sz,hex):
 	parent.add_child(inst)
 	return inst
 
+func change_side(team:int):
+	# Remove transient visual evidence from the previous point of view.
+	bursts.reset()
+	tracks.reset()
+	for item in puffs:
+		if is_instance_valid(item[0]):item[0].queue_free()
+	puffs.clear()
+	for mark in stains:mark.queue_free()
+	stains.clear()
+	vision.update(model,team,true)
+	sync(saved_alpha)
+
 func reset(s):
+	vision.reset()
+	ranks.vision=vision
 	for c in moving.get_children():c.queue_free()
 	stains.clear()
 	med_signs.clear()

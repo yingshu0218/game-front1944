@@ -13,6 +13,7 @@ enum { WIDE, SQUAD, PERSON, CARE }
 var s
 var f=Front.new()
 var ui=HUD.new()
+var veil=preload("res://src/field_veil.gd").new()
 var menu=true
 var paused=true
 var clean=false
@@ -87,6 +88,7 @@ func _ready():
 	field_audio.setup(self)
 	f.bursts.fire.passing.connect(field_audio.flyby)
 	f.bursts.fire.striking.connect(field_audio.strike)
+	add_child(veil)
 	ui.f=f
 	ui.app=self
 	add_child(ui)
@@ -184,6 +186,11 @@ func silence():
 func render_events(audible=true):
 	if audible:field_audio.render(f,s,sound)
 	for event in s.events:
+		if f.vision.enabled:
+			if event[0]=="shot":
+				var shooter=s.contact_system.actors.get(event[9])
+				if not shooter or not f.vision.sees(s.contact_system.owners[event[9]].team,shooter):continue
+			elif event[0] in ["blast","bounce","impact","drop","aid","cloth"] and not f.vision.visible_at(s,event[1]):continue
 		if event[0]=="shot":
 			f.bursts.remember(f,event,audible and sound)
 		elif event[0]=="blast":
@@ -226,6 +233,7 @@ func prepare():
 	s.start(runner,Match.Opening.DISTANCE)
 	f.direct=Vector2.ZERO
 	f.reset(s)
+	veil.visible=false
 
 func home():
 	runner=SEED
@@ -245,11 +253,13 @@ func play(new_round=false):
 	menu=false
 	paused=false
 	f.menu=false
+	f.vision.update(s,team,true)
 	confirm=""
 	f.focus_height=.94
 	overview()
 	f.set_view(.0)
 	f.sync(1.)
+	veil.refresh(self)
 	cue(ORDER)
 	ui.queue_redraw()
 
@@ -274,7 +284,7 @@ func overview():
 	var west=-38.
 	var east=18.
 	for u in s.units:
-		if u.total()<=0:continue
+		if u.total()<=0 or (f.vision.enabled and u.team!=team):continue
 		var x=u.visible_center(1.).x
 		west=minf(west,x-9.)
 		east=maxf(east,x+9.)
@@ -293,6 +303,9 @@ func choose(group,index,center=false):
 	team=group
 	squad=index
 	s.side=team
+	if not menu and f.vision.team!=team:
+		f.change_side(team)
+		veil.refresh(self)
 	if unit().total()==0:
 		overview()
 		notify_user("本班成员已派出，可在编组里查看" if unit().people.is_empty() else "该单位已退出战斗")
@@ -428,6 +441,7 @@ func seek_care(force=false):
 	var best=null
 	var priority=-1
 	for job in s.relief.jobs:
+		if f.vision.enabled and job.squad.team!=team:continue
 		var weight=8*int(job.squad.kind==Match.Roster.AID)+4*int(job.squad.team==team)
 		if job.phase in [s.Relief.GRIP,s.Relief.PULL,s.Relief.SET_DOWN]:weight+=3
 		elif job.drag or job.bed:weight+=1
@@ -604,6 +618,11 @@ func handle(key):
 			if view==CARE:overview()
 			else:watch_care()
 		"pixel":f.set_pixel_view(not f.pixel_view)
+		"vision":
+			f.vision.outline=not f.vision.outline
+			veil.refresh(self)
+			if f.vision.outline:notify_user("亮边标出所选单位的视野，暗处只保留地形记忆")
+			else:notify_user("显示全队视野，战争迷雾保持开启")
 		"standby":cancel_order()
 		"guard":defend_here()
 		"injury":watch_injury()
@@ -614,7 +633,7 @@ func handle(key):
 				choose(team,int(key[-1]))
 			elif key.begins_with("mark"):
 				var owner=s.contact_system.by_id.get(int(key.substr(4)))
-				if owner:
+				if owner and (not f.vision.enabled or owner.team==team):
 					if individual:overview()
 					choose(owner.team,s.groups[owner.team].find(owner))
 	if key not in ["pause","step","speed"]:cue(CLICK,-14.)
@@ -622,7 +641,8 @@ func handle(key):
 func step_once():
 	var first=s.events.size()
 	s.step()
-	f.bursts.fire.bleeding_step(s,first)
+	f.vision.update(s,team)
+	f.bursts.fire.bleeding_step(s,first,f.vision)
 	if view==CARE:seek_care()
 	elif view==PERSON and f.actor.lost and s.tick>=f.actor.fall+6:watch_person(1)
 	elif view==SQUAD and unit().total()==0:overview()
@@ -631,6 +651,7 @@ func step_once():
 		clean=false
 
 func paint(dt,alpha,camera_delta=-1.):
+	if not menu and f.vision.team!=team:f.change_side(team)
 	field_audio.sync_clock(maxf(.0,(s.tick-1.+alpha)*s.STEP),SPEEDS[speed])
 	render_events()
 	s.events.clear()
@@ -638,6 +659,7 @@ func paint(dt,alpha,camera_delta=-1.):
 	f.saved_alpha=alpha
 	f.set_view(dt if camera_delta<0. else camera_delta)
 	f.sync(alpha)
+	veil.refresh(self)
 	field_audio.advance(f.battle_time,sound)
 	footfalls(alpha)
 
@@ -666,6 +688,7 @@ func _process(delta):
 		f.bursts.fire.sync(f,(s.tick+s.aftermath)*s.STEP)
 	elif paused or confirm!="" or s.winner>=0:
 		f.set_view(dt)
+		veil.refresh(self)
 	else:
 		var advance=dt*SPEEDS[speed]
 		accumulator+=advance
@@ -701,7 +724,7 @@ func keyboard(code):
 	return {KEY_SPACE:"pause",KEY_T:"speed",KEY_PERIOD:"step",KEY_R:"restart",
 		KEY_F3:"squad",KEY_F4:"care",KEY_F9:"hide",KEY_F:"formation",KEY_G:"gear",KEY_X:"person",KEY_C:"cover",KEY_Z:"shots",KEY_TAB:"team",
 		KEY_BRACKETLEFT:"prev",KEY_BRACKETRIGHT:"next",KEY_HOME:"wide",KEY_N:"standby",KEY_H:"guard",KEY_J:"injury",
-		KEY_ENTER:"lens",KEY_B:"objective",KEY_F10:"pixel"}.get(code,"")
+		KEY_ENTER:"lens",KEY_B:"objective",KEY_F10:"pixel",KEY_Y:"vision"}.get(code,"")
 
 func _input(event):
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -731,7 +754,7 @@ func _input(event):
 		var loc=f.ground(event.position)
 		if key.begins_with("mark"):
 			var owner=s.contact_system.by_id.get(int(key.substr(4)))
-			if not owner:return
+			if not owner or (f.vision.enabled and owner.team!=team):return
 			loc=owner.visible_center(f.saved_alpha)
 		assign(loc,false,event.shift_pressed)
 	elif event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
@@ -743,6 +766,7 @@ func _input(event):
 		var member=null
 		var multi=panel.opened or event.shift_pressed
 		for u in s.units:
+			if f.vision.enabled and u.team!=team:continue
 			if multi and (u.team!=team or u.kind!=Match.Roster.INF):continue
 			for m in u.people:
 				if m.lost:continue

@@ -217,13 +217,15 @@ func objective():
 func commands():
 	if app.panel.opened or app.confirm!="" or app.s.winner>=0:return
 	var reserved=[Rect2(0,0,w,80),Rect2(0,h-116,w,116),Rect2(w-473,68,473,52)]
-	reserved.append(Rect2(12,72,582 if not app.individual else 540,128 if not app.individual else 258))
+	reserved.append(Rect2(12,72,582 if not app.individual else 540,128 if not app.individual else 284))
 	if app.paused:reserved.append(Rect2(w*.5-100,77,200,40))
 	if f.zoom>=25.:
 		var post=f.project(app.s.POSTS[0],5.5)-Vector2(0,40)
 		reserved.append(Rect2(post-Vector2(41,20),Vector2(82,40)))
+	if f.vision.enabled:reserved.append(Rect2(w-208,116,194,44))
 	var queue=[]
 	for u in app.s.units:
+		if f.vision.enabled and u.team!=app.team:continue
 		if not u.orders.visible(app.s,u):continue
 		var m=u.people[u.lead]
 		var tip=f.helmet(m)
@@ -280,7 +282,18 @@ func markers():
 		if u.total()==0 or calls.has(u.id):continue
 		var sel=u==app.unit()
 		var col=SIDES[u.team]
-		var anchor=f.project(u.visible_center(f.saved_alpha),2.3)
+		var hostile=f.vision.enabled and u.team!=app.team
+		var point=Vector2.ZERO
+		var known=0
+		if hostile:
+			for m in u.people:
+				if not f.vision.sees(u.team,m) or not Model.Coordination.standing(m):continue
+				known+=1
+				point+=m.visible_at(f.saved_alpha)
+			if not known:continue
+			point/=known
+		else:point=u.visible_center(f.saved_alpha)
+		var anchor=f.project(point,2.3)
 		var card_width=94 if u.detachment else 76
 		var marker=Rect2(roundf(anchor.x)-card_width*.5,roundf(anchor.y)-33,card_width,28)
 		if anchor.x<0 or anchor.x>w or anchor.y<92 or anchor.y>h-95:continue
@@ -292,6 +305,10 @@ func markers():
 		var p=marker.get_center()
 		line(p,anchor,Color(INK,.79),2.)
 		draw_circle(anchor,3.,col)
+		if hostile:
+			box(marker,DEEP,Color(col,.78))
+			mid("发现 %d"%known,p.x,p.y,14,col)
+			continue
 		var hot=hit("mark"+str(u.id),marker)
 		box(marker,HOT if hot else DEEP,PALE if sel else col,2. if sel else 1.)
 		if u.detachment:
@@ -319,8 +336,12 @@ func header():
 		var points=s.score[0] if t==0 else s.age
 		var a=x+18 if t==0 else x+382
 		tx(NAMES[t]+("进攻" if t==0 else "防守"),a,37,16,col,BOLD)
-		tx("%d 人"%s.troops[t],a+72,37,16,IV,BOLD)
-		right(("%d/%d秒"%[int(points),int(Model.HOLD_TIME)]) if t==0 else "%s%d人"%[s.site.TARGET,s.heads[t][0]],a+174,37,13,WEAK)
+		var hidden=f.vision.enabled and app.team!=t
+		if hidden:
+			right("可见 %d 人"%f.vision.count,a+172,37,15,IV,BOLD)
+		else:
+			tx("%d 人"%s.troops[t],a+72,37,16,IV,BOLD)
+			right(("%d/%d秒"%[int(points),int(Model.HOLD_TIME)]) if t==0 else "%s%d人"%[s.site.TARGET,s.heads[t][0]],a+174,37,13,WEAK)
 		box(Rect2(a,58,170,4),Color("3c4b4a"))
 		box(Rect2(a,58,170*clampf(points/(Model.HOLD_TIME if t==0 else Model.FIGHT_TIME),0.,1.),4),col)
 	var contested=s.heads[0][0]>0 and s.heads[1][0]>0
@@ -499,7 +520,7 @@ func readout():
 		text+="    距展开线 %d 米    目标  %s"%[ceili(u.pos.distance_to(u.dest)),s.site.TARGET]
 	else:
 		text="避弹 %d     隐蔽 %d     掩护 %d     前进 %d"%[u.evading,u.sheltered,u.relay.support_count,maxi(0,u.relay.forward_count-u.relay.settled_count)]
-		if is_finite(u.link.gap) and u.alive:text+="     最近敌距 %.0f"%u.link.gap
+		if is_finite(u.link.gap) and u.alive and (not f.vision.enabled or f.vision.count>0):text+="     最近敌距 %.0f"%u.link.gap
 		elif u.alive and s.tick-u.last_shot<24:
 			for m in u.people:
 				if m.fired==u.last_shot and m.last_span>.0:
@@ -520,12 +541,14 @@ func readout():
 	if app.view==app.CARE:squad=app.current_job.squad if app.current_job else s.groups[app.team][3]
 	var report=Pressure.group(squad) if not person else null
 	var show_pressure=Pressure.active(person) if person else report.count>0
-	var extra=36 if show_pressure else 0
+	var thought=person.mind.explanation(s,u,person) if person else ""
+	var extra=(36 if show_pressure else 0)+(26 if not thought.is_empty() else 0)
 	if app.individual or show_pressure:width=maxf(width,385.)
 	box(Rect2(23,78,width,(164 if armed else 73)+extra),DEEP,LINE)
 	tx(head,40,100,17,PALE,BOLD)
 	tx(text,40,128,16,IV)
 	if show_pressure:pressure_row(width,person,report)
+	if not thought.is_empty():tx("判断　"+thought,40,132+extra,14,STABLE)
 	if app.individual:
 		if armed:equipment(f.actor,145+extra)
 		var row=(246 if armed else 155)+extra
@@ -538,9 +561,16 @@ func readout():
 		tab("guard","就地防守 H",Rect2(w-356,76,115,38),Model.Default.guarding(u),false,16)
 	tab("gear","看装备 G",Rect2(w-235,76,103,38),false,false,16)
 	tab("formation","收起 F" if app.panel.opened else "编组 F",Rect2(w-126,76,103,38),app.panel.opened,false,16)
+	if f.vision.enabled and not app.panel.opened:
+		var label="视野范围  Y"
+		if f.vision.outline:label="单兵视野  Y" if person else "班组视野  Y"
+		tab("vision",label,Rect2(w-143,120,120,36),f.vision.outline,false,15)
+		if f.vision.outline and person and Model.Coordination.standing(person):
+			box(Rect2(w-228,120,81,36),DEEP,LINE)
+			mid("%.0f 米"%Model.Mind.radius(person),w-187,138,15,CYAN)
 	app.panel.draw(self)
 	if show_pressure and Rect2(23,146,width,37).has_point(mouse):
-		var at=325 if app.individual else 192
+		var at=351 if app.individual else 192
 		box(Rect2(23,at,422,88),DARK,LINE)
 		tx("近弹、命中和爆炸累积压制，隐蔽后恢复更快。",39,at+17,15,IV)
 		tx("个人达到 35% 时压低姿势，75% 时暂停射击。",39,at+43,15,GOLD)
@@ -574,6 +604,25 @@ func dialog():
 		tab("restart","重开本局",Rect2(x-104,y+107,172,53))
 		tab("new","新一局",Rect2(x+77,y+107,181,53),false,true)
 
+# At close zoom a distant range boundary may be off screen. Indicate the
+# viewing direction at the selected person's feet, preserving the real mask.
+func sight_direction():
+	if not f.vision.enabled or not f.vision.outline or not app.individual or f.zoom>=26.:return
+	var m=f.actor
+	if not Model.Coordination.standing(m):return
+	var p=m.visible_at(f.saved_alpha)
+	var height=app.s.site.ground(p)+.08
+	var direction=m.visible_heading(f.saved_alpha)
+	var sweep=acos(Model.Mind.cone(m,false))
+	var arc=PackedVector2Array()
+	var r=clampf(f.zoom*.14,.83,2.1)
+	for i in 33:
+		arc.append(f.project(p+Vector2.from_angle(direction+sweep*(float(i)/16.-1.))*r,height))
+	var col=Color("78eaff") if app.team==0 else PALE
+	draw_polyline(arc,Color(INK,.64),3.5,true)
+	draw_polyline(arc,col,1.5,true)
+	draw_circle(arc[16],3.4,col)
+
 func _draw():
 	regions.clear()
 	calls.clear()
@@ -586,6 +635,7 @@ func _draw():
 		return
 	if app.clean:return
 	objective()
+	sight_direction()
 	app.panel.highlight(self)
 	commands()
 	markers()

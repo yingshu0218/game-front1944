@@ -235,6 +235,11 @@ func fire_lane():
 		s.contact_system.advance(s,u)
 		s.tick+=1
 	assert(m.mark==-1 and m.blocked_aim.has(target.identity) and m.ammo==ammo-1)
+	s.tick+=16
+	assert(m.sense.needs_lane(s,u,m) and s.contact_system.masked(s,m,target.identity))
+	place(friend,P+Vector2(6.,3.))
+	s.tick+=3
+	assert(not m.sense.needs_lane(s,u,m) and not s.contact_system.masked(s,m,target.identity))
 	print("Crossing medic, muzzle clearance, no banked rounds and persistent obstruction PASS")
 
 func medical():

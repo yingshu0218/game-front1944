@@ -8,13 +8,21 @@ const MAX_GAP_SQ=1.17
 static func guarding(u)->bool:
 	return u.mission!=null and u.mission.defending
 
+# Only a lone sentry can use his unit's last survey unambiguously
+# as his own sighting. Verify that he still has that view.
+static func watch_front(s,u,m)->Vector2:
+	if m.rival_pos.is_finite():return m.rival_pos
+	if u.alive==1 and u.link.other.is_finite() and m.at.distance_squared_to(u.link.other)<=s.Coordination.RELEASE**2:
+		if s.Mind.in_view(m,m.at,u.link.other) and s.sight.clear(m.at,u.link.other):return u.link.other
+	return m.mind.bearing(m,s.tick)
+
 # A far crossing contact alone should not draw a sentry away from
 # a nearer approach observed by his squad. This report is for cover
 # selection only. The shooter still needs his own line of sight.
 static func hold_sector(s,u,m,target:Vector2)->bool:
 	if not m.settled or m.seat<0 or not guarding(u) or not u.auto or not target.is_finite():return false
 	if s.tick<m.notice_until or m.cover_for>=0 or m.cover_mark>=0 or s.Relay.in_burst(s,m):return false
-	var front=u.link.other
+	var front=watch_front(s,u,m)
 	if not front.is_finite() or not u.mission.contains(m.at):return false
 	var gap=m.at.distance_to(target)
 	if gap<=s.Contact.CLOSE or m.at.distance_to(front)+8.>=gap:return false

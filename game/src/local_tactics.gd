@@ -19,6 +19,9 @@ var next_watch:=-1
 var blocked:=-100
 var blocked_since:=-100
 var lane_target:=-1
+var obstruction:=Vector2.INF
+var from_post:=Vector2.INF
+var denied:=-100
 
 func clear_assignment():
 	buddy=-1
@@ -33,6 +36,9 @@ func regroup():
 	next_watch=-1
 	blocked=-100
 	lane_target=-1
+	denied=-100
+	from_post=Vector2.INF
+	obstruction=Vector2.INF
 
 func forget():
 	regroup()
@@ -69,8 +75,7 @@ func observe(s,u,m):
 	if m.observed_at==s.tick-1 and m.aim_at.is_finite() and not m.pressing:
 		remember(m.aim_at,m.observed_at)
 	elif m.rival>=0 and m.rival_pos.is_finite():
-		var delta=m.rival_pos-m.at
-		if delta.length_squared()<81. or Vector2.from_angle(m.heading).dot(delta.normalized())>.28:
+		if s.Mind.in_view(m,m.at,m.rival_pos):
 			var p=s.contact_system.point(s,u.team,m.rival,m.at)
 			if p.is_finite() and s.sight.clear(m.at,p):remember(p,s.tick)
 
@@ -96,7 +101,7 @@ static func can_guard(s,u,m)->bool:
 	if not u.auto or u.waiting or u.aboard or u.retreat>0. or u.entrench>0. or u.order in ["撤回","重整"]:return false
 	if u.mission and (u.mission.direct or u.mission.catch_up):return false
 	if m.decision.heard>s.tick or m.relay_role not in [s.Relay.FREE,s.Relay.SUPPORT]:return false
-	if m.ammo<=0 or m.refill_left or m.cast or m.cover_for>=0 or m.threw+s.Grenades.RECOVER>s.tick:return false
+	if m.mind.resting(s,u,m) or m.ammo<=0 or m.refill_left or m.cast or m.cover_for>=0 or m.threw+s.Grenades.RECOVER>s.tick:return false
 	if m.pressure.value>=s.Suppression.ALERT or m.decision.under_fire(s,m) or not s.Relay.available(m,s.tick):return false
 	if not s.contact_system.eligible(u,m):return false
 	# A volunteer never stops in an open lane. A prone sentry can watch
@@ -137,6 +142,7 @@ static func pair(s,u,requests,taken):
 			var need=request(s,peer)
 			var same=m.sense.buddy==peer.identity
 			var score=[.0,4.,5.,3.,6.][need]-sqrt(d)*.15
+			score+=1.35*m.mind.guard_bias
 			if m.decision.gun:score+=.9
 			if m.aim_at.is_finite():score+=1.
 			if same:score+=4.
@@ -160,12 +166,15 @@ static func pair(s,u,requests,taken):
 # First gather evidence, then listen and volunteer using the same snapshot.
 # Hearsay never becomes first-hand evidence for the next listener.
 static func plan(s):
+	var shots=[[],[]]
 	var witnesses=[[],[]]
 	var crews=[[],[]]
 	for u in s.units:
 		for m in u.people:
+			if not u.aboard and m.fired>=0 and m.fired==s.tick-1:shots[u.team].append(m.at)
 			if u.aboard or not s.Coordination.standing(m):
 				m.sense.forget()
+				m.mind.reset()
 				continue
 			m.sense.observe(s,u,m)
 			if u.waiting:continue
@@ -178,6 +187,8 @@ static func plan(s):
 		for m in u.people:
 			if not s.Coordination.standing(m):continue
 			if not u.waiting and (m.identity+s.tick)%4==0:m.sense.listen(s,m,witnesses[u.team])
+			m.mind.hear(s,m,shots[1-u.team])
+			m.mind.think(s,u,m)
 			if request(s,m)!=NONE:requests.append(m)
 		if u.kind==s.Roster.AID:continue
 		requests.append_array(crews[u.team])
@@ -191,3 +202,17 @@ func check_fire(t:int,target:int)->bool:
 		blocked_since=t
 	blocked=t
 	return t-blocked_since>=4
+
+# A brief crossing should not dislodge a posted rifleman. Only a
+# confirmed obstruction that is still present can prompt a covered slide.
+func remember_lane(t:int,m):
+	denied=t
+	from_post=m.at
+	obstruction=m.aim_at
+
+func obstructed(s,m)->bool:
+	return s.tick-denied<48 and m.fired<denied and m.at.distance_squared_to(from_post)<.25 and obstruction.is_finite()
+
+func needs_lane(s,u,m)->bool:
+	if not obstructed(s,m) or s.tick-denied<6 or m.aim_at.is_finite():return false
+	return not s.Assault.Command.clear_lane(s,u,m,m.at,INF,obstruction)

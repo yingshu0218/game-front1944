@@ -145,17 +145,19 @@ func screens(i:int,p:Vector2,focus:Vector2)->bool:
 static func cover_focus(s,u,m)->Vector2:
 	if s.tick<m.notice_until:return m.notice_origin
 	var target=m.aim_at if m.aim_at.is_finite() else m.rival_pos
-	if s.Default.hold_sector(s,u,m,target):return u.link.other
+	if s.Default.hold_sector(s,u,m,target):return s.Default.watch_front(s,u,m)
 	if m.aim_at.is_finite():return m.aim_at
 	if m.rival_pos.is_finite():return m.rival_pos
-	var remembered=m.sense.focus(s.tick)
+	var remembered=m.mind.bearing(m,s.tick)
 	if remembered.is_finite():return remembered
 	if s.tick<m.shelter_until:return m.shelter_focus
-	if u.link.other.is_finite():return u.link.other
-	if u.alert>s.tick or u.contact:
-		if u.last_focus.is_finite():return u.last_focus
-		# A squad may only have a shared direction for its first frame.
-		return u.pos+Vector2.from_angle(u.look)*s.Gear.REACH[m.kit]
+	# A cover reservation can be requested before the next perception
+	# update. Honour a nearby alarm without granting a target to the rifle.
+	var warning=s.Mind.call_bearing(s,u,m)
+	if warning.is_finite():return warning
+	# A delivered order may give a sector to watch, never a remote coordinate.
+	if m.decision.heard<=s.tick and m.decision.order in [s.Orders.CONTACT,s.Orders.COVER] and m.decision.squad==u.id and u.alert>s.tick:
+		return m.at+Vector2.from_angle(u.facing+m.decision.sector)*35.
 	return Vector2.INF
 
 func faces(m,focus:Vector2)->bool:
@@ -397,7 +399,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 	if joining and not focus.is_finite():focus=q+m.at.direction_to(q)*22.
 	var advance=(joining or marching or arrival) and not relief and not from_point.is_finite() and s.Default.attacking(u) and not u.mission.catch_up
 	var checks=0
-	var direction=m.at.direction_to(focus) if focus.is_finite() else Vector2.from_angle(u.look)
+	var direction=m.at.direction_to(focus) if focus.is_finite() else Vector2.from_angle(m.heading)
 	var organized=u.kind==0 and u.auto
 	var disperse=organized and (not from_point.is_finite() or intent==DODGE)
 	var second=m.movement.crossfire(s,u,m,focus) if organized and (spreading or u.contact) else Vector2.INF
@@ -671,7 +673,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 						last_point=step
 					score+=.75
 				if organized and not from_point.is_finite() and (not u.mission or not u.mission.direct):
-					score+=m.movement.risk(s.tick,m.at,p,via)
+					score+=(1.+m.mind.hazard)*m.movement.risk(s.tick,m.at,p,via)
 				if m.decision.gun and focus.is_finite() and s.Assault.fire_base(s,u) and not edge and not from_point.is_finite():
 					# Stay in cover, but prefer a gun position with a clear
 					# channel to the observed contact over a blind bay.
@@ -934,7 +936,7 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 		var waiting=advancing and not u.contact_hold
 		# A stuck member can rejoin the moving group after losing focus.
 		# Stagger releases, preserve reserved spaces for those still active.
-		if u.auto and not s.Default.guarding(u) and m.settled and u.contact and u.shift_after<=s.tick and m.mark==-1 and m.watching==-1 and s.tick>m.seat_until+7 and s.tick-m.fired>39 and u.aiming>0 and s.tick>=m.hide_until and m.refill_left==0:
+		if u.auto and not s.Default.guarding(u) and m.settled and m.mind.aware(m,s.tick) and u.shift_after<=s.tick and m.mark==-1 and m.watching==-1 and s.tick>m.seat_until+7 and s.tick-m.fired>39 and u.aiming>0 and s.tick>=m.hide_until and m.refill_left==0:
 			# Keep the old protection until a new firing position is free.
 			u.shift_after=s.tick+11
 			m.seat_until=s.tick+18+index%5

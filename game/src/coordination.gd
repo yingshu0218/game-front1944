@@ -102,8 +102,8 @@ static func survey(s):
 			count+=1
 			if u.kind==Roster.INF:lines[u.team].append([u,i,m])
 		c.center=c.center/count if count else u.pos
-	# Symmetric visibility. Ignore a pair only when neither could improve
-	# their current nearest neighbour. A wall is never a contact.
+	# A clear segment can be shared. Perception is directional and each
+	# observer must be able to see the exposed opponent independently.
 	for a in lines[0]:
 		var m=a[2]
 		for b in lines[1]:
@@ -113,10 +113,10 @@ static func survey(s):
 			var left=d<m.at.distance_squared_to(m.rival_pos)
 			var right=d<n.at.distance_squared_to(n.rival_pos)
 			if not (left or right) or not s.sight.clear(m.at,n.at):continue
-			if left:
+			if left and s.Mind.in_view(m,m.at,n.at) and not s.behavior.Corner.screened(s,n,m.at):
 				m.rival_pos=n.at
 				m.rival=n.identity
-			if right:
+			if right and s.Mind.in_view(n,n.at,m.at) and not s.behavior.Corner.screened(s,m,n.at):
 				n.rival_pos=m.at
 				n.rival=m.identity
 	for side in 2:

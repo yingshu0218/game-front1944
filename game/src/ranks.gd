@@ -17,6 +17,7 @@ var compact=false
 var far_batches=[]
 const Footing=preload("res://src/footing.gd")
 const Balance=preload("res://src/balance.gd")
+var vision=null
 var subject=null
 var towards=Vector2.ZERO
 var subject_at=Vector2.ZERO
@@ -154,6 +155,7 @@ func sync_litters(sim,alpha):
 	for j in sim.relief.jobs:
 		if not j.bed or not j.patient.on_bed or count>=128:continue
 		var m=j.patient
+		if vision and not vision.sees(j.squad.team,m):continue
 		var center=m.prev.lerp(m.at,alpha)
 		var height=sim.site.ground(center)+.194+.752*lerpf(m.old_height,m.height,alpha)
 		var tr=Transform3D(Basis(Vector3.UP,-j.axis.angle()),Vector3(center.x,height,center.y))
@@ -315,6 +317,7 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 		if not still and u.aboard:continue
 		for index in u.people.size():
 			var m=u.people[index]
+			if vision and not vision.sees(u.team,m):continue
 			if still:
 				if sim.tick<m.fall or m.down<.999:continue
 			elif (m.lost and m.fall<=sim.tick):continue

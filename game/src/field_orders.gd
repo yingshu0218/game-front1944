@@ -2,9 +2,9 @@ extends RefCounted
 ## A leader states a task, not a list of destinations. Delivery, intention
 ## and response belong to the individual. Nothing here uses the camera or RNG.
 enum { NONE, ADVANCE, EXPECT, DEFEND, CONTACT, COVER, BOUND, RELIEVE, ENTER, SECURE, RALLY, WATCH, MOVE }
-enum Action { FREE, LISTEN, MOVE, PROTECT, COVER, SEEK, WORK, RELOAD, WAIT, OBSERVE, CATCH, ASSIST, REAR, RESPOND, CARRY, FALL_BACK, MAKE_ROOM }
+enum Action { FREE, LISTEN, MOVE, PROTECT, COVER, SEEK, WORK, RELOAD, WAIT, OBSERVE, CATCH, ASSIST, REAR, RESPOND, CARRY, FALL_BACK, MAKE_ROOM, RECOVER }
 const CAPTION=["","分散前进！","原地接应！","守住阵地！","有敌人，散开！","找掩体，掩护！","掩护，交替前进！","换组，跟上！","分批进入！","守住目标！","后撤重整！","就地警戒！","向指定地点前进！"]
-const VERB=["自主行动","接收口令","跟进","避弹","掩护射击","转移隐蔽","救护中","装填","待机","警戒","跟进就位","掩护队友","后方待命","接近伤员","转运伤员","重整","让出通道"]
+const VERB=["自主行动","接收口令","跟进","避弹","掩护射击","转移隐蔽","救护中","装填","待机","警戒","跟进就位","掩护队友","后方待命","接近伤员","转运伤员","重整","让出通道","隐蔽休整"]
 const DISPLAY=31
 var issuer:=-1
 var serial:=0
@@ -98,6 +98,8 @@ class Decision:
 			choose(Action.SEEK,s.tick)
 		elif m.refill_left>0 and not m.vault:
 			choose(Action.RELOAD,s.tick)
+		elif m.mind.resting(s,u,m):
+			choose(Action.RECOVER,s.tick)
 		elif m.sense.holding(s,u,m):
 			choose(Action.ASSIST,s.tick)
 		elif s.Relay.in_burst(s,m) or m.cast or m.cover_for>=0:
@@ -125,6 +127,7 @@ class Decision:
 	func willing(s,m,protected_path:bool)->bool:
 		if m.pressure.pinned or m.cast or m.refill_left or m.ammo<=0 or s.Relay.in_burst(s,m):return false
 		if m.sense.buddy>=0 and m.sense.until>s.tick:return false
+		if m.mind.intent==s.Mind.BREATHE and s.tick<m.mind.rest_until and m.settled:return false
 		if under_fire(s,m) or m.hand or m.job or m.yielding:return false
 		if m.pressure.value>=s.Suppression.ALERT and not protected_path and m.settled:return false
 		if not protected_path and m.energy<.38 and not m.aim_at.is_finite():return false
@@ -132,7 +135,7 @@ class Decision:
 
 	func bid(m)->float:
 		if order==NONE:return .0
-		var margin=initiative-.5+(.53 if scout else .0)-(.87 if gun else .0)
+		var margin=m.mind.advance_bias*1.6+initiative-.5+(.53 if scout else .0)-(.87 if gun else .0)
 		if m.ammo<=2:margin-=.49
 		if m.pressure.value>.0:margin-=m.pressure.value*.022
 		if order==ENTER and not gun:margin+=.42
@@ -149,6 +152,7 @@ class Decision:
 		return maxi(heard,s.tick+clampi(roundi(delay),1,8))
 
 	func hold_step(s,u,m)->bool:
+		if action==Action.RECOVER and m.mind.resting(s,u,m):return true
 		if action==Action.ASSIST and m.seat>=0 and m.sense.holding(s,u,m):return true
 		if squad!=u.id or serial!=u.orders.serial or m.vault or m.cast or m.avoiding() or m.job or m.hand or m.yielding:return false
 		if m.spread_until>s.tick or m.relay_role!=s.Relay.FREE or m.edge or u.retreat>0.:return false
@@ -217,6 +221,9 @@ func issue(s,u,officer,next:int):
 		if not s.Coordination.standing(m):
 			m.decision.forget()
 			continue
+		# Local calls cannot warn a separated member through a house.
+		# Long-lived attack and defence objectives remain his mission.
+		if kind in [CONTACT,COVER,RELIEVE,BOUND,EXPECT] and m!=officer and (m.at.distance_squared_to(officer.at)>24.*24. or not s.sight.clear(m.at,officer.at)):continue
 		m.decision.accept(s,u,m,officer,self)
 		# A new goal supersedes the old departure. The local reflex has
 		# priority even while a distant soldier is listening.

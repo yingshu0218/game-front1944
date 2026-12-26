@@ -89,6 +89,9 @@ class BlockedLine:
 	var aim:Vector2
 	var rise:float
 	var prone:float
+	var muzzle:=Vector3.INF
+	var level:=.0
+	var expires:=-1
 
 	func _init(tick:int,shooter,target):
 		retry=tick+11
@@ -102,64 +105,54 @@ class BlockedLine:
 		if shooter.at.distance_squared_to(origin)>.25 or target.at.distance_squared_to(aim)>.25:return false
 		return absf(target.rise-rise)<=.3 and absf(shooter.motion.y-prone)<=.35
 
+	# A teammate may be stationary. Do not reacquire the same target
+	# every second only to discover the very same obstruction. Re-test
+	# the last shot geometry, invalidate it on movement or a pose change.
+	func obstructed(s,u,m,target)->bool:
+		if s.tick>=expires or not muzzle.is_finite() or not u or not target:return false
+		if m.at.distance_squared_to(origin)>.09 or target.at.distance_squared_to(aim)>.16:return false
+		if absf(target.rise-rise)>.3 or absf(m.motion.y-prone)>.35:return false
+		if s.Assault.Command.clear_lane(s,u,m,Vector2(muzzle.x,muzzle.z),muzzle.y,aim,level,origin):return false
+		retry=s.tick+3
+		return true
+
 func masked(s,m,tag:int)->bool:
 	if m==null or not m.blocked_aim.has(tag):return false
 	var line:BlockedLine=m.blocked_aim[tag]
-	if line.unchanged(s.tick,m,actors.get(tag)):return true
+	var target=actors.get(tag)
+	if line.unchanged(s.tick,m,target) or line.obstructed(s,owners.get(m.identity),m,target):return true
 	m.blocked_aim.erase(tag)
 	return false
 
 # Opponents refer to stable roster indices, never to owning references.
 func find_infantry(s,team:int,at:Vector2,reach:float,salt:int,observer=null,bearing=Vector2.ZERO,shooter=null)->int:
-	var pool=[]
+	# Rank exposed people. Neither the position of a squad marker nor a
+	# concealed member can change which visible person wins this scan.
 	var best=INF
-	var choice=-1
+	var choice=NONE
+	var vision=s.Mind.radius(shooter) if shooter else reach
+	var limit=minf(vision,reach)**2
+	var line=bearing!=Vector2.ZERO
 	for u in s.units:
-		if u.team==team or u.alive<=0 or u.aboard or u.front>=u.people.size():continue
-		var d=at.distance_squared_to(u.pos)
-		var radius=reach+u.extent
-		if d>radius*radius:continue
-		pool.append(u)
-		var rank=d*(.87+.04*((u.id+salt)%7))
-		if bearing!=Vector2.ZERO and d>CLOSE*CLOSE:
-			rank*=1.+minf(1.4,4.*(1.-bearing.dot(at.direction_to(u.pos))))
-		# A crew coming to help should not draw focus away from nearby
-		# infantry solely because its marker is now a little closer.
-		if u.kind==Roster.AID:rank+=reach*reach
-		if rank<best:
-			best=rank
-			choice=pool.size()-1
-	# Try the closest group first. A blocked group must not hide another.
-	var alternate=NONE
-	while choice>=0:
-		var u=pool[choice]
-		var aligned=NONE
-		var closest=-INF
-		for turn in u.people.size():
-			var i=(salt+turn)%u.people.size()
-			if i<u.front:continue
+		if u.team==team or u.alive<=0 or u.aboard:continue
+		for i in range(u.front,u.people.size()):
 			var target=u.people[i]
-			if target.lost or target.wounded>0. or masked(s,shooter,target.identity) or Corner.screened(s,target,at):continue
+			if target.lost or target.wounded>0.:continue
 			var p=Corner.origin(s,target)
-			if not legal(s,at,p,reach):continue
-			# Avoid alternating between a usable sightline and one that
-			# would require this actor to leave the current cover.
-			if observer!=null and not s.behavior.faces(observer,p):
-				if alternate==NONE:alternate=target.identity
-				continue
-			if bearing==Vector2.ZERO:return target.identity
-			# Prefer the current sector when looking for a replacement.
-			# Keep the original scan order within a few degrees.
-			var alignment=bearing.dot(at.direction_to(p))
-			if alignment>.996:return target.identity
-			if alignment>closest:
-				closest=alignment
-				aligned=target.identity
-		if aligned!=NONE:return aligned
-		pool[choice]=pool[-1]
-		pool.pop_back()
-		choice=pool.size()-1
-	return alternate
+			var d=at.distance_squared_to(p)
+			if d>limit or d<.000001 or (shooter and not s.Mind.in_view(shooter,at,p,vision)):continue
+			var cost=d*(.92+.016*((salt+target.identity*7)%11))
+			if line:
+				var off=1.-bearing.dot(at.direction_to(p))
+				cost+=minf(d,900.)*minf(4.,off*12.)+minf(d,90.)*off
+			if target.fired>=0 and s.tick-target.fired<=8:cost*=.82
+			if u.kind==Roster.AID:cost+=limit*8.
+			if cost>=best or masked(s,shooter,target.identity):continue
+			if observer and not s.behavior.faces(observer,p):cost+=limit*16.
+			if cost>=best or Corner.screened(s,target,at) or not s.sight.clear(at,p):continue
+			best=cost
+			choice=target.identity
+	return choice
 
 func point(s,team:int,tag:int,observer=Vector2.INF)->Vector2:
 	if tag>=0:
@@ -211,7 +204,9 @@ func update_focus(s,u,m,i,allow,reach):
 	var resting=m.watching!=NONE
 	var tag=m.watching if resting else m.mark
 	if tag==NONE:return
-	var p=point(s,u.team,tag,Corner.origin(s,m))
+	var eye=Corner.origin(s,m)
+	var p=point(s,u.team,tag,eye)
+	if not s.Mind.in_view(m,eye,p) or not legal(s,eye,p,reach):p=Vector2.INF
 	var steady=m.tracking_step or (m.stride<.15 and m.at.distance_squared_to(m.prev)<.005) or (m.lift>.8 and m.action.keep_line(s,u,m))
 	# Only actual sightings renew a fire mission. Suppression aims at a
 	# remembered position. Shooting there cannot reveal a hidden actor.
@@ -226,7 +221,7 @@ func update_focus(s,u,m,i,allow,reach):
 		if target and s.Coordination.standing(target) and suppress:
 			p=m.aim_at
 			m.pressing=true
-	var valid=allow and p.is_finite() and legal(s,Corner.origin(s,m),p,reach)
+	var valid=allow and p.is_finite() and (not m.pressing or legal(s,eye,p,reach))
 	if not valid or (resting and not steady):
 		if not resting and s.tick<m.until and m.sequence_left>0:interrupted+=1
 		var check=s.tick+1+i%3
@@ -341,7 +336,7 @@ func watch_partner(s,u,m,origin:Vector2,reach:float)->int:
 		for enemy in peer.people:
 			var p=point(s,u.team,enemy.identity,origin)
 			if not p.is_finite() or p.distance_squared_to(sector)>64.:continue
-			if masked(s,m,enemy.identity) or not legal(s,origin,p,reach):continue
+			if not s.Mind.in_view(m,origin,p) or masked(s,m,enemy.identity) or not legal(s,origin,p,reach):continue
 			if m.seat>=0 and not s.behavior.faces(m,p):continue
 			if Vector2.from_angle(m.heading).dot(origin.direction_to(p))<.57:continue
 			if not s.Assault.Command.channel(s,origin,p,m.seat):continue
@@ -421,14 +416,14 @@ func advance(s,u):
 		if busy:
 			if m.mark!=NONE or m.watching!=NONE:release(m,maxi(s.tick,m.rest))
 			Gear.advance(m,s.tick,s.events)
-		var allow=not busy and m.ammo>0 and m.spread_until<=s.tick and m.hide_until<=s.tick and eligible(u,m) and s.tick>=m.hit_tick+6 and s.tick>=m.stagger_until and (not mobile or m.at.distance_squared_to(u.pos)<82.)
+		var allow=not busy and not m.mind.resting(s,u,m) and m.ammo>0 and m.spread_until<=s.tick and m.hide_until<=s.tick and eligible(u,m) and s.tick>=m.hit_tick+6 and s.tick>=m.stagger_until and (not mobile or m.at.distance_squared_to(u.pos)<82.)
 		var nearby=m.rival!=NONE and m.at.distance_squared_to(m.rival_pos)<CLOSE*CLOSE and not masked(s,m,m.rival)
 		if nearby and allow and m.rival not in [m.mark,m.watching] and m.aim_at.is_finite() and urgent(m):
 			# Keep a burst intact but stop watching a distant actor when a
 			# visible close threat crosses the lane. Preserve weapon recovery.
 			if m.watching!=NONE or m.sequence_left==0 or m.sequence_left==TRAIN[m.kit]:
 				var closer=point(s,u.team,m.rival,origin)
-				if closer.is_finite() and legal(s,origin,closer,CLOSE):
+				if s.Mind.in_view(m,origin,closer) and legal(s,origin,closer,CLOSE):
 					# Finish the recoil from a just-completed burst before
 					# acquiring a different threat. A look before the first
 					# shot can redirect immediately.
@@ -436,7 +431,7 @@ func advance(s,u):
 					release(m,maxi(m.rest,s.tick) if recovering else s.tick)
 		if m.mark!=NONE or m.watching!=NONE:update_focus(s,u,m,i,allow,reach)
 		if allow and m.mark==NONE and m.watching==NONE and s.tick>=m.next_scan and (s.tick>=m.rest or can_watch(m)):
-			var salt=s.rng.randi_range(0,39)
+			var salt=m.identity*17
 			var pick=m.rival if nearby else m.cover_mark
 			if m.cover_mark!=NONE and m.at.distance_squared_to(m.rival_pos)>=15.*15.:pick=m.cover_mark
 			if m.cover_mark==NONE and s.Assault.gun(s,m) and s.Assault.fire_base(s,u) and (not nearby or origin.distance_squared_to(m.rival_pos)>18.*18.):
@@ -464,14 +459,14 @@ func advance(s,u):
 					p=point(s,u.team,pick,origin)
 			var observer=m if m.settled and m.seat>=0 and u.auto else null
 			var bearing=Vector2.from_angle(m.heading) if m.lift>.76 and m.action.keep_line(s,u,m) else Vector2.ZERO
-			if p.is_finite() and legal(s,origin,p,reach):
+			if s.Mind.in_view(m,origin,p) and legal(s,origin,p,reach):
 				var sector=screened_contact(s,u,m,origin,p,reach,salt,bearing) if nearby and pick==m.rival else NONE
 				m.mark=sector if sector!=NONE else pick
 			else:
 				# A spoken bearing or a fading sighting only orders the scan.
 				# It grants neither a target nor the faster raised-gun timing.
 				var scan=bearing
-				var local=m.sense.focus(s.tick)
+				var local=m.mind.bearing(m,s.tick)
 				if u.auto and scan==Vector2.ZERO and local.is_finite():
 					scan=origin.direction_to(local)
 				m.mark=find_infantry(s,u.team,origin,reach,salt,observer,scan,m)
@@ -544,6 +539,7 @@ func advance(s,u):
 			u.range_now=dist
 			u.look=direction
 			u.last_focus=m.aim_at
+			u.last_caller=m.identity
 		# Staying on the same sightline lets a planted shooter settle.
 		# Changing target, moving or ducking breaks the benefit. The
 		# first shot and subsequent rounds still use their own samples.
@@ -592,7 +588,13 @@ func advance(s,u):
 		# after all movement, before spending rounds or sampling recoil.
 		if not s.Assault.Command.clear_lane(s,u,m,Vector2(tip.x,tip.z),tip.y,m.aim_at,level,origin):
 			if m.sense.check_fire(s.tick,m.mark):
-				m.blocked_aim[m.mark]=BlockedLine.new(s.tick,m,target)
+				var line=BlockedLine.new(s.tick,m,target)
+				line.muzzle=tip
+				line.level=level
+				line.retry=s.tick+4
+				line.expires=s.tick+72
+				m.blocked_aim[m.mark]=line
+				m.sense.remember_lane(s.tick,m)
 				release(m,maxi(s.tick+1,m.rest))
 			continue
 		# Each pulse has its own animation, cue, visibility check and outcome.

@@ -1,0 +1,187 @@
+extends RefCounted
+## The presentation receives confirmed contacts. The AI never reads a team
+## texture, a spectator selection, or the other team's explored ground.
+const Mind=preload("res://src/field_mind.gd")
+const OFFSET=Vector2(144.,108.)
+const SIZE=Vector2i(288,216)
+const REMEMBERED=Color(.43,.43,.43)
+const RECT=Rect2i(Vector2i.ZERO,SIZE)
+var enabled:=false
+var team:=-1
+var contacts:={}
+var count:=0
+var count_at_post:=0
+var eyes:=[]
+var sides:=[]
+var tick:=-1
+var selected:=[]
+var outline:=false
+var revision:=-1
+var generation:=0
+var displayed:=-1
+var rendered:=-1
+
+class View:
+	var at=Vector2.INF
+	var heading:=.0
+	var radius:=.0
+	var far_cos:=.0
+	var near_cos:=.0
+	var strips:Array[Rect2i]=[]
+	var seen:=-1
+
+class ArmySight:
+	var history=Image.create_empty(288,216,false,Image.FORMAT_L8)
+	var current=Image.create_empty(288,216,false,Image.FORMAT_L8)
+	var views:={}
+	var refresh:=-1
+
+func reset():
+	enabled=false
+	team=-1
+	sides=[ArmySight.new(),ArmySight.new()]
+	contacts.clear()
+	eyes.clear()
+	selected.clear()
+	tick=-1
+	revision=-1
+	count=0
+	count_at_post=0
+	outline=false
+	generation+=1
+	displayed=-1
+	rendered=-1
+
+# Convert a clipped visibility polygon to spans, never a full grid scan
+# per observer. Each edge crosses a given pixel-centre row at most once.
+static func spans(poly:PackedVector2Array)->Array[Rect2i]:
+	var result:Array[Rect2i]=[]
+	if poly.size()<3:return result
+	var rows={}
+	var prev=poly[-1]+OFFSET
+	for v in poly:
+		var next=v+OFFSET
+		var lo=prev if prev.y<next.y else next
+		var hi=next if prev.y<next.y else prev
+		var start=maxi(0,ceili(lo.y-.5))
+		var end=mini(SIZE.y,ceili(hi.y-.5))
+		if end>start:
+			var step=(hi.x-lo.x)/(hi.y-lo.y)
+			var x=lo.x+step*(start+.5-lo.y)
+			for y in range(start,end):
+				if not rows.has(y):rows[y]=[]
+				rows[y].append(clampi(ceili(x-.5),0,SIZE.x))
+				x+=step
+		prev=next
+	for y in rows:
+		var xs=rows[y]
+		xs.sort()
+		for i in range(1,xs.size(),2):
+			if xs[i]>xs[i-1]:result.append(Rect2i(xs[i-1],y,xs[i]-xs[i-1],1))
+	return result
+
+static func observer(s,u,m)->bool:
+	return not u.aboard and s.Coordination.standing(m) and not m.dragged
+
+# Track exploration for both armies even if the player changes sides.
+# Spread ray work over ticks and reuse the footprint of a still lookout.
+func terrain(s,force:bool):
+	var changed=[false,false]
+	for u in s.units:
+		var side:ArmySight=sides[u.team]
+		for m in u.people:
+			if not observer(s,u,m):continue
+			var v:View=side.views.get(m.identity)
+			if not v:
+				v=View.new()
+				side.views[m.identity]=v
+			v.seen=s.tick
+			if not force and v.at.is_finite() and (s.tick+m.identity)%5!=0:continue
+			var p=s.behavior.Corner.origin(s,m)
+			var r=Mind.radius(m)
+			var outer=Mind.cone(m,false)
+			var inner=Mind.cone(m,true)
+			if not force and v.at.distance_squared_to(p)<.33 and absf(angle_difference(v.heading,m.heading))<.045 and absf(r-v.radius)<2. and outer==v.far_cos and inner==v.near_cos:continue
+			v.at=p
+			v.radius=r
+			v.far_cos=outer
+			v.near_cos=inner
+			v.heading=m.heading
+			v.strips=spans(s.sight.fan(p,r,m.heading,outer,inner))
+			for span in v.strips:side.history.fill_rect(span,REMEMBERED)
+			changed[u.team]=true
+	for t in 2:
+		var side:ArmySight=sides[t]
+		for id in side.views.keys():
+			if side.views[id].seen!=s.tick:
+				side.views.erase(id)
+				changed[t]=true
+		if changed[t]:side.refresh=s.tick
+	if changed[team] or force:generation+=1
+
+# No reliance on the lower-resolution mask for visibility of a person.
+# Recheck eye, real silhouette and house occlusion on each simulation
+# tick, including when a target ducks out of a window or behind a wall.
+func visible_at(s,p:Vector2,target=null)->bool:
+	if not enabled:return true
+	for eye in eyes:
+		var delta=p-eye[1]
+		if delta.length_squared()>eye[2]*eye[2]:continue
+		if not Mind.in_view(eye[0],eye[1],p,eye[2]):continue
+		if target and s.behavior.Corner.screened(s,target,eye[1]):continue
+		if s.sight.clear(eye[1],p):return true
+	return false
+
+func sees(side:int,m)->bool:
+	return not enabled or team==side or contacts.has(m.identity)
+
+func update(s,perspective:int,force:bool=false):
+	if sides.is_empty():reset()
+	if not force and enabled and team==perspective and tick==s.tick and revision==s.sight.revision:return
+	force=force or not enabled or team!=perspective or revision!=s.sight.revision
+	team=perspective
+	revision=s.sight.revision
+	enabled=s.winner<0
+	if not enabled:return
+	tick=s.tick
+	contacts.clear()
+	count=0
+	count_at_post=0
+	eyes.clear()
+	for u in s.units:
+		if u.team!=team:continue
+		for m in u.people:
+			if observer(s,u,m):eyes.append([m,s.behavior.Corner.origin(s,m),Mind.radius(m)])
+	for u in s.units:
+		if u.team==team or u.aboard:continue
+		for m in u.people:
+			if not visible_at(s,s.behavior.Corner.origin(s,m),m):continue
+			contacts[m.identity]=true
+			if s.Coordination.standing(m):
+				count+=1
+				if m.at.distance_squared_to(s.POSTS[0])<=s.AreaOrder.POST_RADIUS**2:count_at_post+=1
+	for u in s.resting:
+		if u.team==team:continue
+		for m in u.people:
+			if visible_at(s,m.at):contacts[m.identity]=true
+	terrain(s,force)
+
+func mask()->Image:
+	var side:ArmySight=sides[team]
+	if displayed!=generation:
+		side.current.blit_rect(side.history,RECT,Vector2i.ZERO)
+		for v in side.views.values():
+			for span in v.strips:side.current.fill_rect(span,Color.WHITE)
+		displayed=generation
+	return side.current
+
+func selection(ids:Array)->Image:
+	var pic=Image.create_empty(SIZE.x,SIZE.y,false,Image.FORMAT_L8)
+	var side:ArmySight=sides[team]
+	for id in ids:
+		var v:View=side.views.get(id)
+		if v:
+			for span in v.strips:pic.fill_rect(span,Color.WHITE)
+	selected=ids.duplicate()
+	rendered=generation
+	return pic

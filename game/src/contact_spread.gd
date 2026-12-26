@@ -110,7 +110,7 @@ static func deployed(s,u)->bool:
 static func axis(s,u,m)->Vector2:
 	var focus=s.behavior.cover_focus(s,u,m)
 	if focus.is_finite() and focus.distance_squared_to(m.at)>.01:return m.at.direction_to(focus)
-	return Vector2.from_angle(u.look)
+	return Vector2.from_angle(m.heading)
 
 static func flank(u,m,front:Vector2)->Vector2:
 	var side=front.orthogonal()
@@ -239,6 +239,7 @@ func begin(s,u):
 	var count=0
 	var options=[]
 	for m in u.people:
+		if not m.mind.aware(m,s.tick) and m.rival<0 and m.decision.order not in [s.Orders.CONTACT,s.Orders.COVER,s.Orders.BOUND,s.Orders.RELIEVE]:continue
 		if m.seat<0 and not fresh and s.tick>=m.movement.check_refuge and s.Default.exposed(s,u,m) and alternative(s,u,m):continue
 		if m.seat>=0 or not s.Relay.available(m,s.tick) or m.relay_role!=s.Relay.FREE or m.evade!=s.Reflex.CLEAR:continue
 		if m.at.distance_squared_to(u.pos)>132.25 and not s.Default.local_watch(s,u):continue

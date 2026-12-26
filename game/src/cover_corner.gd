@@ -120,7 +120,8 @@ func usable(s,b,i,direction:Vector2):
 # The weapon clock only controls when another shot can occur. Exposure
 # lasts across shots, ending on local pressure, a refill or a change of task.
 static func on_watch(s,u,m)->bool:
-	if u.contact or u.alert>s.tick:return true
+	if m.rival_pos.is_finite() or m.mind.aware(m,s.tick) or m.shoulder_until>s.tick or (m.fired>=0 and s.tick-m.fired<=15):return true
+	if u.contact and m.decision.squad==u.id and m.decision.heard<=s.tick and m.decision.order in [s.Orders.CONTACT,s.Orders.COVER]:return true
 	if not m.settled:return false
 	# A guard need not wait for the first shot to look over the parapet.
 	# Survey reports nearby movement, not a target lock. Beyond its local
@@ -160,7 +161,7 @@ func pose(s,u,m,index,q:Vector2)->Vector2:
 	else:
 		var rest=s.behavior.spots[m.seat]
 		var tip=exits[m.seat]
-		var interrupted=withdrawing(s,m)
+		var interrupted=withdrawing(s,m) or m.mind.resting(s,u,m)
 		if m.edge==FREE:
 			m.edge_axis=rest.direction_to(tip)
 			m.edge_view=-s.behavior.normals[m.seat]
@@ -254,7 +255,7 @@ static func low_pose(s,u,m,_index):
 		m.rest_until=t+2+(m.identity+int(m.stamina*17.))%5
 		m.expose_at=0
 	var alert=on_watch(s,u,m) or m.aim_at.is_finite() or m.notice_until>t
-	if withdrawing(s,m) or leaving(s,m) or not alert:
+	if withdrawing(s,m) or m.mind.resting(s,u,m) or leaving(s,m) or not alert:
 		# Shared reports do not move every head on the same frame.
 		# Each soldier looks up in his own time. A close personal
 		# contact still takes priority over waiting for the group.

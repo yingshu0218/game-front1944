@@ -17,6 +17,7 @@ var spacing=Spread.Space.new()
 var walls=Walls.new()
 const Relay=preload("res://src/squad_relay.gd")
 const Orders=preload("res://src/field_orders.gd")
+const Mind=preload("res://src/field_mind.gd")
 const Tactics=preload("res://src/local_tactics.gd")
 ## Simulation time is independent of the display rate. Coordinates are map X/Z.
 const Roster=preload("res://src/roster.gd")
@@ -64,6 +65,7 @@ var resting=[]
 class Trooper:
 	var decision=Orders.Decision.new()
 	var sense=Tactics.new()
+	var mind=Mind.new()
 	var movement=preload("res://src/individual_move.gd").new()
 	var action=ShotPose.new()
 	var bypass=null
@@ -446,6 +448,7 @@ class Unit:
 	var contact := false
 	var decision := 0
 	var last_focus := Vector2.INF
+	var last_caller := -1
 	var look := 0.
 	var inspired := 0
 	var shock := 0
@@ -1153,7 +1156,7 @@ func follow(u,m,index):
 	if m.parapet.sliding and m.seat>=0:m.face=(-behavior.normals[m.seat]).angle()
 	var moving=m.at.distance_squared_to(m.prev)>.001
 	if not opening:m.energy=clampf(m.energy+(.009 if not moving else -.0029/m.stamina),.17,1.)
-	var kneel=attending or stressed or evading or m.settled or u.dug or u.entrench>0. or (u.shock>tick and m.nerve<1.1) or (u.contact and (m.nerve<1.02 or m.cover or m.seek_after>=0))
+	var kneel=attending or stressed or evading or m.settled or u.dug or u.entrench>0. or (u.shock>tick and m.nerve<1.1) or (m.mind.aware(m,tick) and (m.nerve<1.02 or m.cover or m.seek_after>=0))
 	var working=attending or u.entrench>0.
 	if working:m.work_kind=1 if attending else 2
 	if m.cast==null and not evading and not moving and not working and not planted and not m.tracking_step and not watching_position and not carrying:
@@ -1164,12 +1167,10 @@ func follow(u,m,index):
 			m.face=(m.aim_at-m.at).angle()
 		elif m.settled and m.seat>=0:
 			m.face=m.at.angle_to_point(m.aim_at) if m.aim_at.is_finite() else behavior.Corner.rest_direction(self,u,m)
-		elif m.decision.action in [Orders.Action.OBSERVE,Orders.Action.ASSIST,Orders.Action.REAR] and m.sense.focus(tick).is_finite():
-			m.face=m.at.angle_to_point(m.sense.focus(tick))
+		elif m.mind.bearing(m,tick).is_finite():
+			m.face=m.at.angle_to_point(m.mind.bearing(m,tick))
 		elif m.decision.action==Orders.Action.OBSERVE and m.decision.squad==u.id:
-			m.face=(u.look if u.contact or u.alert>tick else u.facing)+m.decision.sector
-		elif u.contact or u.shock>tick:m.face=u.look+.11*sin(m.gait+index*5.)
-		elif u.alert>tick:m.face=u.look+.21*sin(m.gait+index*4.3)
+			m.face=u.facing+m.decision.sector
 		else:m.face=Response.observe(u,m,index,tick)
 	# A correction to the feet does not redirect the gun or the gaze to
 	# the path tangent. Leave the route, step and firing checks untouched.
@@ -1466,6 +1467,7 @@ func move_people():
 		if u.aboard:continue
 		for j in u.people.size():
 			var member=u.people[j]
+			if opening and Coordination.standing(member):member.mind.think(self,u,member)
 			member.decision.assess(self,u,member)
 			if opening and u.team!=Roster.US:continue
 			follow(u,member,j)

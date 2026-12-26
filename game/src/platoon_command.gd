@@ -371,7 +371,7 @@ static func priority(s,u,m,origin:Vector2,reach:float,reported:int)->int:
 			var id=actor.identity
 			if system.masked(s,m,id):continue
 			var p=system.point(s,u.team,id,origin)
-			if not p.is_finite() or not system.legal(s,origin,p,reach):continue
+			if not s.Mind.in_view(m,origin,p) or not system.legal(s,origin,p,reach):continue
 			if m.settled and m.seat>=0 and not s.behavior.faces(m,p):continue
 			var distance=origin.distance_to(p)
 			var score=-distance*.17

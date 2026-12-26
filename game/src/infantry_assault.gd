@@ -102,7 +102,7 @@ static func threat(s,u,m,origin:Vector2,reach:float)->int:
 			var actor=contacts.actors.get(tag)
 			if not actor or s.tick-actor.fired>22:continue
 			var p=contacts.point(s,u.team,tag,origin)
-			if not p.is_finite() or not contacts.legal(s,origin,p,reach):continue
+			if not s.Mind.in_view(m,origin,p) or not contacts.legal(s,origin,p,reach):continue
 			if m.settled and not s.behavior.faces(m,p):continue
 			var score=actor.fired-s.tick-.09*origin.distance_to(p)
 			if member.relay_role==s.Relay.TRAVEL:score+=14.

@@ -113,6 +113,7 @@ func projectiles(view,s,alpha,now):
 	for g in s.grenades.live:
 		if now<g.born:continue
 		var pos=g.previous.lerp(g.position,alpha)
+		if "vision" in view and view.vision.enabled and g.team!=view.vision.team and not view.vision.visible_at(s,Vector2(pos.x,pos.z)):continue
 		var d=Vector2(pos.x,pos.z).distance_to(view.focus)
 		if d>view.zoom*1.35:continue
 		var size=clampf(view.zoom*.073,1.08,4.7)

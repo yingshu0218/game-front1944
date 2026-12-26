@@ -15,17 +15,20 @@ class Rear:
 	var reports=PackedVector2Array()
 	var close=PackedVector2Array()
 
-	func survey(s,u):
+	func survey(s,u,observer=null):
 		var lines=[]
 		var middle=Vector2.ZERO
 		for v in s.groups[u.team]:
 			if v.kind!=Roster.INF or v.alive<=0 or v.aboard:continue
 			lines.append(v.link.center)
 			middle+=v.link.center
-			if v.link.other.is_finite():reports.append(v.link.other)
-			elif v.alert>s.tick and v.last_focus.is_finite():reports.append(v.last_focus)
 			for person in v.people:
 				if s.Coordination.standing(person):people.append(person.at)
+		# The line is a formation reference. Use the individual medic's
+		# warning and observations when rating a protected position.
+		if observer:
+			var warning=observer.mind.bearing(observer,s.tick)
+			if warning.is_finite():reports.append(warning)
 		# A visible flanker may already be behind the infantry screen.
 		# Do not query distant or unseen enemy positions to plan the route.
 		for foe in s.groups[1-u.team]:
@@ -33,7 +36,9 @@ class Rear:
 			for enemy in foe.people:
 				if not s.Coordination.standing(enemy):continue
 				for medic in u.people:
+					if observer and observer!=medic:continue
 					if not s.Coordination.standing(medic) or medic.at.distance_squared_to(enemy.at)>24.*24.:continue
+					if not s.Mind.in_view(medic,medic.at,enemy.at) or s.behavior.Corner.screened(s,enemy,medic.at):continue
 					if s.sight.clear(medic.at,enemy.at):
 						close.append(enemy.at)
 						break
@@ -51,7 +56,7 @@ class Rear:
 
 	func direction(s,m)->Vector2:
 		if s.tick<m.notice_until and m.notice_origin.is_finite():return m.notice_origin
-		var local=m.sense.focus(s.tick)
+		var local=m.mind.bearing(m,s.tick)
 		if local.is_finite():return local
 		var closest=Vector2.INF
 		for p in close if not close.is_empty() else reports:
@@ -265,8 +270,8 @@ static func step(s,m)->Vector2:
 # two helpers can reach the same casualty, prefer the screened approach.
 # Urgent calls still win and a sole responder is never disqualified.
 static func approach_cost(s,m,place:Vector2,urgent:bool)->float:
-	var source=m.sense.focus(s.tick)
-	var cost=.0
+	var source=m.mind.bearing(m,s.tick)
+	var cost=m.mind.hazard*3.+(1.-m.energy)*2.
 	if m.pressure.pinned:cost+=8.
 	if Evac.blast_zone(s,place):cost+=10.
 	if source.is_finite() and not urgent:
@@ -274,6 +279,21 @@ static func approach_cost(s,m,place:Vector2,urgent:bool)->float:
 			var p=m.at.lerp(place,f)
 			if Evac.protection(s,p,source,.88)==Evac.FREE:cost+=3.
 	return cost
+
+# Wounded soldiers can call out at short range. Farther away, the
+# casualty must be visible or a nearby conscious witness has to call.
+# Keep an accepted call on the way round an obstruction.
+static func knows_patient(s,m,patient,unit)->bool:
+	if m.aid_call==patient.identity:return true
+	var d=m.at.distance_squared_to(patient.at)
+	if d<=20.*20.:return true
+	if d<=40.*40. and s.Mind.in_view(m,m.at,patient.at) and s.sight.clear(m.at,patient.at):return true
+	if d>60.*60.:return false
+	for peer in unit.people:
+		if not s.Coordination.standing(peer) or peer.pressure.pinned:continue
+		if peer.at.distance_squared_to(patient.at)>12.*12. or not s.sight.clear(peer.at,patient.at):continue
+		if peer.at.distance_squared_to(m.at)<=s.Mind.EARSHOT*s.Mind.EARSHOT:return true
+	return false
 
 # Allocate the approach per person. The regular relief system takes over
 # at the actual pickup radius, including two-person stretcher jobs.
@@ -285,6 +305,7 @@ static func dispatch(s,u):
 			if patient.lost or patient.wounded<=0. or (patient.job and not s.relief.local_job(patient)):continue
 			for m in u.people:
 				if not available(u,m) or m.avoiding() or m.yielding:continue
+				if not knows_patient(s,m,patient,v):continue
 				var cost=m.at.distance_to(patient.at)+patient.wounded*.62+approach_cost(s,m,patient.at,patient.wounded<=6.)
 				if not s.sight.clear(m.at,patient.at):cost+=5.
 				if m.aid_call==patient.identity:cost-=11.
@@ -333,9 +354,8 @@ static func plan(s,u):
 		if m.avoiding() or m.yielding:
 			arrived=false
 			continue
-		if not rear:
-			rear=Rear.new()
-			rear.survey(s,u)
+		rear=Rear.new()
+		rear.survey(s,u,m)
 		reserve(s,u,m,rear)
 		if m.at.distance_squared_to(m.aid_post)>.36 or (m.seat>=0 and not m.settled) or not rear.clear_of_line(m.aid_post,GAP-1.):arrived=false
 	if u.medwork==0:
