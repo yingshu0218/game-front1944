@@ -144,6 +144,44 @@ func partner():
 	assert(helper.sense.buddy<0,"Temporary duty has a hard end")
 	print("Covered partner, reload, medic, pressure and bounded duration PASS")
 
+func lone_watch():
+	var s=S.new()
+	var u=individual(s,0,S.Roster.INF,P)
+	var m=u.people[0]
+	s.tick=105
+	u.auto=true
+	u.mission=S.AreaOrder.new()
+	u.mission.setup(s,THREAT)
+	u.link.hold=true
+	u.path.append(THREAT)
+	s.behavior=preload("res://src/behavior.gd").new()
+	s.behavior.add_front(s,P,Vector2.LEFT,"矮墙旁",Rect2(P+Vector2(.85,-4.),Vector2(.7,8.)),{})
+	s.behavior.occupy(m,s.behavior.windows.size()/2,P)
+	m.settled=true
+	m.barrier=1
+	m.rise=.0
+	m.sense.remember(THREAT,s.tick)
+	assert(not u.contact and u.alert<s.tick and m.decision.squad<0)
+	for i in 12:
+		s.tick+=1
+		m.decision.assess(s,u,m)
+		s.behavior.Corner.low_pose(s,u,m,0)
+		assert(m.decision.action==Act.OBSERVE and m.mark<0)
+	assert(s.behavior.Corner.can_show(m))
+	m.pressure.pinned=true
+	for i in 5:
+		s.tick+=1
+		m.decision.assess(s,u,m)
+		s.behavior.Corner.low_pose(s,u,m,0)
+	assert(m.decision.action==Act.PROTECT and not s.behavior.Corner.can_show(m))
+	m.pressure.clear()
+	u.link.hold=false
+	assert(not Mind.lone_watch(s,u,m))
+	u.link.hold=true
+	u.mission.direct=true
+	assert(not Mind.lone_watch(s,u,m))
+	print("Lone watch without an officer, suppression and release PASS")
+
 func fire_lane():
 	var s=S.new()
 	s.tick=75
@@ -226,6 +264,7 @@ func _initialize():
 	everybody()
 	reports()
 	partner()
+	lone_watch()
 	fire_lane()
 	medical()
 	quit()

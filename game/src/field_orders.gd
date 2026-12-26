@@ -110,6 +110,8 @@ class Decision:
 			choose(Action.MOVE,s.tick)
 		elif m.relay_role in [s.Relay.SUPPORT,s.Relay.SETTLE] or (m.settled and m.aim_at.is_finite()):
 			choose(Action.COVER,s.tick)
+		elif s.Tactics.lone_watch(s,u,m):
+			choose(Action.OBSERVE,s.tick)
 		elif u.mission and u.mission.catch_up and not u.mission.contains(m.at):
 			choose(Action.CATCH,s.tick)
 		elif order in [EXPECT,COVER,DEFEND,SECURE,WATCH,CONTACT] and (u.path.is_empty() or u.link.hold or m.settled):

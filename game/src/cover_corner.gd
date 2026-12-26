@@ -126,7 +126,9 @@ static func on_watch(s,u,m)->bool:
 	# Survey reports nearby movement, not a target lock. Beyond its local
 	# radius, take turns checking the approach even during a quiet spell.
 	# Contact still tests the actual exposed position, sightline and muzzle.
-	if s.Default.guarding(u) and u.mission.contains(m.at):
+	var solo=s.Tactics.lone_watch(s,u,m)
+	if solo or (s.Default.guarding(u) and u.mission.contains(m.at)):
+		if solo and m.sense.focus(s.tick).is_finite():return true
 		if m.rival>=0 and m.rival_pos.is_finite():return true
 		var period=53+(m.identity*7)%17
 		var phase=(s.tick+m.identity*19+int(m.stamina*9.))%period

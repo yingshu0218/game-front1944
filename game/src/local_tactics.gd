@@ -49,6 +49,15 @@ func focus(t:int)->Vector2:
 	if source.is_finite() and t-observed<MEMORY:return source
 	return heard if t<heard_until else Vector2.INF
 
+# A lone sentry has no squadmate to renew the group alert. Keep his own
+# observation alive while the formation is holding for distance. A new
+# leg or direct order takes him out of this watch immediately.
+static func lone_watch(s,u,m)->bool:
+	if u.alive!=1 or u.kind!=s.Roster.INF or not u.auto or u.waiting or u.aboard or u.retreat>0.:return false
+	if not m.settled or m.seat<0 or m.job or m.yielding or m.vault or m.relay_role!=s.Relay.FREE:return false
+	if not u.mission:return s.Default.local_watch(s,u)
+	return u.link.hold and s.Default.attacking(u) and not u.mission.catch_up and not u.link.breach
+
 func observe(s,u,m):
 	if s.tick-observed>=MEMORY:source=Vector2.INF
 	if s.tick>=heard_until:heard=Vector2.INF
