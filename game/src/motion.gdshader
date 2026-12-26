@@ -4,6 +4,7 @@ render_mode cull_disabled, specular_schlick_ggx;
 #include "res://src/dressing.gdshaderinc"
 #include "res://src/rest_pose.gdshaderinc"
 #include "res://src/locomotion.gdshaderinc"
+#include "res://src/weapon_carry.gdshaderinc"
 #include "res://src/handling.gdshaderinc"
 #include "res://src/neck.gdshaderinc"
 #include "res://src/ragdoll.gdshaderinc"
@@ -346,6 +347,10 @@ void vertex(){
 	float running=run*travel;
 	float sprint=running*free_base*(1.-aim)*(1.-handling);
 	float dash=flight*travel*free_base*(1.-aim)*(1.-handling);
+	float can_carry=free_base*(1.-max(close_in,low_rest))*(1.-handling)*(1.-max(throwing,shield_head));
+	vec4 carry=carry_weights(texelFetch(pose_palette,ivec2(30,row),0),can_carry,ready,prone_input);
+	vec4 held_carry=carry*(1.-aim);
+	float burden=carry_mass(profile);
 	float gather_leg=knee_bend*free_base*(1.-transfer.w);
 	float stance_load=transfer.x*gather_leg*(smoothstep(.21,.64,sit)*2.-1.);
 	float gathered=aim*(1.-prone)*(1.-down)*(1.-work);
@@ -538,6 +543,7 @@ void vertex(){
 	torso_angle=mix(torso_angle,-fall_dir*(1.526-.744*shoulder_up),trail_body);
 	yaw*=1.-.94*(haul+trail_body);
 	tilt_body*=1.-.86*(haul+trail_body);
+	carry_shoulders(torso_angle,yaw,tilt_body,held_carry,burden,travel,phase,forward);
 	float shoulder_turn=yaw*spine_alignment(align_body,prone,down,work,jump);
 	mat3 chest=twist(yaw-shoulder_turn)*roll(tilt_body)*pitch(torso_angle)*twist(shoulder_turn+.98*on_side);
 	// The point of support is read from the finite wall cap. Carry the
@@ -892,6 +898,13 @@ void vertex(){
 		holder+=(vec3(-.034*sway-.027*push,.016*weight_lag+.019*surge-.014*landing,-.033*sway)+carry_load(decel,dip))*free_arm;
 		// Elbows absorb the impact while both grips stay on one rigid rifle.
 		holder.y+=dash*(.018*cos(2.*swing_phase+.42)-.016*weight_lag+.014*landing);
+		float gun_cant;
+		float port_pitch=.0;
+		carry_gun(holder,yaw0,port_pitch,gun_cant,carry,profile,center,chest,yaw,phase,travel,run,seed,decel);
+		// The ordinary pitch already includes the aim blend. Finish that
+		// same blend for the carried portion, without dipping through idle.
+		float drawn=carry_amount(carry);
+		pitch0=pitch0*(1.-drawn)+port_pitch*(1.-aim)+(.006+.006*poise+motion_arc)*aim*drawn;
 
 		float elbow_r=fract(phase/TWOPI);
 		float arm_pull=pull_stroke(elbow_r)*speed;
@@ -904,7 +917,7 @@ void vertex(){
 		holder+=vec3(-.045*reflex,-.064*shrink-.086*reflect-.062*recoil0,.073*glance_turn);
 		vec3 loading=loading_angles(profile,prone,refill.x,lip);
 		holder+=throwing*vec3(-.073,-.097+.14*prone,-.153);
-		float turn_prop=mix(mix(yaw0+.42*yaw,target_yaw+axial_sway,aim),-.035-.094*arm_pull,transfer_prop*(1.-aim));
+		float turn_prop=mix(mix(yaw0+.42*yaw*(1.-drawn),target_yaw+axial_sway,aim),-.035-.094*arm_pull,transfer_prop*(1.-aim));
 		float incline=mix(pitch0,.014+.07*arm_return,transfer_prop*(1.-aim));
 		incline=mix(incline,.069,brace_arm*(1.-aim));
 		pass_lip(holder,turn_prop,incline,lip,scale_y,shelter.b*living*(1.-jump),shelter.g,aim,living*(1.-jump)*(1.-throwing));
@@ -918,7 +931,7 @@ void vertex(){
 		incline+=slip.x;
 		turn_prop+=slip.y;
 		holder.y+=slip.x*(.45-.37*prone);
-		mat3 prop=twist(turn_prop)*pitch(incline-.039*lift_arc+.007*seat)*roll(.285*on_side+loading.z*handling);
+		mat3 prop=twist(turn_prop)*pitch(incline-.039*lift_arc+.007*seat)*roll(.285*on_side+loading.z*handling+gun_cant*(1.-aim));
 		holder+=stock_seat(prop,axis_frame,profile,bearing)*settled*(1.-unavailable)*(1.-handling)*(1.-on_side);
 		rest_gun(holder,prop,profile,top,metric,lip,ledge,bearing*aim*free_grip);
 		vec3 tool=hip+vec3(.552+.081*labor,-.086-.118*labor,-.055);
@@ -950,8 +963,11 @@ void vertex(){
 			vec3 rest=mix(vec3(.269+.037*heft-.009*short_form,-.029-.018*heft,-.047),vec3(.012,-.047,.041),lead);
 			vec3 socket=mix(rest,mix(offset_a,offset_b,lead),palm_lock);
 			socket=grip_site(socket,profile,lead,pocket);
+			socket=carry_socket(socket,profile,lead,held_carry);
 			vec3 hand=prop*socket+holder;
 			if(!medic)palm_lock=max(palm_lock,max(.84*sprint,brace_arm*lead)*(1.-throwing));
+			palm_lock=max(palm_lock,carry_amount(held_carry));
+			palm_lock*=1.-(1.-lead)*smoothstep(.0,.48,held_carry.w);
 			if(medic)hand=shoulder+vec3(.119+.115*travel*run-.314*side*sway+.146*squeeze,-.585+(.192+.167*run)*travel+.084*sit+.244*squeeze-.096*side*sway,.046*side-.055*side*reach_swing);
 			hand.y+=squeeze*.051;
 			if(profile==1. && lead>.5){
@@ -1088,6 +1104,7 @@ void vertex(){
 			vec3 push_point=vec3(.335+.095*forward_fall,.085,.355*side);
 			hand=mix(hand,push_point,planting*(1.-.55*slow_hand));
 			vec3 pole=mix(vec3(-.89+wave*.48,-.77,(.435-.236*squeeze)*side),vec3(-.42,-1.,.352*side),prone);
+			carry_arm(hand,pole,shoulder,lead,held_carry,burden,phase,run);
 			pole+=vec3(-.21*travel,0.,.29*side*wave);
 			// A pole per arm keeps the two elbow arcs asymmetric and avoids
 			// a straight-arm singularity while changing level or turning.

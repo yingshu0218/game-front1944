@@ -11,6 +11,7 @@ const Response=preload("res://src/reaction_motion.gd")
 const Footing=preload("res://src/footing.gd")
 const Balance=preload("res://src/balance.gd")
 const Inertia=preload("res://src/inertia.gd")
+const Carry=preload("res://src/weapon_carry.gd")
 const FREE=0
 const LOW=1
 const GROUND=2
@@ -228,6 +229,7 @@ static func sample(s,u,m,i):
 	Stride.sample(u,m,pace,movement,s.tick)
 	Response.sample(s,u,m,i,pace,dead)
 	Inertia.sample(s,u,m,pace,turn,dead)
+	Carry.sample(s,u,m,pace,dead)
 	var last_plant=dead and m.fall_travel!=Vector2.ZERO and Response.visible_fall(m,m.down)<.20
 	Footing.update(m,pace,turn,movement,span,(not dead or last_plant) and prone<.25 and crouch<.67,u.contact or u.alert>s.tick)
 	Footing.brake(m,m.barrier==1 and not m.parapet.sliding and not on_task and not ground and dist<.34)
@@ -314,6 +316,9 @@ static func label(u,m,t=-1):
 	if move and m.motion.z>.53:return "低姿移动"
 	if absf(m.walking.z)>.57 and move:return "侧步"
 	if absf(m.motion.w)>.41:return "转身"
+	if move and m.lift<.18 and m.kit<Carry.Roster.BAG:
+		var holding=Carry.label(m)
+		if not holding.is_empty():return holding
 	if move:return "跑步" if m.walking.y>.52 else "行走"
 	if m.settled:return "隐蔽"
 	return "观察" if u.contact else "待命"

@@ -4,6 +4,7 @@ render_mode cull_disabled, specular_disabled;
 #include "res://src/dressing.gdshaderinc"
 #include "res://src/rest_pose.gdshaderinc"
 #include "res://src/locomotion.gdshaderinc"
+#include "res://src/weapon_carry.gdshaderinc"
 #include "res://src/handling.gdshaderinc"
 #include "res://src/neck.gdshaderinc"
 #include "res://src/ragdoll.gdshaderinc"
@@ -312,6 +313,11 @@ void vertex(){
 		bow=mix(bow,-heading*(1.526-.744*shoulder_up),trail_body);
 		turn*=1.-.94*(haul+trail_body);
 		roll*=1.-.86*(haul+trail_body);
+		float can_carry=free_base*(1.-low_rest)*(1.-handling)*(1.-max(throwing,shield_head));
+		vec4 carry=carry_weights(texelFetch(pose_palette,ivec2(30,row),0),can_carry,hand.x,posture.y);
+		vec4 held_carry=carry*(1.-focus);
+		float burden=carry_mass(profile);
+		carry_shoulders(bow,turn,roll,held_carry,burden,pace,phase,forward);
 		float cs=cos(roll),sn=sin(roll);
 		float shoulder_turn=turn*spine_alignment(focus,ground,fall,work,jump);
 		mat3 chest=spin(turn-shoulder_turn)*mat3(vec3(1.,0.,0.),vec3(0.,cs,sn),vec3(0.,-sn,cs))*lean(bow)*spin(shoulder_turn+.98*sideways);
@@ -334,22 +340,24 @@ void vertex(){
 			holder+=carry_stride(phase,sprint,style);
 			holder.y+=.018*dash*cos(2.*swing_phase+.42);
 			holder+=carry_load(decel,dip);
+			float gun_cant;
+			float yaw=-.679+.42*turn-(.26+.096*style)*sprint-(.122*decel.w+.059*decel.z);
+			float pitch0=-.405+.245*sit+.201*sprint+.108*decel.x-.067*decel.y+.048*dip;
+			carry_gun(holder,yaw,pitch0,gun_cant,carry,profile,hip,chest,turn,phase,pace,run,style,decel);
 			holder=mix(holder,vec3(.843,.165,.312)+cradle_offset(gather,dive,catch0),gun_arc);
 			holder=mix(holder,hip+chest*vec3(.0,.516,.193)+vec3(.294-.029*impulse.x-.019*impulse.y+.008*impulse.z,.091-.05*ground,-.076),focus);
 			holder.y=mix(holder.y,support_y,other.x*focus)+.081*placing;
 			holder+=throwing*vec3(-.073,-.097+.14*ground,-.153);
 			vec3 loading=loading_angles(profile,ground,refill.x,lip);
-			float yaw=mix(-.679+.42*turn-(.26+.096*style)*sprint,.0,max(focus,gun_arc));
-			yaw-=(.122*decel.w+.059*decel.z)*(1.-max(focus,gun_arc));
-			float pitch0=mix(-.405+.245*sit+.201*sprint,barrel_rise(impulse,profile,other.x,cycle_lean)+.073*placing,max(focus,gun_arc));
-			pitch0+=(.108*decel.x-.067*decel.y+.048*dip)*(1.-max(focus,gun_arc));
+			yaw=mix(yaw,.0,max(focus,gun_arc));
+			pitch0=mix(pitch0,barrel_rise(impulse,profile,other.x,cycle_lean)+.073*placing,max(focus,gun_arc));
 			pitch0=mix(pitch0,.069,palm*(1.-focus));
 			pass_lip(holder,yaw,pitch0,lip,max(.9,length(MODEL_MATRIX[1].xyz)),shelter.b*active_base*(1.-jump),shelter.g,focus,active_base*(1.-jump)*(1.-throwing));
 			float free_grip=(1.-unavailable)*(1.-ground)*(1.-handling);
 			clear_wall(holder,yaw,pitch0,lip,ledge,metric,profile,shelter.g,(hip+chest*vec3(.0,.516,.193)).y,free_grip);
 			holder=mix(holder,loading_rest(hip,chest,ground,profile),handling);
 			holder+=vec3(-.175,.117,.052*handle_side(profile))*operate;
-			mat3 orient=spin(mix(yaw,loading.x,handling))*lean(mix(pitch0,loading.y,handling)+1.03*jump)*cant_gun(loading.z*handling);
+			mat3 orient=spin(mix(yaw,loading.x,handling))*lean(mix(pitch0,loading.y,handling)+1.03*jump)*cant_gun(loading.z*handling+gun_cant*(1.-focus));
 			holder.y+=slip.x*(.45-.37*ground);
 			orient=spin(slip.y)*orient*lean(slip.x);
 			holder+=stock_seat(orient,mat3(1.),profile,other.x)*focus*(1.-unavailable)*(1.-handling)*(1.-sideways);
@@ -360,6 +368,7 @@ void vertex(){
 				vec3 a=hip+chest*vec3(.0,.516,.227*side);
 				vec3 grip=mix(vec3(.29,-.048,-.02),vec3(-.017,-.032,.05),right);
 				grip=grip_site(grip,profile,right,pocket);
+				grip=carry_socket(grip,profile,right,held_carry);
 				if(profile==1. && right>.5) {
 					grip=cycle_hand(grip,bolt,wrist);
 				}
@@ -390,11 +399,12 @@ void vertex(){
 				b.y=max(.095,b.y);
 				vec3 joint0=(a+b)*.5+vec3(-.111,-.197,.084*side);
 				vec3 pole=mix(vec3(-.18,-.98,-.31),vec3(-.51,-.89,.59+.41*style),right);
+				carry_arm(b,pole,a,right,held_carry,burden,phase,run);
 				pole+=right*vec3(-.38,.38,.32)*bolt.y;
 				pole+=vec3(-.42,.34,side*.59)*rack_weight(profile,right,refill.x)*handling;
 				pole=mix(pole,vec3(.24,-.99,-.69),pocket*(1.-right));
 				pole=mix(pole,vec3(-.41,-.91,-.58),touch.w);
-				joint0=mix(joint0,joint(a,b,.316,.329,pole),max(max(focus,handling),max(touch.w,hand_load))*(1.-unavailable));
+				joint0=mix(joint0,joint(a,b,.316,.329,pole),max(max(focus,handling),max(max(touch.w,hand_load),carry_amount(held_carry)))*(1.-unavailable));
 				joint0=mix(joint0,a+chest*vec3(.223,.11,-.167),shelter_arm);
 				joint0.y=max(.082,mix(joint0.y,.092,catch0.y*(1.-right)*(1.-handling)*(1.-throwing)*.79));
 				if(part<4.5)segment(p,n,vec3(.0,1.433,.232*side),a,joint0,.298);
