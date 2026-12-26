@@ -94,30 +94,22 @@ func hear(s,m,shots):
 static func call_bearing(s,u,m)->Vector2:
 	if u.alert<=s.tick or not u.last_focus.is_finite() or u.waiting or u.aboard:return Vector2.INF
 	if m.sense.focus(s.tick).is_finite() or m.aim_at.is_finite() or m.rival>=0:return Vector2.INF
-	var caller=s.contact_system.actors.get(u.last_caller)
-	var angle=u.look
-	if u.last_caller<0:
-		if u.lead<0 or u.lead>=u.people.size():return Vector2.INF
-		caller=u.people[u.lead]
-		# A formation can be ordered back across its original frontage.
-		# Use the nearby speaker's actual orientation, never the team side.
-		angle=caller.heading
-	else:
-		if not caller or caller==m or s.contact_system.owners.get(u.last_caller)!=u or s.tick-caller.observed_at>3 or caller.pressing:return Vector2.INF
+	# A named spotter speaks only through the local delayed message.
+	if u.last_caller>=0 or u.lead<0 or u.lead>=u.people.size():return Vector2.INF
+	var caller=u.people[u.lead]
+	var angle=caller.heading
 	if not s.Coordination.standing(caller) or caller.pressure.pinned:return Vector2.INF
 	if m.at.distance_squared_to(caller.at)>s.Tactics.REPORT_RANGE**2 or not s.sight.clear(m.at,caller.at):return Vector2.INF
-	# A direction alone is not evidence that an opponent is close.
-	# Use a distant point for screening. Visible covering fire can
-	# supply a rough depth but never a target identity.
+	# A general order gives orientation. Visible covering fire can narrow
+	# the range to one broad band for choosing shelter, never for aiming.
 	var direction=Vector2.from_angle(snappedf(angle,TAU/8.))
-	var depth=s.Coordination.RELEASE+RANGE
 	for guard in u.people:
-		if guard==m or guard.fired<0 or s.tick-guard.fired>14 or not guard.fired_at.is_finite():continue
-		if m.at.distance_squared_to(guard.at)>RANGE**2 or not s.Coordination.standing(guard) or not s.sight.clear(m.at,guard.at):continue
-		if guard.pressure.pinned or guard.refill_left or direction.dot(m.at.direction_to(guard.fired_at))<.9:continue
-		depth=maxf(10.,snappedf(m.at.distance_to(guard.fired_at),10.))
-		break
-	return m.at+direction*depth
+		if guard==m or guard.fired<0 or s.tick-guard.fired>12 or not guard.fired_at.is_finite():continue
+		if guard.pressure.pinned or guard.refill_left or not s.Coordination.standing(guard):continue
+		if m.at.distance_squared_to(guard.at)>RANGE*RANGE or not s.sight.clear(m.at,guard.at):continue
+		if direction.dot(m.at.direction_to(guard.fired_at))<.91:continue
+		return m.at+direction*maxf(16.,snappedf(m.at.distance_to(guard.fired_at),16.))
+	return m.at+direction*(s.Coordination.RELEASE+RANGE)
 
 func warning_from(s,u,m):
 	if s.tick<warning_until:return
@@ -244,7 +236,12 @@ func explanation(s,u,m)->String:
 	if m.aim_at.is_finite():return "压制最后目击位置" if m.pressing else "已看清目标，保持瞄准"
 	if intent==SHELTER and m.seat>=0 and not m.settled:return "已选好掩体，正在接近"
 	if covered_by_peer and intent==PRESS_ON:return "已有战友开火掩护"
-	if m.sense.source.is_finite():return "留意刚才的威胁方向"
+	if m.sense.searching(s.tick):
+		if m.relay_role==s.Relay.TRAVEL:return "战友警戒，向下一处掩体搜索"
+		if m.relay_role==s.Relay.SUPPORT:return "留在掩体观察，掩护战友搜索"
+		if m.sense.evidence(s.tick)==s.Tactics.REPORT:return "收到方位通报，搜索可疑区域"
+		return "目标消失，观察最后目击区域"
+	if m.sense.source.is_finite():return "目视发现，观察目标动向"
 	if s.tick<m.sense.heard_until or s.tick<warning_until:return "收到附近战友警报"
 	if s.tick<sound_until:return "听见枪声，搜索来向"
 	if u.kind==s.Roster.AID:return "接到伤员求助" if m.aid_call>=0 else "跟随步兵，留在后方"

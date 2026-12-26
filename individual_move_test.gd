@@ -167,6 +167,10 @@ func relief(team):
 	m.motion.y=1.
 	other.motion.y=1.
 	var reach=S.Gear.REACH[m.kit]
+	# The previous shooter's stored actor number grants no knowledge.
+	assert(system.relieve(s,u,m,m.at,reach)==-1)
+	assert(S.Mind.in_view(m,m.at,foe.at) and s.sight.clear(m.at,foe.at))
+	m.sense.remember(foe.at,s.tick,foe.identity)
 	assert(system.relieve(s,u,m,m.at,reach)==foe.identity)
 	other.mark=foe.identity
 	assert(system.relieve(s,u,m,m.at,reach)==-1)
@@ -228,8 +232,70 @@ func guard(team):
 	assert(u.pos==O and u.link.hold and u.mission.command.anchor(s,u))
 	print("One idle rifleman moves under cover, both shooters remain ",team," PASS")
 
+func search_exchange(team):
+	var s=field(team)
+	var u=s.groups[team][0]
+	var guard=u.people[0]
+	var mover=u.people[1]
+	var relay=u.relay
+	var b=s.behavior
+	var far=O+Vector2.RIGHT*52.
+	for soldier in [guard,mover]:
+		wall(s,soldier.at)
+		wall(s,soldier.at+Vector2.RIGHT*6.)
+	b.corner.index_slots(b)
+	for soldier in [guard,mover]:
+		assert(b.choose(s,u,soldier,soldier.at))
+		soldier.settled=true
+		soldier.sense.remember(far,s.tick-6)
+		soldier.decision.heard=0
+		soldier.next_scan=s.tick+12
+	s.spacing.prepare(s)
+	u.contact=false
+	u.aiming=0
+	assert(relay.search_guard(s,u,guard) and relay.search_guard(s,u,mover))
+	var start=mover.at
+	# No message, no advance to the buddy's target. A personal sighting
+	# ages into a search, but can never authorise fire by itself.
+	mover.sense.forget()
+	assert(not relay.search_bound(s,u,guard,mover,false))
+	mover.sense.remember(far,s.tick-5)
+	assert(relay.search_bound(s,u,guard,mover,false))
+	assert(guard.relay_role==S.Relay.SUPPORT and mover.relay_role==S.Relay.TRAVEL)
+	assert(guard.mark==-1 and guard.ammo>0 and mover.seat>=0 and not mover.settled)
+	assert(mover.relay_point.x>start.x+.8 and b.taken.has(guard.seat))
+	s.tick=mover.relay_depart+3
+	# The message expires during the step, just as another squad takes
+	# its turn. The runner must reach cover before anyone else can leave.
+	mover.sense.forget()
+	guard.sense.forget()
+	u.link.hold=true
+	relay.continue_search(s,u,false)
+	assert(relay.probing and not mover.sense.focus(s.tick).is_finite())
+	assert(not mover.settled and relay.probe_swaps==0)
+	mover.at=mover.relay_point
+	mover.prev=mover.at
+	for i in 7:
+		s.tick+=1
+		s.spacing.prepare(s)
+		if i==6:u.link.hold=false
+		relay.continue_search(s,u,not u.link.hold)
+		if i<6:assert(relay.probe_swaps==0 and guard.settled)
+	assert(relay.probe_swaps==1 and mover.relay_role==S.Relay.SUPPORT and mover.settled)
+	assert(guard.relay_role==S.Relay.TRAVEL and guard.seat>=0 and guard.relay_point.x>guard.at.x+.8)
+	var assigned=guard.seat
+	mover.pressure.pinned=true
+	relay.continue_search(s,u)
+	assert(not relay.active and not relay.probing and guard.seat==assigned and b.taken.has(assigned))
+	u.mission.defending=true
+	s.tick+=10
+	relay.update(s,u,false)
+	assert(not relay.probing and relay.probe_swaps==1)
+	print("Lost contact, covered search, verified arrival, exchange, interrupted guard and defence ",team," PASS")
+
 func _initialize():
 	for side in 2:
+		search_exchange(side)
 		memory(side)
 		staged(side)
 		blocked(side)

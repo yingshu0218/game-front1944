@@ -11,6 +11,11 @@ var started=false
 var moving_side=1
 var since=0
 var quiet=0
+var probing:=false
+var probe_after:=-1
+var probes:=0
+var probe_swaps:=0
+var probe_until:=-1
 var retry_at=0
 var remaining=.0
 var destination=Vector2.ZERO
@@ -42,6 +47,7 @@ func reset(u,t:int,delay:int=0):
 			if m.relay_role!=FREE:
 				clear_member(m)
 	active=false
+	probing=false
 	finishing=false
 	linking=false
 	closing=false
@@ -534,6 +540,122 @@ func start_link(s,u,enter:bool):
 	destination=u.pos
 	Partner.pair(s,u)
 
+# Between contacts an ordered attack may advance by observation alone.
+# Only this pair is assigned. Everyone else retains his own movement.
+static func posted_for_search(s,m)->bool:
+	if not available(m,s.tick) or not s.Default.covered(s,m) or m.avoiding() or m.refill_left or m.cast or not m.ammo:return false
+	if m.pressure.value>=s.Suppression.ALERT or m.hide_until>s.tick or m.hand or m.parapet.sliding or m.at.distance_squared_to(m.prev)>.003:return false
+	return true
+
+static func search_guard(s,u,m)->bool:
+	if not posted_for_search(s,m):return false
+	var clue=m.sense.focus(s.tick)
+	if not clue.is_finite() and u.relay.probing:
+		# An expired report no longer steers anyone. The arrival can
+		# still cover the assigned direction of advance from his post.
+		clue=m.at+s.Assault.direction(u)*32.
+	if not clue.is_finite() or not s.behavior.faces(m,clue):return false
+	return Vector2.from_angle(m.heading).dot(m.at.direction_to(clue))>.57
+
+static func can_signal(s,guard,runner)->bool:
+	if guard==runner or guard.at.distance_squared_to(runner.at)>s.Tactics.REPORT_RANGE**2:return false
+	if not s.sight.clear(guard.at,runner.at):return false
+	var a=guard.sense.focus(s.tick)
+	var b=runner.sense.focus(s.tick)
+	return a.is_finite() and b.is_finite() and guard.at.direction_to(a).dot(guard.at.direction_to(b))>.68
+
+func search_bound(s,u,guard,runner,swap:bool)->bool:
+	if runner.rival>=0 or runner.aim_at.is_finite() or runner.decision.heard>s.tick:return false
+	if not runner.decision.willing(s,runner,true) or runner.edge or runner.hide_until>s.tick or s.Assault.posted(s,u,runner):return false
+	if swap:
+		# The arriving partner can signal "in position" without knowing
+		# where the enemy went. This signal contains no target information.
+		if s.tick>probe_until or u.link.hold or not s.sight.clear(guard.at,runner.at):return false
+		if guard.at.distance_squared_to(runner.at)>s.Tactics.REPORT_RANGE**2:return false
+	elif not runner.sense.searching(s.tick) or not can_signal(s,guard,runner):return false
+	var axis=s.Assault.direction(u)
+	var offer=s.behavior.Offer.new()
+	var goal=runner.at+axis*5.5
+	s.behavior.find_cover(s,u,runner,goal,true,Vector2.INF,false,s.behavior.MARCH,offer)
+	if offer.slot<0 or (offer.point-runner.at).dot(axis)<.85:return false
+	# No leave order until a physical post is reserved within sight of
+	# the partner. Never stage the handoff in an empty patch of ground.
+	if offer.point.distance_squared_to(guard.at)>s.Tactics.REPORT_RANGE**2 or not s.sight.clear(guard.at,offer.point):return false
+	var at_cover=runner.settled and runner.seat>=0
+	if not s.behavior.reserve(s,u,runner,offer,Vector2.INF,s.behavior.MARCH):return false
+	if swap:
+		probe_swaps+=1
+		handoffs+=1
+	else:
+		probe_until=s.tick+56
+	active=true
+	probing=true
+	started=true
+	steps+=1
+	probes+=1
+	since=s.tick
+	moving_side=1-moving_side if swap else 1
+	next_place(u)
+	remaining=minf(remaining,(offer.point-runner.at).dot(axis))
+	guard.relay_role=SUPPORT
+	guard.relay_side=1-moving_side
+	guard.relay_point=guard.at
+	guard.relay_start=guard.at
+	guard.relay_stop=2
+	guard.relay_depart=-1
+	runner.relay_role=TRAVEL
+	runner.relay_side=moving_side
+	runner.relay_point=offer.point
+	runner.relay_start=runner.at
+	runner.relay_stop=0
+	runner.relay_depart=s.tick if not at_cover else runner.decision.depart(s,runner)
+	return true
+
+func try_search(s,u)->bool:
+	if s.tick<probe_after or s.tick<retry_at or u.gather>s.tick or u.spread.until>s.tick or u.alive<2:return false
+	probe_after=s.tick+4
+	var guards=[]
+	var runners=[]
+	for m in u.people:
+		if m.relay_role!=FREE or not available(m,s.tick) or m.at.distance_squared_to(u.pos)>210.:continue
+		if search_guard(s,u,m):guards.append(m)
+		if m.sense.searching(s.tick) and not m.aim_at.is_finite() and m.rival<0:runners.append(m)
+	if guards.is_empty() or runners.is_empty():return false
+	guards.sort_custom(func(a,b):return fire_value(s,a)>fire_value(s,b))
+	runners.sort_custom(func(a,b):return a.decision.bid(a)>b.decision.bid(b))
+	for guard in guards:
+		for runner in runners:
+			if search_bound(s,u,guard,runner,false):return true
+	return false
+
+func continue_search(s,u,may_depart=true):
+	var guard=null
+	var runner=null
+	for m in u.people:
+		if m.relay_role==SUPPORT:guard=m
+		elif m.relay_role in [TRAVEL,SETTLE]:runner=m
+	if not guard or not runner or not available(runner,s.tick) or runner.seat<0 or not posted_for_search(s,guard) or s.tick-since>66:
+		# Releasing relay duties preserves the runner's cover and path.
+		reset(u,s.tick,3)
+		return
+	# A new order or close threat can veto a departure. A running man
+	# keeps going to his reservation through a routine platoon pause.
+	if runner.relay_role==TRAVEL and s.tick<runner.relay_depart and (not may_depart or runner.aim_at.is_finite() or runner.rival>=0):
+		reset(u,s.tick,1)
+		return
+	if runner.relay_role==TRAVEL:
+		if s.tick<runner.relay_depart or runner.at.distance_squared_to(runner.relay_point)>runner.arrival_sq(.19):return
+		if not runner.settled:s.behavior.count_arrived+=1
+		runner.settled=true
+		runner.relay_role=SETTLE
+		runner.next_scan=mini(s.tick+1,runner.next_scan)
+		runner.relay_stop=0
+		return
+	runner.relay_stop+=1
+	if runner.relay_stop<4:return
+	if may_depart and search_guard(s,u,runner) and search_bound(s,u,runner,guard,true):return
+	if runner.relay_stop>=10 or s.tick>probe_until:reset(u,s.tick,3)
+
 func update(s,u,blocked:bool):
 	var t=s.tick
 	if u.kind==s.Roster.AID or u.waiting or u.aboard or u.arriving or u.medwork>0 or u.retreat>0. or u.dug or u.entrench>0. or u.order in ["撤回","重整"] or u.stance==s.Pose.GROUND:
@@ -544,6 +666,13 @@ func update(s,u,blocked:bool):
 		return
 	if finishing:reset(u,t)
 	var ordered=s.Default.attacking(u)
+	var checking=ordered and not blocked and not u.link.hold and not u.path.is_empty() and not u.mission.catch_up and not u.link.breach and not u.mission.command.anchor(s,u)
+	if probing:
+		if ordered and not u.mission.catch_up and not u.link.breach and not u.path.is_empty():
+			continue_search(s,u,checking)
+			return
+		reset(u,t)
+	if not active and checking and try_search(s,u):return
 	var enter=ordered and u.mission.catch_up and not blocked and (u.link.breach or u.link.gap>s.Assault.buffer(u,s.Coordination.BUFFER)+2.)
 	var recover=ordered and blocked and not u.mission.catch_up
 	if linking and not (enter if closing else recover):
@@ -570,6 +699,15 @@ func update(s,u,blocked:bool):
 		begin(s,u)
 		if not active:return
 	quiet=0 if u.contact or u.aiming>0 else quiet+1
+	if quiet>=9:
+		# Keep a bound already in transit to its reserved landing. Do not
+		# strand a runner halfway when the last target goes behind a wall.
+		var en_route=false
+		for m in u.people:
+			if m.relay_role==TRAVEL and m.seat>=0 and not m.settled and available(m,t) and t<mini(m.seat_until,since+66):
+				en_route=true
+				break
+		if en_route:quiet=8
 	if quiet>=9:
 		reset(u,t,4)
 		return

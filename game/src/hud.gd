@@ -338,7 +338,8 @@ func header():
 		tx(NAMES[t]+("进攻" if t==0 else "防守"),a,37,16,col,BOLD)
 		var hidden=f.vision.enabled and app.team!=t
 		if hidden:
-			right("可见 %d 人"%f.vision.count,a+172,37,15,IV,BOLD)
+			var who="目视" if app.individual else ("班视野" if app.view==app.SQUAD else "可见")
+			right("%s %d 人"%[who,f.vision.count],a+172,37,15,IV,BOLD)
 		else:
 			tx("%d 人"%s.troops[t],a+72,37,16,IV,BOLD)
 			right(("%d/%d秒"%[int(points),int(Model.HOLD_TIME)]) if t==0 else "%s%d人"%[s.site.TARGET,s.heads[t][0]],a+174,37,13,WEAK)
@@ -520,7 +521,7 @@ func readout():
 		text+="    距展开线 %d 米    目标  %s"%[ceili(u.pos.distance_to(u.dest)),s.site.TARGET]
 	else:
 		text="避弹 %d     隐蔽 %d     掩护 %d     前进 %d"%[u.evading,u.sheltered,u.relay.support_count,maxi(0,u.relay.forward_count-u.relay.settled_count)]
-		if is_finite(u.link.gap) and u.alive and (not f.vision.enabled or f.vision.count>0):text+="     最近敌距 %.0f"%u.link.gap
+		if is_finite(u.link.gap) and u.alive and not f.vision.enabled:text+="     最近敌距 %.0f"%u.link.gap
 		elif u.alive and s.tick-u.last_shot<24:
 			for m in u.people:
 				if m.fired==u.last_shot and m.last_span>.0:
@@ -568,6 +569,7 @@ func readout():
 		if f.vision.outline and person and Model.Coordination.standing(person):
 			box(Rect2(w-228,120,81,36),DEEP,LINE)
 			mid("%.0f 米"%Model.Mind.radius(person),w-187,138,15,CYAN)
+		if person and Model.Coordination.standing(person):intel(person)
 	app.panel.draw(self)
 	if show_pressure and Rect2(23,146,width,37).has_point(mouse):
 		var at=351 if app.individual else 192
@@ -606,6 +608,62 @@ func dialog():
 
 # At close zoom a distant range boundary may be off screen. Indicate the
 # viewing direction at the selected person's feet, preserving the real mask.
+func intel(m):
+	var t=app.s.tick
+	var memory=m.sense
+	var looking=memory.searching(t) and not (m.aim_at.is_finite() and not m.pressing)
+	var hearing=t<m.mind.sound_until and not m.aim_at.is_finite() and not memory.focus(t).is_finite()
+	var label="个人目视   %d 人"%f.vision.count
+	var shade=CYAN
+	if looking:
+		var message=memory.evidence(t)==Model.Tactics.REPORT
+		var lapse=maxi(0,memory.age(t))
+		label=("战友通报" if message else "最后目击")+"   %.1f 秒前"%(lapse*.1)
+		shade=GOLD
+	elif hearing:
+		label="听到枪声   方位待查"
+		shade=GOLD
+	box(Rect2(w-228,161,205,34),DEEP,LINE)
+	mid(label,w-126,178,15,shade)
+
+# The uncertainty patch is deliberately hollow, ages in game time, and
+# is drawn over fog without ever altering exploration or contact records.
+func search_hint():
+	if not f.vision.enabled or not f.vision.outline or not app.individual:return
+	var m=f.actor
+	var t=app.s.tick
+	if not Model.Coordination.standing(m) or (m.aim_at.is_finite() and not m.pressing):return
+	var memory=m.sense
+	var clue=memory.searching(t)
+	var heard=not clue and t<m.mind.sound_until and not memory.focus(t).is_finite()
+	if not clue and not heard:return
+	var p=Model.Tactics.patch(memory.focus(t)) if clue else m.mind.sound
+	if not p.is_finite():return
+	var eye=m.visible_at(f.saved_alpha)
+	var start=f.project(eye,app.s.site.ground(eye)+.08)
+	var centre=f.project(p,app.s.site.ground(p)+.12)
+	var axis=start.direction_to(centre)
+	if axis.is_zero_approx():return
+	var ttl=memory.heard_until if memory.evidence(t)==Model.Tactics.REPORT else memory.observed+Model.Tactics.MEMORY
+	if heard:ttl=m.mind.sound_until
+	var fade=clampf((ttl-t)*.18,.12,1.)
+	var col=Color(GOLD,fade*.95)
+	# A broken bearing, never a crosshair on an unseen soldier.
+	if start.distance_to(centre)>60.:
+		var pointer=start+axis*clampf(2100./f.zoom,36.,104.)
+		for i in [-1,1]:
+			line(pointer-axis*12.+axis.orthogonal()*8.*i,pointer,Color(INK,.62*fade),5.)
+			line(pointer-axis*12.+axis.orthogonal()*8.*i,pointer,col,2.5)
+	if heard:return
+	var radius=memory.uncertainty(t)
+	if not Rect2(Vector2.ZERO,size).grow(radius*h/maxf(1.,f.zoom)).has_point(centre):return
+	for i in 32:
+		var a=TAU*i/32.
+		var v=f.project(p+Vector2.from_angle(a)*radius,app.s.site.ground(p)+.12)
+		var b=f.project(p+Vector2.from_angle(a+.108)*radius,app.s.site.ground(p)+.12)
+		line(v,b,Color(INK,.45*fade),3.)
+		line(v,b,col,1.6)
+
 func sight_direction():
 	if not f.vision.enabled or not f.vision.outline or not app.individual or f.zoom>=26.:return
 	var m=f.actor
@@ -635,6 +693,7 @@ func _draw():
 		return
 	if app.clean:return
 	objective()
+	search_hint()
 	sight_direction()
 	app.panel.highlight(self)
 	commands()

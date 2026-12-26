@@ -8,6 +8,8 @@ const REMEMBERED=Color(.43,.43,.43)
 const RECT=Rect2i(Vector2i.ZERO,SIZE)
 var enabled:=false
 var team:=-1
+var observer_id:=-1
+var squad_id:=-1
 var contacts:={}
 var count:=0
 var count_at_post:=0
@@ -22,6 +24,8 @@ var displayed:=-1
 var rendered:=-1
 
 class View:
+	var history=Image.create_empty(SIZE.x,SIZE.y,false,Image.FORMAT_L8)
+	var squad:=-1
 	var at=Vector2.INF
 	var heading:=.0
 	var radius:=.0
@@ -39,6 +43,8 @@ class ArmySight:
 func reset():
 	enabled=false
 	team=-1
+	observer_id=-1
+	squad_id=-1
 	sides=[ArmySight.new(),ArmySight.new()]
 	contacts.clear()
 	eyes.clear()
@@ -83,6 +89,21 @@ static func spans(poly:PackedVector2Array)->Array[Rect2i]:
 static func observer(s,u,m)->bool:
 	return not u.aboard and s.Coordination.standing(m) and not m.dragged
 
+# Scoping also invalidates a paused frame. The camera changes only
+# presentation, never the evidence held by the simulation.
+func limit_to(actor:int,unit:int)->bool:
+	if sides.is_empty():reset()
+	if observer_id==actor and squad_id==unit:return false
+	observer_id=actor
+	squad_id=unit
+	generation+=1
+	tick=-1
+	return true
+
+func belongs(id:int,unit:int)->bool:
+	if observer_id>=0:return id==observer_id
+	return squad_id<0 or squad_id==unit
+
 # Track exploration for both armies even if the player changes sides.
 # Spread ray work over ticks and reuse the footprint of a still lookout.
 func terrain(s,force:bool):
@@ -96,19 +117,25 @@ func terrain(s,force:bool):
 				v=View.new()
 				side.views[m.identity]=v
 			v.seen=s.tick
-			if not force and v.at.is_finite() and (s.tick+m.identity)%5!=0:continue
+			if v.squad!=u.id:
+				v.squad=u.id
+				changed[u.team]=true
+			var immediate=observer_id==m.identity and team==u.team
+			if not force and not immediate and v.at.is_finite() and (s.tick+m.identity)%5!=0:continue
 			var p=s.behavior.Corner.origin(s,m)
 			var r=Mind.radius(m)
 			var outer=Mind.cone(m,false)
 			var inner=Mind.cone(m,true)
-			if not force and v.at.distance_squared_to(p)<.33 and absf(angle_difference(v.heading,m.heading))<.045 and absf(r-v.radius)<2. and outer==v.far_cos and inner==v.near_cos:continue
+			if not force and v.at.distance_squared_to(p)<(.01 if immediate else .33) and absf(angle_difference(v.heading,m.heading))<.045 and absf(r-v.radius)<2. and outer==v.far_cos and inner==v.near_cos:continue
 			v.at=p
 			v.radius=r
 			v.far_cos=outer
 			v.near_cos=inner
 			v.heading=m.heading
 			v.strips=spans(s.sight.fan(p,r,m.heading,outer,inner))
-			for span in v.strips:side.history.fill_rect(span,REMEMBERED)
+			for span in v.strips:
+				side.history.fill_rect(span,REMEMBERED)
+				v.history.fill_rect(span,REMEMBERED)
 			changed[u.team]=true
 	for t in 2:
 		var side:ArmySight=sides[t]
@@ -135,6 +162,17 @@ func visible_at(s,p:Vector2,target=null)->bool:
 func sees(side:int,m)->bool:
 	return not enabled or team==side or contacts.has(m.identity)
 
+# A friend's tracer and impact particles must not paint a hidden target.
+# Sounds are mixed independently and convey no contact to the renderer.
+func show_shot(s,event)->bool:
+	if not enabled:return true
+	var actor=s.contact_system.actors.get(event[9])
+	if not actor:return false
+	var side=s.contact_system.owners[event[9]].team
+	if side!=team:return contacts.has(actor.identity)
+	if event[10]>=0 and not contacts.has(event[10]):return false
+	return observer_id<0 and squad_id<0 or belongs(actor.identity,s.contact_system.owners[event[9]].id) or visible_at(s,event[1])
+
 func update(s,perspective:int,force:bool=false):
 	if sides.is_empty():reset()
 	if not force and enabled and team==perspective and tick==s.tick and revision==s.sight.revision:return
@@ -151,7 +189,7 @@ func update(s,perspective:int,force:bool=false):
 	for u in s.units:
 		if u.team!=team:continue
 		for m in u.people:
-			if observer(s,u,m):eyes.append([m,s.behavior.Corner.origin(s,m),Mind.radius(m)])
+			if belongs(m.identity,u.id) and observer(s,u,m):eyes.append([m,s.behavior.Corner.origin(s,m),Mind.radius(m)])
 	for u in s.units:
 		if u.team==team or u.aboard:continue
 		for m in u.people:
@@ -169,8 +207,16 @@ func update(s,perspective:int,force:bool=false):
 func mask()->Image:
 	var side:ArmySight=sides[team]
 	if displayed!=generation:
-		side.current.blit_rect(side.history,RECT,Vector2i.ZERO)
-		for v in side.views.values():
+		# A lone observer remembers only his own explored ground. In a
+		# squad view the map is shared but only the squad can clear it.
+		if observer_id>=0:
+			var personally=side.views.get(observer_id)
+			if personally:side.current.blit_rect(personally.history,RECT,Vector2i.ZERO)
+			else:side.current.fill(Color.BLACK)
+		else:side.current.blit_rect(side.history,RECT,Vector2i.ZERO)
+		for id in side.views:
+			var v:View=side.views[id]
+			if not belongs(id,v.squad):continue
 			for span in v.strips:side.current.fill_rect(span,Color.WHITE)
 		displayed=generation
 	return side.current

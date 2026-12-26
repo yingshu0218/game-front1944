@@ -68,6 +68,29 @@ func team_memory():
 	assert(not v.visible_at(s,P+Vector2.LEFT*32.))
 	assert(read(v.selection([m.identity]),E)<.01)
 	assert(read(v.selection([friend.identity]),E)>.98)
+	# Switching the lens while paused must replace the body list and
+	# the terrain mask together. A teammate's sight is not a discovery.
+	var actor_unit=s.groups[0][0]
+	s.contact_system.prepare(s)
+	var shot=["shot",friend.at,E,0,1.,true,s.tick,0,1,friend.identity,b.identity]
+	assert(v.show_shot(s,shot))
+	assert(v.limit_to(m.identity,-1))
+	v.update(s,0)
+	assert(v.count==0 and not v.sees(1,b) and read(v.mask(),E)<.01)
+	assert(not v.show_shot(s,shot))
+	assert(not v.visible_at(s,E) and not m.aim_at.is_finite())
+	assert(v.limit_to(friend.identity,-1))
+	v.update(s,0)
+	assert(v.count==1 and read(v.mask(),E)>.98 and v.sees(1,b))
+	assert(v.show_shot(s,shot))
+	assert(v.limit_to(-1,actor_unit.id))
+	v.update(s,0)
+	assert(v.count==0 and not v.sees(1,b) and read(v.mask(),E)<.5)
+	assert(v.limit_to(-1,-1))
+	v.update(s,0)
+	assert(v.count==1 and read(v.mask(),E)>.98 and v.sees(1,b))
+	assert(not v.limit_to(-1,-1) and s.rng.state==state)
+	print("Individual, squad and side contacts and terrain on pause PASS")
 	friend.wounded=12.
 	s.tick+=1
 	v.update(s,0)

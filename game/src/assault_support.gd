@@ -15,7 +15,6 @@ var lift_until=-1
 var last_lift=-120
 var renewals=0
 var urgency=.0
-var contact=-1
 var focus=Vector2.INF
 var receiver=-1
 var until=-1
@@ -45,20 +44,7 @@ func posting(s,u,m)->bool:
 func reorient(s,u,m,origin:Vector2,reach:float)->int:
 	if not posting(s,u,m) or m.identity!=gunner or m.sequence_left>0:return -1
 	if m.aim_at.distance_to(sector)<=SECTOR or m.at.distance_to(m.aim_at)<18.:return -1
-	var contacts=s.contact_system
-	var best=SECTOR
-	var pick=-1
-	for reporter in u.people:
-		if not s.Coordination.standing(reporter) or reporter.rival<0:continue
-		var tag=reporter.rival
-		if contacts.masked(s,m,tag):continue
-		var p=contacts.point(s,u.team,tag,origin)
-		if not p.is_finite() or p.distance_to(sector)>=best:continue
-		if not s.Mind.in_view(m,origin,p) or not contacts.legal(s,origin,p,reach) or not s.behavior.faces(m,p):continue
-		if not s.Assault.Command.channel(s,origin,p,m.seat) or not s.Assault.Command.clear_lane(s,u,m,origin,INF,p):continue
-		pick=tag
-		best=p.distance_to(sector)
-	return pick
+	return s.contact_system.search_patch(s,u,m,origin,reach,sector,SECTOR,true)
 
 func assign_fire(s,u):
 	if not available(s,u) or u.alive<3 or not leader(s,u) or not u.contact or u.morale<30.:return
@@ -138,7 +124,6 @@ func observe(s,u):
 	var exposed=c.gap<40. and (losses.size()>=2 or u.evading*3>=u.alive and delay>=24)
 	var stuck=delay>=75 and c.gap<48. and (not u.mission.command.anchor(s,u) or u.mission.command.follow)
 	if receiver>=0 or not (stalled or exposed or stuck or exhausted):return
-	var id=-1
 	var best=INF
 	var observed=Vector2.INF
 	for m in u.people:
@@ -146,13 +131,11 @@ func observe(s,u):
 		var score=m.rival_pos.distance_to(m.at)
 		if m.pressure.pinned or m.evade or t-m.hit_tick<22:score-=6.
 		if score<best:
-			id=m.rival
 			observed=m.rival_pos
 			best=score
-	if id<0:return
+	if not observed.is_finite():return
 	urgency=4.+losses.size()*4.+u.evading+minf(delay,130)*.08+(4. if stalled else .0)
-	contact=id
-	focus=observed
+	focus=s.Tactics.patch(observed)
 
 func stop(t):
 	if receiver>=0:retry=t+12
@@ -190,7 +173,6 @@ static func bid(s,guard,u)->float:
 		if m.at.distance_squared_to(m.prev)>.003 or m.at.distance_squared_to(m.rival_pos)<17.*17.:continue
 		if not m.settled and m.motion.y<.75:continue
 		if m.seat>=0 and not s.behavior.faces(m,task.focus):continue
-		if s.contact_system.masked(s,m,task.contact):continue
 		if not s.contact_system.legal(s,m.at,task.focus,s.Gear.REACH[m.kit]):continue
 		if not s.Assault.Command.channel(s,m.at,task.focus,m.seat):continue
 		var score=(12. if s.Assault.gun(s,m) else 2.)+(9. if in_sector(s,guard,m,task.focus) else .0)
@@ -215,7 +197,6 @@ static func review(s,peers):
 		var need=target.mission.support
 		if need.urgency>0. and need.focus.distance_to(state.focus)<SECTOR:
 			state.focus=need.focus
-			state.contact=need.contact
 		active=true
 	if active:return
 	var best=-INF
@@ -234,7 +215,6 @@ static func review(s,peers):
 	var state=helper.mission.support
 	var need=client.mission.support
 	state.receiver=client.id
-	state.contact=need.contact
 	state.focus=need.focus
 	state.until=s.tick+PERIOD
 	state.confirmed=s.tick
@@ -251,7 +231,7 @@ static func cover(s,guard,peers)->bool:
 		if not job.providing(s,guard) or not guard.link.hold or s.tick-job.confirmed>GRACE:break
 		var c=guard.link
 		c.covering=u.id
-		c.reported=job.contact
+		c.reported=job.focus
 		c.role="掩护"+s.Roster.title(u)
 		for m in guard.people:
 			if not in_sector(s,guard,m,job.focus):continue

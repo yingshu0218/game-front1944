@@ -381,8 +381,7 @@ static func priority(s,u,m,origin:Vector2,reach:float,reported:int)->int:
 			if distance>17. and job.posting(s,u,m):
 				score+=maxf(.0,1.-p.distance_to(job.sector)/14.)*26.
 			if job.receiver>=0 and distance>17. and (gun or u.link.assigned==m.identity):
-				if id==job.contact:score+=31.
-				elif p.distance_to(job.focus)<10.:score+=12.
+				if p.distance_to(job.focus)<10.:score+=12.
 			if distance<23.:score+=15.
 			if gun and flank and u.mission.command.width(p)*flank>10.:score+=8.
 			if score<=best:continue

@@ -188,8 +188,7 @@ func render_events(audible=true):
 	for event in s.events:
 		if f.vision.enabled:
 			if event[0]=="shot":
-				var shooter=s.contact_system.actors.get(event[9])
-				if not shooter or not f.vision.sees(s.contact_system.owners[event[9]].team,shooter):continue
+				if not f.vision.show_shot(s,event):continue
 			elif event[0] in ["blast","bounce","impact","drop","aid","cloth"] and not f.vision.visible_at(s,event[1]):continue
 		if event[0]=="shot":
 			f.bursts.remember(f,event,audible and sound)
@@ -621,7 +620,7 @@ func handle(key):
 		"vision":
 			f.vision.outline=not f.vision.outline
 			veil.refresh(self)
-			if f.vision.outline:notify_user("亮边标出所选单位的视野，暗处只保留地形记忆")
+			if f.vision.outline:notify_user("亮边为视野，琥珀色虚线为待搜索区域")
 			else:notify_user("显示全队视野，战争迷雾保持开启")
 		"standby":cancel_order()
 		"guard":defend_here()
@@ -638,7 +637,16 @@ func handle(key):
 					choose(owner.team,s.groups[owner.team].find(owner))
 	if key not in ["pause","step","speed"]:cue(CLICK,-14.)
 
+# Change what can be drawn, including on pause. Do not invoke any
+# simulation, communication or order when the player changes lenses.
+func vision_scope():
+	var id=f.actor.identity if individual and f.actor else -1
+	var selected_unit=unit().id if view==SQUAD else -1
+	if f.vision.limit_to(id,selected_unit) or f.vision.team!=team:
+		f.change_side(team)
+
 func step_once():
+	vision_scope()
 	var first=s.events.size()
 	s.step()
 	f.vision.update(s,team)
@@ -651,7 +659,7 @@ func step_once():
 		clean=false
 
 func paint(dt,alpha,camera_delta=-1.):
-	if not menu and f.vision.team!=team:f.change_side(team)
+	if not menu:vision_scope()
 	field_audio.sync_clock(maxf(.0,(s.tick-1.+alpha)*s.STEP),SPEEDS[speed])
 	render_events()
 	s.events.clear()

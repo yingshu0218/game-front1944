@@ -54,21 +54,25 @@ func reports():
 	var caller=u.people[0]
 	var listener=individual(s,0,S.Roster.INF,P+Vector2(8,0)).people[0]
 	var other=individual(s,0,S.Roster.AID,P+Vector2(16,0)).people[0]
-	var enemy=individual(s,1,S.Roster.INF,P+Vector2(0,3)).people[0]
 	s.contact_system.prepare(s)
 	s.tick=100
 	caller.sense.remember(THREAT,s.tick)
 	var before=s.rng.state
 	Mind.plan(s)
-	assert(listener.sense.focus(s.tick)==THREAT)
-	assert(not other.sense.focus(s.tick).is_finite() and not enemy.sense.focus(s.tick).is_finite())
+	assert(not listener.sense.focus(s.tick).is_finite())
+	assert(listener.sense.arrive>s.tick and listener.sense.pending==Mind.patch(THREAT))
+	var sent=listener.sense.sent
+	var receipt=listener.sense.arrive
+	for t in range(101,receipt+1):
+		s.tick=t
+		Mind.plan(s)
+		assert(not other.sense.focus(t).is_finite() and s.rng.state==before)
+		assert(listener.sense.focus(t).is_finite()==(t==receipt))
+	assert(listener.sense.focus(s.tick)==Mind.patch(THREAT) and listener.sense.focus(s.tick)!=THREAT)
 	assert(listener.mark<0 and not listener.aim_at.is_finite() and not listener.sense.source.is_finite())
-	s.tick+=1
+	s.tick=sent+Mind.SHARE_AGE
 	Mind.plan(s)
-	assert(not other.sense.focus(s.tick).is_finite() and s.rng.state==before)
-	s.tick+=Mind.SHARE_AGE
-	Mind.plan(s)
-	assert(not listener.sense.focus(s.tick).is_finite() and caller.sense.focus(s.tick)==THREAT)
+	assert(not listener.sense.focus(s.tick).is_finite() and caller.sense.focus(s.tick)==Mind.patch(THREAT))
 	s.tick+=Mind.MEMORY
 	Mind.plan(s)
 	assert(not caller.sense.focus(s.tick).is_finite())
@@ -113,7 +117,7 @@ func partner():
 	assert(helper.sense.buddy==runner.identity and helper.sense.task==Mind.CHANGING)
 	assert(helper.decision.action==Act.ASSIST and helper.decision.hold_step(s,u,helper))
 	assert(not helper.decision.willing(s,helper,true))
-	assert(helper.sense.sector==THREAT)
+	assert(helper.sense.sector==Mind.patch(THREAT) and helper.sense.sector!=THREAT)
 	assert(s.contact_system.watch_partner(s,u,helper,P,60.)==-1)
 	var rival=individual(s,1,S.Roster.INF,THREAT).people[0]
 	s.contact_system.prepare(s)
@@ -265,7 +269,78 @@ func medical():
 	assert(b.decision.action==Act.REAR)
 	print("Medic exposure, sole responder, approach, carry and standby PASS")
 
+func stale_report():
+	var s=S.new()
+	var u=individual(s,0,S.Roster.INF,P)
+	var caller=u.people[0]
+	var listener=individual(s,0,S.Roster.INF,P+Vector2(0,9)).people[0]
+	var stranger=individual(s,0,S.Roster.INF,P+Vector2(0,17)).people[0]
+	var host=individual(s,1,S.Roster.INF,P+Vector2(35,1))
+	var enemy=host.people[0]
+	s.contact_system.prepare(s)
+	s.tick=100
+	caller.heading=.0
+	listener.heading=PI
+	stranger.heading=PI
+	var rng=s.rng.state
+	var snapshot=enemy.at
+	caller.sense.remember(snapshot,s.tick,enemy.identity)
+	listener.sense.listen(s,listener,[caller])
+	var due=listener.sense.arrive
+	assert(due>=s.tick+2 and listener.sense.private_track<0)
+	enemy.at+=Vector2(19,-4)
+	caller.sense.remember(enemy.at,s.tick+1,enemy.identity)
+	for t in range(s.tick+1,due+1):
+		s.tick=t
+		listener.sense.deliver(s,listener)
+		assert(listener.sense.focus(t).is_finite()==(t==due))
+	assert(listener.sense.focus(due)==Mind.patch(snapshot))
+	assert(listener.sense.focus(due)!=Mind.patch(enemy.at) and listener.sense.private_track<0)
+	assert(not listener.sense.source.is_finite() and listener.sense.sent==100)
+	stranger.sense.listen(s,stranger,[listener])
+	assert(stranger.sense.arrive<0)
+	var a=listener.sense.uncertainty(s.tick)
+	s.tick+=14
+	assert(listener.sense.uncertainty(s.tick)>a)
+	assert(is_finite(listener.sense.sweep(s,u,listener)) and listener.mark<0)
+	assert(s.rng.state==rng)
+	listener.sense.forget()
+	caller.sense.remember(enemy.at,s.tick,enemy.identity)
+	listener.sense.listen(s,listener,[caller])
+	assert(listener.sense.arrive>s.tick)
+	listener.sense.remember(snapshot,s.tick+1,enemy.identity)
+	assert(listener.sense.arrive<0 and listener.sense.focus(s.tick+2)==snapshot)
+	print("One-hop delayed snapshot, lost track, growing uncertainty and direct override PASS")
+
+func distant_observer():
+	var s=S.new()
+	var u=individual(s,0,S.Roster.INF,P)
+	var m=u.people[0]
+	m.heading=.0
+	m.kit=S.Roster.COMPACT
+	var enemy=individual(s,1,S.Roster.INF,P+Vector2(124,0)).people[0]
+	s.contact_system.prepare(s)
+	s.tick=75-m.identity%5
+	assert(S.Mind.radius(m)>124. and S.Gear.REACH[m.kit]<124.)
+	for i in 9:
+		m.sense.observe(s,u,m)
+		assert(m.sense.observed==s.tick and not m.sense.searching(s.tick))
+		assert(m.sense.private_track==enemy.identity and m.mark<0)
+		s.tick+=1
+	var original=enemy.at
+	s.sight.add(Rect2(P+Vector2(11.,-3.),Vector2(2.,6.)),.0)
+	enemy.at+=Vector2(2.,2.)
+	m.sense.observe(s,u,m)
+	assert(m.sense.source==original and m.sense.private_track<0)
+	s.tick+=2
+	m.sense.observe(s,u,m)
+	assert(m.sense.searching(s.tick) and m.sense.focus(s.tick)==original)
+	assert(m.sense.focus(s.tick+Mind.MEMORY)==Vector2.INF)
+	print("Beyond weapon reach, optical continuity, immediate wall loss and expiry PASS")
+
 func _initialize():
+	stale_report()
+	distant_observer()
 	everybody()
 	reports()
 	partner()

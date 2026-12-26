@@ -4,11 +4,26 @@ extends RefCounted
 enum { NONE, CHANGING, PINNED, CROSSING, RESCUE }
 const TASK=["","掩护换弹","接替火力","掩护换位","掩护救援"]
 const REPORT_RANGE=13.
-const SHARE_AGE=11
-const MEMORY=22
+const SHARE_AGE=36
+const MEMORY=62
+const CELL=8.
+const DIRECT=0
+const REPORT=1
+const EMPTY=2
+# Only a coarse, fixed patch and a timestamp leave a witness. There is
+# no live actor reference in a message, even while it is in transit.
+var pending:=Vector2.INF
+var arrive:=-1
+var sent:=-1
+var received:=-1
+var sampled:=-1
+var private_track:=-1
+var last_search:=-1
+var sightings:=0
+var messages:=0
+var returns:=0
 var source:=Vector2.INF
 var observed:=-100
-var last_notice:=-1
 var heard:=Vector2.INF
 var heard_until:=-1
 var buddy:=-1
@@ -29,10 +44,21 @@ func clear_assignment():
 	sector=Vector2.INF
 	until=-1
 
-func regroup():
-	clear_assignment()
+static func patch(p:Vector2)->Vector2:
+	if not p.is_finite():return Vector2.INF
+	return (p/CELL).floor()*CELL+Vector2.ONE*(CELL*.5)
+
+func drop_report():
+	pending=Vector2.INF
+	arrive=-1
 	heard=Vector2.INF
 	heard_until=-1
+	received=-1
+	sent=-1
+
+func regroup():
+	clear_assignment()
+	drop_report()
 	next_watch=-1
 	blocked=-100
 	lane_target=-1
@@ -44,16 +70,70 @@ func forget():
 	regroup()
 	source=Vector2.INF
 	observed=-100
+	sampled=-1
+	private_track=-1
+	last_search=-1
 
-func remember(p:Vector2,t:int):
-	if p.is_finite() and t>=observed:
-		source=p
-		observed=t
+func remember(p:Vector2,t:int,personal_id:int=-1):
+	if not p.is_finite() or t<observed:return
+	if t>observed:
+		if t-observed>2 and t-observed<MEMORY and source.is_finite():returns+=1
+		sightings+=1
+	source=p
+	observed=t
+	private_track=personal_id
+	if arrive>=0 or heard_until>=0:drop_report()
 
-# No enemy identity is relayed. A report can direct a look, never a shot.
+func evidence(t:int)->int:
+	if source.is_finite() and t-observed<MEMORY:return DIRECT
+	if heard.is_finite() and t<heard_until:return REPORT
+	return EMPTY
+
 func focus(t:int)->Vector2:
-	if source.is_finite() and t-observed<MEMORY:return source
-	return heard if t<heard_until else Vector2.INF
+	match evidence(t):
+		DIRECT:return source if t-observed<=8 else patch(source)
+		REPORT:return heard
+	return Vector2.INF
+
+func searching(t:int)->bool:
+	match evidence(t):
+		DIRECT:return t-observed>=2
+		REPORT:return true
+	return false
+
+func age(t:int)->int:
+	return t-(observed if evidence(t)==DIRECT else sent)
+
+func uncertainty(t:int)->float:
+	var noise=6. if evidence(t)==DIRECT else 8.
+	return noise+clampf(age(t)*.19,.0,11.)
+
+# Scan one side, dwell, then the other. Angles only influence the gaze,
+# never the cover normal, path or fire point. Close clues cannot turn a
+# stationary character round and round as he steps through the patch.
+func sweep(s,u,m)->float:
+	var t=s.tick
+	if not searching(t) or not u.auto or u.waiting or u.retreat>0. or m.rival>=0 or m.aim_at.is_finite():return INF
+	if m.decision.under_fire(s,m) or m.refill_left or m.cast or m.job or m.hand or m.yielding or m.edge or m.vault or m.hide_until>t:return INF
+	var p=focus(t)
+	var d=m.at.distance_to(p)
+	if d<2.:return INF
+	var base=m.at.angle_to_point(p)
+	if m.settled and m.seat>=0:
+		var front=(-s.behavior.normals[m.seat]).angle()
+		if absf(angle_difference(front,base))>1.27:return INF
+	var elapsed=t-(observed if evidence(t)==DIRECT else received)
+	var side=1. if m.identity%2 else -1.
+	var width=clampf(atan2(uncertainty(t),d)+.09,.17,.51)
+	var phase=maxi(0,elapsed-4)/(10+m.identity%4)
+	var bias=[.0,1.,-.65,.55,-1.,.0][mini(5,phase)]
+	var desired=base+width*bias*side
+	# Stay inside a usable arc behind a parapet.
+	if m.settled and m.seat>=0:
+		var normal=(-s.behavior.normals[m.seat]).angle()
+		desired=normal+clampf(angle_difference(normal,desired),-1.23,1.23)
+	last_search=t
+	return desired
 
 # A lone sentry has no squadmate to renew the group alert. Keep his own
 # observation alive while the formation is holding for distance. A new
@@ -65,30 +145,66 @@ static func lone_watch(s,u,m)->bool:
 	return u.link.hold and s.Default.attacking(u) and not u.mission.catch_up and not u.link.breach
 
 func observe(s,u,m):
-	if s.tick-observed>=MEMORY:source=Vector2.INF
-	if s.tick>=heard_until:heard=Vector2.INF
-	# Do not renew a report during a blind suppression burst. A near miss
-	# is dated when it happened, not every tick its reaction is visible.
-	if m.notice_until>s.tick and m.notice_until>last_notice:
-		remember(m.notice_origin,s.tick)
-		last_notice=m.notice_until
-	if m.observed_at==s.tick-1 and m.aim_at.is_finite() and not m.pressing:
-		remember(m.aim_at,m.observed_at)
-	elif m.rival>=0 and m.rival_pos.is_finite():
-		if s.Mind.in_view(m,m.at,m.rival_pos):
-			var p=s.contact_system.point(s,u.team,m.rival,m.at)
-			if p.is_finite() and s.sight.clear(m.at,p):remember(p,s.tick)
+	var t=s.tick
+	if t-observed>=MEMORY:source=Vector2.INF
+	if t>=heard_until:heard=Vector2.INF
+	if u.waiting:
+		private_track=-1
+		return
+	var eye=s.behavior.Corner.origin(s,m)
+	var system=s.contact_system
+	# A round landing nearby is a warning, never a visual confirmation.
+	# A retained aim is rechecked against the actual current silhouette.
+	var tag=m.mark if m.mark>=0 else m.watching
+	if tag<0 or m.pressing:tag=m.rival
+	# A distant observer keeps looking between scheduled scans. Drop his
+	# private handle on the first failed view test. Never send that handle.
+	if tag<0 and not m.pressing and t-observed<=1:tag=private_track
+	private_track=-1
+	if tag>=0:
+		var pos=system.point(s,u.team,tag,eye)
+		if s.Mind.in_view(m,eye,pos) and s.sight.clear(eye,pos):
+			remember(pos,t,tag)
+			return
+	# Spot beyond weapon reach, including unarmed medics. Stagger the
+	# expensive scans. A sighting alone cannot ready a gun.
+	if (t+m.identity)%5 or sampled==t or m.hide_until>t or m.pressing or m.avoiding():return
+	sampled=t
+	var picked=system.find_infantry(s,u.team,eye,s.Mind.radius(m),m.identity,null,Vector2.from_angle(m.heading),m)
+	if picked>=0:
+		var at=system.point(s,u.team,picked,eye)
+		if at.is_finite():remember(at,t,picked)
+
+func deliver(s,m):
+	if arrive<0 or s.tick<arrive:return
+	var stamp=sent
+	var area=pending
+	pending=Vector2.INF
+	arrive=-1
+	if stamp<=observed or s.tick>=stamp+SHARE_AGE or m.pressure.pinned:return
+	# Superseded memories cannot pop back into use when a message fades.
+	source=Vector2.INF
+	received=s.tick
+	heard=area
+	heard_until=stamp+SHARE_AGE
+	messages+=1
+	m.mind.review=s.tick
 
 func listen(s,m,nearby):
-	if source.is_finite() or s.tick<heard_until:return
+	if arrive>=0 or s.tick<heard_until or m.pressure.pinned or s.tick-observed<=7:return
 	var best=INF
+	var witness=null
 	for peer in nearby:
 		if peer==m or s.tick-peer.sense.observed>3 or not peer.sense.source.is_finite():continue
+		if peer.sense.observed<=maxi(observed,sent) or peer.pressure.pinned or not s.Coordination.standing(peer):continue
 		var d=m.at.distance_squared_to(peer.at)
 		if d>REPORT_RANGE*REPORT_RANGE or d>=best or not s.sight.clear(m.at,peer.at):continue
 		best=d
-		heard=peer.sense.source
-		heard_until=peer.sense.observed+SHARE_AGE
+		witness=peer
+	if not witness:return
+	pending=patch(witness.sense.source)
+	sent=witness.sense.observed
+	arrive=s.tick+2+int(sqrt(best)*.24)+m.identity%3+int(m.pressure.value*.03)
 
 static func request(s,m)->int:
 	if m.hand or m.job or m.aid_call>=0:return RESCUE
@@ -136,7 +252,7 @@ static func pair(s,u,requests,taken):
 			if d>REPORT_RANGE*REPORT_RANGE:continue
 			# A request may point to the caller's own observation, never
 			# repeat someone else's warning or refresh its timestamp.
-			var danger=peer.sense.source if s.tick-peer.sense.observed<SHARE_AGE else Vector2.INF
+			var danger=patch(peer.sense.source) if s.tick-peer.sense.observed<SHARE_AGE else Vector2.INF
 			if danger.is_finite() and m.at.direction_to(watch).dot(m.at.direction_to(danger))<.61:continue
 			if not s.sight.clear(m.at,peer.at):continue
 			var need=request(s,peer)
@@ -160,7 +276,7 @@ static func pair(s,u,requests,taken):
 		if a.buddy<0:a.until=s.tick+17+guard.identity%6
 		a.buddy=partner.identity
 		a.task=reason
-		a.sector=partner.sense.source if s.tick-partner.sense.observed<SHARE_AGE else Vector2.INF
+		a.sector=patch(guard.sense.focus(s.tick))
 		taken[partner.identity]=true
 
 # First gather evidence, then listen and volunteer using the same snapshot.
@@ -186,7 +302,9 @@ static func plan(s):
 		var requests=[]
 		for m in u.people:
 			if not s.Coordination.standing(m):continue
-			if not u.waiting and (m.identity+s.tick)%4==0:m.sense.listen(s,m,witnesses[u.team])
+			if not u.waiting:
+				m.sense.deliver(s,m)
+				if (m.identity+s.tick)%4==0:m.sense.listen(s,m,witnesses[u.team])
 			m.mind.hear(s,m,shots[1-u.team])
 			m.mind.think(s,u,m)
 			if request(s,m)!=NONE:requests.append(m)

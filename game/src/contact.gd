@@ -213,12 +213,12 @@ func update_focus(s,u,m,i,allow,reach):
 	m.pressing=false
 	if p.is_finite():
 		m.observed_at=s.tick
+		m.sense.remember(p,s.tick,tag)
 	elif allow and steady and s.Assault.gun(s,m) and s.Assault.fire_base(s,u) and m.aim_at.is_finite() and m.at.distance_squared_to(m.prev)<.0016:
-		var target=actors.get(tag)
 		var suppress=Relay.in_burst(s,m) and s.tick-m.fired<=3
 		if s.Assault.applies(s,u):
 			suppress=u.mission.command.can_suppress(s,u,m,Corner.origin(s,m),tag)
-		if target and s.Coordination.standing(target) and suppress:
+		if suppress and s.tick-m.observed_at<=s.Assault.Command.MEMORY:
 			p=m.aim_at
 			m.pressing=true
 	var valid=allow and p.is_finite() and (not m.pressing or legal(s,eye,p,reach))
@@ -252,6 +252,7 @@ func update_focus(s,u,m,i,allow,reach):
 		if change!=NONE:
 			m.watching=change
 			m.aim_at=point(s,u.team,change,Corner.origin(s,m))
+			m.sense.remember(m.aim_at,s.tick,change)
 			m.observed_at=s.tick
 			m.sight_ticks=0
 			m.pressing=false
@@ -282,10 +283,10 @@ func cover_throw(s,u,caster):
 		if m.at.distance_squared_to(caster.at)>225.:continue
 		var tag=m.mark if m.mark!=NONE else m.watching
 		var active=tag!=NONE
-		if not active:tag=order.target
+		if not active:tag=search_patch(s,u,m,Corner.origin(s,m),Gear.REACH[m.kit],s.Tactics.patch(order.aim),12.)
 		var from=Corner.origin(s,m)
 		var p=point(s,u.team,tag,from)
-		if not p.is_finite() or not legal(s,from,p,Gear.REACH[m.kit]) or p.distance_squared_to(order.aim)>169.:continue
+		if not s.Mind.in_view(m,from,p) or not legal(s,from,p,Gear.REACH[m.kit]) or p.distance_squared_to(order.aim)>169.:continue
 		if m.seat>=0 and not s.behavior.faces(m,p):continue
 		var angle=absf(angle_difference(m.heading,m.at.angle_to_point(p)))
 		if angle>1.17:continue
@@ -329,17 +330,22 @@ static func urgent(m)->bool:
 func watch_partner(s,u,m,origin:Vector2,reach:float)->int:
 	var sector=m.sense.sector
 	if not sector.is_finite() or not m.sense.holding(s,u,m):return NONE
+	return search_patch(s,u,m,origin,reach,sector,9.)
+
+func search_patch(s,u,m,origin:Vector2,reach:float,sector:Vector2,radius:float,check_lane=false)->int:
+	if not sector.is_finite():return NONE
 	var best=INF
 	var pick=NONE
 	for peer in s.groups[1-u.team]:
 		if peer.kind!=Roster.INF or peer.aboard or not peer.alive:continue
 		for enemy in peer.people:
 			var p=point(s,u.team,enemy.identity,origin)
-			if not p.is_finite() or p.distance_squared_to(sector)>64.:continue
+			if not p.is_finite() or p.distance_squared_to(sector)>radius*radius:continue
 			if not s.Mind.in_view(m,origin,p) or masked(s,m,enemy.identity) or not legal(s,origin,p,reach):continue
 			if m.seat>=0 and not s.behavior.faces(m,p):continue
 			if Vector2.from_angle(m.heading).dot(origin.direction_to(p))<.57:continue
 			if not s.Assault.Command.channel(s,origin,p,m.seat):continue
+			if check_lane and not s.Assault.Command.clear_lane(s,u,m,origin,INF,p):continue
 			var cost=p.distance_squared_to(sector)
 			if enemy.fired>=0 and s.tick-enemy.fired<10:cost-=16.
 			if cost<best:
@@ -359,17 +365,14 @@ func relieve(s,u,m,origin:Vector2,reach:float)->int:
 	var choice=NONE
 	for peer in u.people:
 		if peer==m or not peer.settled or peer.job or not s.Coordination.standing(peer):continue
-		var waiting=peer.movement.called==s.tick and peer.rival>=0
-		if not waiting and (peer.refill_left<=0 or s.tick-peer.fired>14 or peer.movement.last_target<0):continue
-		var tag=peer.rival if waiting else peer.movement.last_target
+		var waiting=peer.movement.called==s.tick
+		if not waiting and (peer.refill_left<=0 or s.tick-peer.fired>14 or peer.fired<0):continue
 		var cost=m.at.distance_squared_to(peer.at)
 		if cost>12.*12. or cost>=best or not s.sight.clear(m.at,peer.at):continue
-		var p=point(s,u.team,tag,origin)
-		if not p.is_finite() or not legal(s,origin,p,reach) or masked(s,m,tag):continue
-		if p.distance_squared_to(peer.rival_pos if waiting else peer.fired_at)>8.*8.:continue
-		if m.seat>=0 and not s.behavior.faces(m,p):continue
-		if Vector2.from_angle(m.heading).dot(origin.direction_to(p))<.57:continue
-		if not s.Assault.Command.channel(s,origin,p,m.seat):continue
+		var sector=s.Tactics.patch(m.sense.focus(s.tick))
+		if not sector.is_finite():continue
+		var tag=search_patch(s,u,m,origin,reach,sector,10.)
+		if tag==NONE:continue
 		var covered=false
 		for other in u.people:
 			if other==m or other==peer or other.refill_left or other.hide_until>s.tick:continue
@@ -439,11 +442,11 @@ func advance(s,u):
 				if report>=0:pick=report
 			# One idle shooter can take the report during a normal scan.
 			# Do not redirect an existing burst, watch or local threat.
-			var cover_friend=u.link.covering>=0 and u.link.hold and u.link.reported>=0 and m.cover_mark==NONE and (not nearby or m.at.distance_squared_to(m.rival_pos)>24.*24.)
-			if (pick==NONE or cover_friend) and u.link.assigned<0 and u.link.reported>=0 and m.at.distance_squared_to(m.prev)<.003:
-				var report=point(s,u.team,u.link.reported,origin)
-				if report.is_finite() and not masked(s,m,u.link.reported) and legal(s,origin,report,reach) and (m.seat<0 or s.behavior.faces(m,report)) and Vector2.from_angle(m.heading).dot(origin.direction_to(report))>.74:
-					pick=u.link.reported
+			var cover_friend=u.link.covering>=0 and u.link.hold and u.link.reported.is_finite() and m.cover_mark==NONE and (not nearby or m.at.distance_squared_to(m.rival_pos)>24.*24.)
+			if (pick==NONE or cover_friend) and u.link.assigned<0 and u.link.reported.is_finite() and m.at.distance_squared_to(m.prev)<.003:
+				var report=search_patch(s,u,m,origin,reach,u.link.reported,10.)
+				if report>=0:
+					pick=report
 					u.link.assigned=m.identity
 			if pick==NONE and not nearby and not cover_friend:
 				pick=watch_partner(s,u,m,origin,reach)
@@ -475,7 +478,8 @@ func advance(s,u):
 			if m.mark==NONE:
 				m.next_scan=s.tick+(2+i%3 if nearby else 3+(i+u.id+s.tick)%5)
 			else:
-				m.aim_at=point(s,u.team,m.mark)
+				m.aim_at=point(s,u.team,m.mark,origin)
+				m.sense.remember(m.aim_at,s.tick,m.mark)
 				m.observed_at=s.tick
 				# A newly spotted target supplies the direction for cover.
 				# Decide now, before starting to raise the rifle.
@@ -538,7 +542,7 @@ func advance(s,u):
 			nearest=dist
 			u.range_now=dist
 			u.look=direction
-			u.last_focus=m.aim_at
+			u.last_focus=s.Tactics.patch(m.aim_at)
 			u.last_caller=m.identity
 		# Staying on the same sightline lets a planted shooter settle.
 		# Changing target, moving or ducking breaks the benefit. The
@@ -608,7 +612,7 @@ func advance(s,u):
 		fire_round(s,u,m,origin,pose,tip,dist,reach,height,level)
 		# At most two rounds fit a step. Never bill the second round or
 		# apply its impact if the first one already removed the target.
-		if m.ready==s.tick and m.sequence_left>0 and point(s,u.team,m.mark,origin).is_finite():
+		if m.ready==s.tick and m.sequence_left>0 and (m.pressing or point(s,u.team,m.mark,origin).is_finite()):
 			fire_round(s,u,m,origin,pose,tip,dist,reach,height,level)
 	if u.aiming>0 and u.entrench<=0 and not u.waiting:
 		u.state="交火中" if u.last_shot+5>=s.tick else "瞄准中"

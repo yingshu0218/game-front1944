@@ -50,7 +50,7 @@ func screening():
 	assert(not s.sight.clear(witness.at,isolated.at))
 	S.Coordination.survey(s)
 	assert(witness.rival==enemy.identity and isolated.rival<0)
-	a.link.reported=enemy.identity
+	a.link.reported=S.Tactics.patch(enemy.at)
 	a.contact=true
 	a.alert=s.tick+25
 	a.last_focus=enemy.at
@@ -91,7 +91,7 @@ func auditory():
 	var cue=m.mind.bearing(m,s.tick)
 	assert(cue.is_finite() and cue!=enemy.at and is_equal_approx(m.at.distance_to(cue),30.))
 	assert(not m.sense.source.is_finite() and m.rival<0 and not m.aim_at.is_finite())
-	a.link.reported=enemy.identity
+	a.link.reported=S.Tactics.patch(enemy.at)
 	s.contact_system.advance(s,a)
 	assert(m.mark<0 and m.watching<0)
 	source.pos=Vector2(200,100)

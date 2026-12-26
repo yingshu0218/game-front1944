@@ -1172,6 +1172,11 @@ func follow(u,m,index):
 		elif m.decision.action==Orders.Action.OBSERVE and m.decision.squad==u.id:
 			m.face=u.facing+m.decision.sector
 		else:m.face=Response.observe(u,m,index,tick)
+	# Search from a stable post. A sweep must not turn a runner, break a
+	# burst or interrupt the last few frames of a shouldered follow-through.
+	if not opening and not moving and not working and not evading and not carrying and not planted and not m.tracking_step and not m.parapet.sliding and not m.aim_at.is_finite() and tick>=m.shoulder_until:
+		var check_sector=m.sense.sweep(self,u,m)
+		if is_finite(check_sector):m.face=check_sector
 	# A correction to the feet does not redirect the gun or the gaze to
 	# the path tangent. Leave the route, step and firing checks untouched.
 	var following=m.lift>.67 and m.action.keep_line(self,u,m)

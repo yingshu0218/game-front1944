@@ -86,28 +86,23 @@ static func providing(s,u)->bool:
 		if gun(s,m) and s.tick-m.fired<=12 and s.Coordination.provides_fire(s,u,m):return true
 	return false
 
-# Choose an observed firing position covering a friendly bound, not an
-# omniscient nearest enemy. Recheck visibility from the gun's own position.
+# Only a firing position visible to this gunner can be prioritised.
 static func threat(s,u,m,origin:Vector2,reach:float)->int:
 	var best=-INF
 	var pick=-1
 	var contacts=s.contact_system
-	for peer in s.groups[u.team]:
-		if peer.kind!=s.Roster.INF or not peer.mission or peer.mission.center!=u.mission.center:continue
-		if peer!=u and peer.link.center.distance_squared_to(u.link.center)>(96.*96. if applies(s,u) else 55.*55.):continue
-		for member in peer.people:
-			if not s.Coordination.standing(member):continue
-			var tag=member.rival
-			if tag<0 or contacts.masked(s,m,tag):continue
-			var actor=contacts.actors.get(tag)
-			if not actor or s.tick-actor.fired>22:continue
+	var patch=m.sense.focus(s.tick)
+	for unit in s.groups[1-u.team]:
+		if unit.kind!=s.Roster.INF or unit.aboard or not unit.alive:continue
+		for actor in unit.people:
+			if actor.fired<0 or s.tick-actor.fired>22:continue
+			var tag=actor.identity
 			var p=contacts.point(s,u.team,tag,origin)
 			if not s.Mind.in_view(m,origin,p) or not contacts.legal(s,origin,p,reach):continue
-			if m.settled and not s.behavior.faces(m,p):continue
+			if contacts.masked(s,m,tag) or (m.settled and not s.behavior.faces(m,p)):continue
 			var score=actor.fired-s.tick-.09*origin.distance_to(p)
-			if member.relay_role==s.Relay.TRAVEL:score+=14.
+			if patch.is_finite() and p.distance_squared_to(patch)<=100.:score+=7.
 			if gun(s,actor):score+=8.
-			if peer.id==u.link.covering:score+=7.
 			if score>best:
 				pick=tag
 				best=score

@@ -34,7 +34,7 @@ class Link:
 	var partner=-1
 	var partner_until=-1
 	var covered_by=-1
-	var reported=-1
+	var reported=Vector2.INF
 	var assigned=-1
 	var guns=0
 	var regroup_until=0
@@ -126,7 +126,7 @@ static func survey(s):
 			var gap=m.at.distance_to(m.rival_pos)
 			if gap<c.gap:
 				c.gap=gap
-				c.other=m.rival_pos
+				c.other=s.Tactics.patch(m.rival_pos) if item[0].alive>1 else m.rival_pos
 		for u in s.groups[side]:
 			if u.kind!=Roster.AID:continue
 			for m in u.people:
@@ -185,7 +185,7 @@ func assess(s,u):
 	c.role=""
 	c.covering=-1
 	c.covered_by=-1
-	c.reported=-1
+	c.reported=Vector2.INF
 	c.assigned=-1
 	c.guns=0
 	u.mission.plan_state.observe(s,u)
@@ -347,8 +347,8 @@ static func regroup(s,u)->bool:
 	return s.tick<c.regroup_until
 
 # Match a halted fire base to the most exposed advancing squad on the
-# same order. Pass an observed identity to a single shooter, never a
-# guaranteed shot or an enemy position behind a wall.
+# same order. The task names only a sector. An idle guard still has to
+# locate a visible opponent in it from his own position.
 static func support(s,peers):
 	if peers.size()<2:return
 	for guard in peers:
@@ -384,17 +384,9 @@ static func support(s,peers):
 					plan.support_until=s.tick+19
 					break
 		c.role="掩护"+Roster.title(target)
-		var gap=INF
-		for m in target.people:
-			if not standing(m) or m.job:continue
-			var tag=m.mark if m.mark>=0 and m.aim_at.is_finite() else m.rival
-			if tag<0:continue
-			var pos=m.aim_at if tag==m.mark else m.rival_pos
-			var d=m.at.distance_squared_to(pos)
-			if m.relay_role==s.Relay.TRAVEL or m.pressure.pinned:d*=.62
-			if d<gap:
-				gap=d
-				c.reported=tag
+		# A commander can allocate a sector to the other squad. The task
+		# cannot rotate a rifle, reveal a contact or refresh personal memory.
+		if target.link.other.is_finite():c.reported=s.Tactics.patch(target.link.other)
 
 func schedule(s,peers):
 	var mobile=[]

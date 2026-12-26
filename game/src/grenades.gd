@@ -256,7 +256,7 @@ func consider(s,u,m):
 	var target=s.contact_system.actors.get(m.rival)
 	if target==null or target.lost or target.wounded>0.:return
 	var aim=s.contact_system.point(s,u.team,m.rival,m.at)
-	if not aim.is_finite() or not s.contact_system.legal(s,m.at,aim,REACH):return
+	if not s.Mind.in_view(m,m.at,aim) or not s.contact_system.legal(s,m.at,aim,REACH):return
 	if absf(angle_difference(m.heading,m.at.angle_to_point(aim)))>.72:return
 	# At very short notice use the gun first. The squad gun normally
 	# keeps covering, but a detached gunner can still throw.

@@ -79,7 +79,7 @@ func orders():
 		u.relay.update(s,u,false)
 		assert(not u.relay.linking and not Link.regroup(s,u))
 	assert(s.stand_by(u,0))
-	assert(not u.relay.active and u.link.covering<0 and u.link.reported<0)
+	assert(not u.relay.active and u.link.covering<0 and not u.link.reported.is_finite())
 
 func encounter():
 	var s=Sim.new()
@@ -106,15 +106,15 @@ func encounter():
 				if job.receiver==peer.id:
 					# Relief may start while both squads hold. Credit requires
 					# covering fire in the requested sector on this tick.
-					assert(job.until>s.tick and c.reported==job.contact and c.reported>=0)
+					assert(job.until>s.tick and c.reported==job.focus and c.reported.is_finite())
 					if peer.link.covered_by==u.id:
 						assert(c.guns>0 and job.confirmed==s.tick and peer.mission.support.supported==s.tick)
 				else:
 					assert(not peer.link.hold and c.guns>0)
 				cover[u.team]+=1
-				if c.reported>=0:reports+=1
+				if c.reported.is_finite():reports+=1
 				if c.assigned>=0:
-					assert(c.reported>=0 and s.contact_system.owners[c.assigned]==u)
+					assert(c.reported.is_finite() and s.contact_system.owners[c.assigned]==u)
 					taken+=1
 			var advancing=false
 			var supporting=0
