@@ -85,6 +85,10 @@ func decisions():
 func surfaces():
 	var s=Sim.new()
 	var g=s.grenades
+	# Isolate the bounce and transmission probes from the village layout.
+	for site in [Vector3i(14,-4,0),Vector3i(-14,4,1)]:
+		var size=Sim.Road.SIZE
+		g.add(Rect2(Vector2(site.x,site.y)-size*.5,size),1.198 if site.z==0 else 1.074,Bomb.STONE if site.z==0 else Bomb.TIMBER)
 	var u=isolate(s,0,Vector2(13.,-4.))
 	var m=u.people[0]
 	var item=Bomb.Flight.new()

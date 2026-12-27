@@ -149,7 +149,7 @@ func sync(view,s,alpha):
 	projectiles(view,s,alpha,now)
 	for k in range(rays.size()-1,-1,-1):
 		var r=rays[k]
-		var time=(now-r[2])*.1+(.094 if r[8] else .056)
+		var time=(now-r[2])*.1+(.0 if r[12] else (.094 if r[8] else .056))
 		if time<0.:continue
 		var big=r[3]
 		var a:Vector3=r[0]
@@ -190,6 +190,8 @@ func sync(view,s,alpha):
 		if r[4] and t<1.:
 			var tail=clampf(t-.29,0.,1.)
 			var length=minf(distance*(t-tail),4.3 if big else clampf(view.zoom*.068,2.95,6.45))
+			if r[12] and time<.062:
+				length=lerpf(distance*t,length,smoothstep(.035,.062,time))
 			if r[11]:
 				length=minf(distance*(t-tail),3.7)
 				fleck*=2.6

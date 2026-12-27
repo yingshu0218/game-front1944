@@ -242,6 +242,9 @@ func trace(view,path:Landing.Flight,age:float):
 	var dt=minf(.036 if lit else .016,(length_cap if lit else length_cap*.74)*path.duration/maxf(length,.01))
 	# Let the last fraction of the streak decay at the actual impact.
 	# A fast nearby pass can otherwise cross the whole view between frames.
+	# Preserve the muzzle end for the first exposure, even if the round
+	# has crossed the normal streak length between two rendered frames.
+	dt=maxf(dt,minf(age,.04)*(1.-smoothstep(.035,.062,age)))
 	var fade=1.-smoothstep(.0,.052,age-path.duration)
 	var tail=clampf(t-dt*fade/path.duration,.0,1.)
 	if tail>=t:return
@@ -252,7 +255,8 @@ func trace(view,path:Landing.Flight,age:float):
 	for cut in [path.up_to,path.split,1.]:
 		if cut<=tail:continue
 		var tip=minf(t,cut)
-		streak(path.visible_at(tail),path.visible_at(tip),w,lit,alpha,(tail-start)/(t-start),(tip-start)/(t-start))
+		var base=.37 if start==.0 else .0
+		streak(path.visible_at(tail),path.visible_at(tip),w,lit,alpha,lerpf(base,1.,(tail-start)/(t-start)),lerpf(base,1.,(tip-start)/(t-start)))
 		if cut>=t:break
 		tail=cut
 

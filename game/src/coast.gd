@@ -35,43 +35,28 @@ const ROOF=2.57
 const SLIT=1.44
 const WRECKS=[[-71,-14,9.9,3.8],[-70,15,8.6,3.7],[-68,-39,9.4,3.65]]
 const YAW=[-.45,.64,.32]
-# Broken, staggered remnants of the old sea wall. Each length blocks
-# sight only across its actual footprint. The breaks remain traversable.
+# Remains of one broken sea wall along the foot of the bluff, well
+# back from the tide. The central cut remains open between the ends.
 const SEAWALL=[
-	[-63,-23,2.2,7.2,.22],[-57,-9,2.6,6.9,-.24],[-55,5,2.3,6.5,.15],
-	[-54,26,2.45,5.6,-.35],[-57,-38,2.6,6.8,-.23],[-42,-16,2.3,8.1,.26],
-	[-37,1,2.45,7.35,-.33],[-58,13,2.36,6.3,.22],[-33,17,2.2,6.75,-.25],
-	[-35,-23,2.15,5.8,-.16]
+	[-36,-23,2.15,5.8,-.16],[-35,-16,2.2,6.5,-.12],
+	[-35,18,2.2,7.25,.21]
 ]
-# Surviving spurs of chalk give local blind areas at the foot.
+# Keep the chalk at the cliff, with a clear apron in front of the ramps.
 const SPURS=[
-	[-50,-28,5.3,5.1,-.22],[-51,17,4.6,7.1,.11],
-	[-48,-1,4.18,11.5,.22],
-	[-31,-29,3.55,5.1,.13],[-39,-32,4.36,10.8,.32],
-	[-42,30,4.46,13.8,-.37],[-43,11,6.9,6.2,.32],
-	[-34,-41,4.,6.77,-.08],[-32,41,5.,7.22,.16],
-	[-32,-13,4.3,10.1,.32],[-31,11,3.9,8.4,-.32]
+	[-31,-11,4.3,7.1,.14],[-31,13,3.9,6.8,-.18],[-32,41,5.,7.22,.16]
 ]
-# Surviving log ramps lie in two broken oblique runs just above the ebb.
+# Fragments of the two beach obstacle runs. No firewood on the sand.
 const BREAKERS=[
 	Vector3i(-89,-38,3),Vector3i(-88,-33,3),Vector3i(-87,-28,3),
-	Vector3i(-84,-14,3),Vector3i(-83,-9,3),Vector3i(-82,-4,3),
-	Vector3i(-80,13,3),Vector3i(-79,18,3),Vector3i(-73,23,3),
-	Vector3i(-60,33,3),Vector3i(-58,38,3),Vector3i(-56,43,3),
-	Vector3i(-78,-33,1),Vector3i(-74,6,1),Vector3i(-76,19,1),Vector3i(-72,-24,1),
-	Vector3i(-62,-4,1),Vector3i(-58,-24,1),Vector3i(-60,9,1),
-	Vector3i(-50,-15,1),Vector3i(-48,23,1),Vector3i(-42,3,1),Vector3i(-38,15,1),
-	Vector3i(-44,-22,0),Vector3i(-30,22,0),Vector3i(-30,-5,0),Vector3i(-48,44,0),
-	Vector3i(-34,6,0),Vector3i(-30,-21,0)
+	Vector3i(-80,13,3),Vector3i(-79,18,3),Vector3i(-73,23,3)
 ]
+# Uneven groups of shell holes, with stretches of undisturbed sand.
 const CRATERS=[
 	Vector3(-78,-5,2.35),Vector3(-80,-19,2.69),
-	Vector3(-68,-30,3.2),Vector3(-66,1,2.9),Vector3(-68,17,3.07),Vector3(-63,-13,2.64),
-	Vector3(-61,25,2.69),Vector3(-57,-34,3.1),Vector3(-54,-2,2.73),Vector3(-56,-17,2.13),
-	Vector3(-50,9,3.04),Vector3(-54,21,2.14),Vector3(-50,-22,2.63),Vector3(-43,-9,3.1),
-	Vector3(-42,20,2.16),Vector3(-40,-2,1.65),Vector3(-36,-18,3.49),Vector3(-36,10,2.1),
-	Vector3(-35,23,2.23),Vector3(-31,-1,2.47),Vector3(-31,18,2.59),Vector3(-32,36,2.42),
-	Vector3(-43,-42,3.02),Vector3(-41,42,2.65),Vector3(-32,-35,2.3),
+	Vector3(-68,-30,3.2),Vector3(-63,-13,2.64),Vector3(-57,-10,1.54),
+	Vector3(-61,25,2.69),Vector3(-56,-17,2.13),
+	Vector3(-50,9,3.04),Vector3(-45,5,1.68),Vector3(-42,20,2.16),
+	Vector3(-31,-1,2.47),Vector3(-43,-42,3.02),Vector3(-41,42,2.65),
 	Vector3(9,24,2.67),Vector3(10,-29,2.97),Vector3(9,-11,2.1)
 ]
 static var bowls=Holes.new(CRATERS)

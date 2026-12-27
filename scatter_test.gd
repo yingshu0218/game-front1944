@@ -79,8 +79,10 @@ func run():
 	fx.striking.connect(func(_v,_t,_p):sounds[1]+=1)
 	var count=[0,0,0,0,0,0]
 	var peak=0
+	var listen_until=-1
 	for i in 160:
 		s.step()
+		if i==listen_until:v.focus=anchor
 		for e in s.events:
 			if e[0]!="shot":continue
 			var p=e[12]
@@ -88,6 +90,12 @@ func run():
 			assert(p.end.is_equal_approx(Vector3(e[11].x,e[11].y,e[11].z)))
 			assert(p.at(.0).is_equal_approx(p.muzzle) and p.at(1.).is_equal_approx(p.end))
 			assert(p.up_to<=p.split and p.split<=1.)
+			# Put the listener on a real passing round, then return to the
+			# impact camera. No particular garden wall needs to be present.
+			if listen_until<0 and p.muzzle.distance_to(p.end)>22.:
+				var mid=p.at(.5)
+				v.focus=Vector2(mid.x,mid.z)
+				listen_until=i+8
 			count[5 if e[5] else p.material]+=1
 			fx.remember(e,true)
 		s.events.clear()

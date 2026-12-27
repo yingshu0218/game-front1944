@@ -500,3 +500,11 @@ done
 - `smoke_field.gd` 在破坏掩体前读取碰撞材质，结合地貌和潮线区分土、沙、雪、石、木和海面。后续爆炸只推动已有烟尘。车辆按实际位移推开低层烟并在两侧施加反向旋转，停驶后已有尾流自然衰减。车体起火后持续补充油烟。
 - `smoke_view.gd` 将位置、卷动和拉伸方向插值后分批绘制。远景和低画质只绘制部分烟团。上限为 32 团爆炸烟和 144 个尾流、炮口或油烟粒子。贴地尘幕和高烟保留不同的朝向。
 - 运行 `godot --headless --single-threaded-scene --path game --script "$PWD/smoke_field_test.gd"` 可验证风向变化、局部爆炸、车辆、烟雾消散和粒子上限。`blast_visual_test.gd` 另测暂停、镜头移动、薄烟可见性和重开。
+
+## 0.104.0 远距离炮战与枪口定位
+
+- `tank.gd` 按 `vehicles.glb` 的炮塔座、炮耳、炮管端盖和车顶机枪支架提供局部变换。逻辑和 `support_view.gd` 共用车体悬挂、后坐及俯仰角。主炮和机枪独立回转，炮弹出膛后保留发射时的世界坐标。
+- `battle_support.gd` 用车组观察点筛选目标，再复查炮膛至炮口、炮口至目标两段。远处有清晰射界时保留停车阵位，炮口受阻时继续寻找射界。迫击炮按实际管口及炮管仰角计算抛物线。射程以游戏米计。
+- `gear.gd` 的枪管长度来自两档道具网格。`shot_landing.gd` 计算世界坐标，`ranks.gd` 将其变换回当前插值帧的士兵局部空间，姿态纹理第 31 和 32 列把端点和朝向交给两个动作着色器。双手与武器使用同一个变换。
+- 道旁物件和主阵地取自 `roadside.gd`、`fieldworks.gd`、`ridgeline.gd`、`coast.gd`。渲染、可破坏物、弹道碰撞与掩体预订共用相同的清单。
+- 在仓库根目录运行 `godot --headless --path game --script "$PWD/muzzle_test.gd"`。测试包括两种坦克的远距离命中、射界受阻时的弹药、车顶机枪独立回转、八种武器的网格和三种姿态的枪口坐标。另可运行 `support_test.gd`、`cover_front_test.gd` 与 `coast_test.gd` 检查实战。

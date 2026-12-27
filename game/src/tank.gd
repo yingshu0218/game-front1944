@@ -1,13 +1,47 @@
 extends RefCounted
-## Two independent tracks in the board-game timeline. Values use only the
-## village map, the existing vitality scores and a 10 Hz simulation clock.
+## Ranges in game metres. Keep the geometry independent of rendering.
 const KIND=4
 const TITLE=["M4 谢尔曼","四号坦克"]
 const SHORT=["谢尔曼","四号坦克"]
-const MAIN_SPAN=132.
-const SECOND_SPAN=84.
+const MAIN_SPAN=320.
+const SECOND_SPAN=156.
 const RESET=3.55
-const TIP=[3.63,4.18]
+# Mesh-local sockets in vehicles.glb (including the 1 cm cap on Throw).
+const TIP=[3.64,4.19]
+const RING=Vector3(.22,2.016,0.)
+const TRUNNION=Vector3(1.05,.586,0.)
+const ROOF=Vector3(-.38,1.339,-.37)
+const PINTLE=Vector3(0.,.041,0.)
+const MG_TIP=Vector3(.92,.041,0.)
+const SUSPENSION=Vector3(0.,.87,0.)
+const RIDE=.012
+
+static func recoil(age:float)->float:
+	return smoothstep(.0,.54,age)*(1.-smoothstep(.54,3.95,age))
+
+static func spring(travel:float,speed:float,kick:float)->Vector3:
+	return Vector3(.0,sin(travel*3.5)*minf(.022,speed*.007),-.034*kick)
+
+static func sprung(state:Vector3)->Transform3D:
+	var rot=Basis.from_euler(Vector3(state.x,0.,state.z))
+	return Transform3D(rot,SUSPENSION-rot*SUSPENSION+Vector3.UP*state.y)
+
+static func turret(v,ground:float,kick:float)->Transform3D:
+	var base=Transform3D(Basis(Vector3.UP,-v.angle),Vector3(v.at.x,ground+RIDE,v.at.y))
+	var ring=Transform3D(Basis(Vector3.UP,v.angle-v.head),RING)
+	return base*sprung(spring(v.travel,v.speed,kick))*ring
+
+static func barrel(elevation:float,kick:float)->Transform3D:
+	var rot=Basis(Vector3.BACK,elevation)
+	return Transform3D(rot,TRUNNION-rot*(TRUNNION+Vector3.RIGHT*(.286*kick)))
+
+static func mount_frame(azimuth:float,elevation:float)->Transform3D:
+	var rot=Basis(Vector3.UP,-azimuth)*Basis(Vector3.BACK,elevation)
+	return Transform3D(rot,ROOF+PINTLE-rot*PINTLE)
+
+static func gun_tip(team:int)->Vector3:
+	return Vector3(TIP[team],TRUNNION.y,.0)
+
 var rounds=0
 var pulses=0
 var impacts=0
@@ -28,7 +62,7 @@ func start(angle):
 	prev_head=angle
 
 func mounted(v,at):
-	return at+Vector2(.22,0.).rotated(v.angle)+Vector2(-.38,-.37).rotated(v.top)
+	return at+Vector2(RING.x,0.).rotated(v.angle)+Vector2(ROOF.x,ROOF.z).rotated(v.top)
 
 func update(s,v,army):
 	var field=s.contact_system
@@ -65,8 +99,8 @@ func update(s,v,army):
 		field.car_rounds[v.team]+=1
 		rounds+=1
 		last_main=t
-		var nose=v.body+Vector2(.22,0.).rotated(v.angle)+Vector2.from_angle(v.top)*TIP[v.team]
-		s.events.append(["vehicle_shot",v.body,aim,v.team,KIND,primary<0,t,"main",nose,2.61,flight])
+		var nose=v.body+Vector2(RING.x,0.).rotated(v.angle)+Vector2.from_angle(v.top)*TIP[v.team]
+		s.events.append(["vehicle_shot",v.body,aim,v.team,KIND,primary<0,t,"main",nose,RIDE+RING.y+TRUNNION.y,flight])
 		pending.append([t+flight,aim,primary,v.body,field.falloff(v.range_now,MAIN_SPAN)])
 	var turn=(aim2-mounted(v,v.body)).angle() if valid2 else v.top
 	head=rotate_toward(head,turn,.32)
@@ -81,8 +115,8 @@ func update(s,v,army):
 	var quality=field.falloff(secondary_range,SECOND_SPAN)
 	var landing=field.Landing.sample(s,v.body,aim2,.26*quality,s.rng.randf(),-100-v.team,field.target_height(secondary))
 	var hit=landing.w==field.Landing.ACTOR
-	var nose2=mounted(v,v.body)+Vector2.from_angle(head)*.92
-	s.events.append(["vehicle_shot",v.body,aim2,v.team,KIND,hit,t,"mount",nose2,3.396,0,landing])
+	var nose2=mounted(v,v.body)+Vector2.from_angle(head)*MG_TIP.x
+	s.events.append(["vehicle_shot",v.body,aim2,v.team,KIND,hit,t,"mount",nose2,RIDE+RING.y+ROOF.y+MG_TIP.y,0,landing])
 	last_secondary=t
 	pulses+=1
 	field.car_rounds[v.team]+=1

@@ -2,6 +2,7 @@ extends Node3D
 ## Shared batches for support weapon equipment, dust and ballistic debris.
 ## Visual clocks follow simulated time. They never advance combat or RNG.
 const Arms=preload("res://src/battle_support.gd")
+const Steel=Arms.Steel
 const Fleet=preload("res://src/vehicles.gd")
 const Road=preload("res://src/roadside.gd")
 const METAL=Color("373c37")
@@ -9,6 +10,7 @@ const OLIVE=Color("656137")
 const BRASS=Color("bb8c45")
 var fleet=Fleet.new()
 var mounts=[]
+var flashes=[]
 var box=BoxMesh.new().get_mesh_arrays()
 var gear=StandardMaterial3D.new()
 
@@ -38,8 +40,8 @@ func mount(c):
 	var t=SurfaceTool.new()
 	t.begin(Mesh.PRIMITIVE_TRIANGLES)
 	if c.kind==Arms.MORTAR:
-		var foot=Vector3(.53,.092,0.)
-		var muzzle=Vector3(1.24,1.44,0.)
+		var foot=Arms.MORTAR_FOOT
+		var muzzle=Arms.MORTAR_LIP
 		var axis=foot.direction_to(muzzle)
 		var r=.057 if not c.team else .071
 		tube(t,foot-Vector3.UP*.084,foot,.284,METAL)
@@ -83,6 +85,7 @@ func clear_tracks():
 		if rig:rig.last=Vector2.INF
 
 func deploy(view,s):
+	flashes.clear()
 	for node in mounts:node.queue_free()
 	mounts.clear()
 	fleet.reset()
@@ -94,19 +97,17 @@ func deploy(view,s):
 
 func event(view,e):
 	var p:Vector2=e[1]
-	if e[0]=="vehicle_shot" and e[7]=="mount":
-		if view.vision.visible_at(view.model,e[2]):view.bursts.remember(view,e,false)
+	if e[0]=="vehicle_shot":
+		if e[7]=="mount" and view.vision.visible_at(view.model,e[2]):
+			view.bursts.remember(view,e,false)
+		else:
+			# Queue only the flash for a shot into the fog. Never draw
+			# its hidden endpoint or a tracer leading all the way to it.
+			flashes.append(e)
 		return
 	if e[0]=="tank_bloom":view.blasts.erupt(view,p,e[7],e[6],e[5],e[8] if e.size()>8 else -1)
 	if p.distance_to(view.focus)>view.zoom*1.48+5.:return
-	if e[0]=="vehicle_shot":
-		var origin=view.point(p,e[9])
-		var axis=view.point(p.direction_to(e[2]),.08 if e[7]=="main" else 1.92).normalized()
-		var size=2.3 if e[7]=="main" else 1.25
-		view.skies.flash(p,.51)
-		view.puff(origin+axis*.47,axis*5.,size,.14,Color("fff2cb"))
-		view.puff(origin+axis*.77,axis*7.,size*1.69,.21,Color("ff9c3cbe"))
-	elif e[0]=="breach":
+	if e[0]=="breach":
 		# Breaches throw material out along the wall without adding a
 		# separate fireball to every broken section.
 		for offset in [-1.2,.0,1.2]:
@@ -121,6 +122,24 @@ func event(view,e):
 			view.stains.append(mark)
 			if view.stains.size()>95:view.stains.pop_front().queue_free()
 
+# Simulation events arrive one interpolation interval before the barrel
+# reaches its launch pose. Delay the flash, not the actual projectile.
+func synchronize_flashes(view,clock:float):
+	for i in range(flashes.size()-1,-1,-1):
+		var e=flashes[i]
+		if clock<e[6]:continue
+		flashes.remove_at(i)
+		if clock-e[6]>1.5 or e[8].distance_to(view.focus)>view.zoom*1.48+5.:continue
+		var origin=view.point(e[8],e[9])
+		var axis=e[11] if e[11] is Vector3 else view.point(e[8].direction_to(e[2]))
+		if e[7]=="mount":
+			view.puff(origin,axis*.98,.37,.093,Color("ffe7a7"))
+			continue
+		var size=2.3 if e[7]=="main" else 1.25
+		view.skies.flash(e[8],.51)
+		view.puff(origin,axis*5.,size*.73,.12,Color("fff2cb"))
+		view.puff(origin+axis*.38,axis*7.,size*1.21,.17,Color("ff9c3cbe"))
+
 func vehicle(view,s,v,alpha,clock):
 	var idx=v.team*Fleet.Fleet.PER_SIDE+4
 	var r=fleet.rigs[idx]
@@ -132,12 +151,13 @@ func vehicle(view,s,v,alpha,clock):
 	var turn=lerp_angle(v.last_angle,v.angle,alpha)
 	var head=lerp_angle(v.last_head,v.head,alpha)
 	var travel=lerpf(v.old_travel,v.travel,alpha)
-	var kick=1.-smoothstep(.0,3.95,clock-v.last+.56)
-	var bounce=sin(travel*3.5)*minf(.022,v.speed*.007)
-	fleet.display(idx,p,turn,travel,.0,lerpf(v.old_spin,v.spin,alpha),Vector3(.0,bounce,-kick*.034),Vector2.ONE*travel,view.zoom<62.)
+	var kick=Steel.recoil(clock-v.last)
+	var spring=Steel.spring(travel,lerpf(v.old_speed,v.speed,alpha),kick)
+	fleet.display(idx,p,turn,travel,.0,lerpf(v.old_spin,v.spin,alpha),spring,Vector2.ONE*travel,view.zoom<62.)
 	r.node.position.y+=s.site.ground(p)
 	r.crown.rotation.y=-angle_difference(turn,head)
-	r.sliding.position.x=-.286*kick
+	r.sliding.transform=Steel.barrel(lerpf(v.old_pitch,v.pitch,alpha),kick)
+	r.roof.transform=Steel.mount_frame(lerp_angle(v.old_mount,v.mount,alpha)-head,lerpf(v.old_mg_pitch,v.mg_pitch,alpha))
 	r.paint.set_shader_parameter("scorch",1.-v.hp)
 	r.paint.set_shader_parameter("hit",1.-smoothstep(.0,2.4,clock-v.hit))
 	if r.last.is_finite() and p.distance_to(r.last)>1.45 and absf(r.node.position.y)<.08:
@@ -154,6 +174,7 @@ func vehicle(view,s,v,alpha,clock):
 func sync(view,s,alpha):
 	var clock=s.tick-1.+alpha+s.aftermath
 	var x=s.support
+	synchronize_flashes(view,clock)
 	for i in x.posts.size():
 		var c=x.posts[i]
 		var node=mounts[i]
@@ -167,7 +188,17 @@ func sync(view,s,alpha):
 		var p=r.point(t)
 		if not view.vision.visible_at(s,Vector2(p.x,p.z)):continue
 		var width=clampf(view.zoom*.012,.16,.88)
+		# Keep a short luminous core at the tube, even when the shell
+		# has crossed the camera window between two frames.
+		var age=clock-r.born
+		if age>=.0 and age<.94:
+			var jet=r.start.direction_to(r.point(.001))
+			var scale=(1. if r.kind==Arms.GUN else .52)*(1.-smoothstep(.13,.94,age))
+			fire.streak(r.start,r.start+jet*(1.78*scale),1.16*scale,true,2.7*scale,.89,.18)
+			fire.streak(r.start,r.start+jet*(1.31*scale),.52*scale,true,2.1*scale,.96,.46)
 		for i in 4:
-			var a=maxf(.0,t-(i+1)*.16/r.duration)
-			var b=maxf(.0,t-i*.16/r.duration)
-			fire.streak(r.point(a),r.point(b),width,r.kind==Arms.GUN,1.-i*.18,.75-i*.25,1.-i*.25)
+			var streak=minf(t,.64/r.duration)
+			var a=t-streak*(i+1)*.25
+			var b=t-streak*i*.25
+			var fade=.35 if age<.64 else .0
+			fire.streak(r.point(a),r.point(b),width,r.kind==Arms.GUN,1.-i*.18,lerpf(fade,1.,.75-i*.25),lerpf(fade,1.,1.-i*.25))

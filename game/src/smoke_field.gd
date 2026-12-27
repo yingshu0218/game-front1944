@@ -179,8 +179,8 @@ func trail(part:Puff,owner:int):
 	part.owner=owner
 	trails.append(part)
 
-func discharge(s,at:Vector3,target:Vector3,team:int,gun:bool):
-	var axis=at.direction_to(target) if gun else Vector3.UP
+func discharge(s,at:Vector3,target:Vector3,team:int,gun:bool,axis=Vector3.ZERO):
+	if axis==Vector3.ZERO:axis=at.direction_to(target) if gun else Vector3.UP
 	var side=Vector3(-axis.z,.0,axis.x) if gun else Vector3.RIGHT
 	for i in 5:
 		var a=s.tick*.19+i*2.4

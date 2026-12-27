@@ -130,14 +130,40 @@ func geometry():
 	assert(not b.choose(s,s.units[0],m,m.at))
 	print("Continuous placement, mixed squads, release, shoulders and back face PASS")
 
+# A platoon crossing the open fields might never reach the village.
+# Exercise the actual indexed garden wall independently of which route
+# that platoon takes, with two adjacent reservations on the same face.
+func garden():
+	var s=Sim.new()
+	var b=s.behavior
+	var u=s.spawn(0,0,Vector2(-46.,-9.),0)
+	u.people.resize(2)
+	s.refresh_numbers()
+	u.contact=true
+	var point=Vector2(-44.,-9.)
+	var focus=point+Vector2.RIGHT*32.
+	for i in 2:
+		var m=u.people[i]
+		m.at=point+Vector2(-2.3,-.82+1.64*i)
+		m.prev=m.at
+		m.aim_at=focus
+	s.spacing.prepare(s)
+	for m in u.people:
+		assert(b.choose(s,u,m,m.at,false,focus))
+		assert(b.source[m.seat]=="石墙旁" and s.walls.by_slot[m.seat].at==point)
+	var f=b.windows[u.people[0].seat].front
+	assert(f==b.windows[u.people[1].seat].front and f.occupied.size()==2)
+	check_face(b,f)
+	print("Two shared reservations at a real garden wall PASS")
+
 func encounter():
 	var s=Sim.new()
 	s.start(194410)
 	var b=s.behavior
 	var peak=0
 	var seen={}
-	# The approach begins outside the first stone walls. Observe the
-	# complete crossing, then at least 46 ticks of actual occupation.
+	# Check every occupied frontage, including the surviving hedges
+	# and the garrison, for at least 46 ticks after the first arrival.
 	var arrived=-1
 	for tick in 1000:
 		s.step()
@@ -157,21 +183,48 @@ func encounter():
 				for peer in groups[f]:
 					assert(peer.at.distance_to(m.at)>=peer.collision_radius()+m.collision_radius()-.001)
 				groups[f].append(m)
-				if b.source[m.seat]=="石墙旁":
+				if s.walls.by_slot.has(m.seat):
 					if arrived<0:arrived=tick
-					assert(s.walls.by_slot.has(m.seat))
+					assert(f.occupied.has(m.seat) and s.walls.by_slot[m.seat]!=null)
 					peak=maxi(peak,groups[f].size())
 					seen[m]=true
 		for face in groups:
 			for i in face.occupied:assert(occupied.has(i))
 		if arrived>=0 and tick-arrived>=46 and seen.size()>=2:break
-	print("Real village encounter, ",seen.size()," soldiers, peak settled behind one stone wall ",peak)
-	# Individual runs may distribute the men across several walls. The
-	# normal shared reservation is exercised in spacing_retreat_test.
-	assert(seen.size()>=2 and peak>=1 and peak<=2)
+	print("Real village encounter, ",seen.size()," soldiers, peak settled on one cover face ",peak)
+	# check_face verifies each body's actual clearance for the full
+	# frontage. A long trench may hold more people than a garden wall.
+	assert(seen.size()>=2 and peak>=1)
 	print("Shared cover PASS")
 
+func outline(r:Rect2,yaw=.0):
+	var mid=r.get_center()
+	var points=PackedVector2Array()
+	for x in [r.position.x,r.end.x]:
+		for z in [r.position.y,r.end.y]:
+			points.append(mid+(Vector2(x,z)-mid).rotated(yaw))
+	return Geometry2D.convex_hull(points)
+
+func layout():
+	for scene in [Sim.VILLAGE,Sim.RIDGE,Sim.COAST]:
+		var s=Sim.new(scene)
+		for site in s.roadside:
+			var at=Vector2(site.x,site.y)
+			var bounds=Rect2(at-Sim.Road.SIZE*.5,Sim.Road.SIZE)
+			assert(not s.walls.room_for_feet(at))
+			var face=outline(bounds)
+			for r in s.blockers:
+				assert(Geometry2D.intersect_polygons(face,outline(r,s.sight.angle(r))).is_empty())
+			for row in s.site.SECTIONS:
+				assert(not s.Works.wall(row).intersects(bounds))
+			for item in s.land.shelter:
+				var size=Vector2(item[2],item[3])
+				assert(not bounds.intersects(Rect2(Vector2(item[0],item[1])-size*.5,size)))
+		print(s.site.TITLE," closed footprints without overlap ",s.roadside.size()," PASS")
+
 func _initialize():
+	layout()
 	geometry()
+	garden()
 	encounter()
 	quit()

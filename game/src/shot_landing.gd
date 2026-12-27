@@ -129,12 +129,31 @@ static func intercept(s,target,tip:Vector3,hit:Vector4,ratio:float)->Vector4:
 	var point=block[0]
 	return Vector4(point.x,point.y,point.z,WALL)
 
+static func incline(s,m,dist:float)->float:
+	return clampf(atan2(s.site.ground(m.aim_at)-s.site.ground(m.at),maxf(1.,dist)),-.32,.32)
+
+# The same socket feeds the sweep, flash, smoke and both arms. The barrel
+# has its full length even at close range. Never project it through cover.
 static func muzzle(s,m,origin:Vector2,dist:float,pose:float)->Vector3:
 	var dir=origin.direction_to(m.aim_at)
-	var lead=1.48+[-.05,.069,-.26,-.434,.027,.156,-.35,.116,.0][m.kit]
-	var tip=origin+dir*minf(lead,dist*.54)-dir.orthogonal()*.13
+	var model=Gear.build_id(m)
+	var width=Gear.width(model)
+	var prone=smoothstep(1.12,2.46,pose)
+	var axis=incline(s,m,dist)
+	var length=Gear.BARREL[m.kit]
+	var grip=.351+.498*prone
+	var tip=origin+dir*((grip+length*cos(axis))*width)-dir.orthogonal()*(.114*width)
 	var cap=s.walls.support(m)
-	return Vector3(tip.x,cap+.11 if cap>.0 else 1.72-.48*pose+s.site.ground(m.at),tip.y)
+	var level=s.site.ground(m.at)+(1.72-.48*pose)*Gear.height(model)/1.14
+	if cap>.0:
+		# On a rest, pitch about the supporting edge. Only the section
+		# beyond that edge drops below the supported line on a downslope.
+		var wall=s.walls.by_slot[m.seat]
+		var normal=wall.normal*signf((wall.at-m.at).dot(wall.normal))
+		var face=wall.width if axis<.0 else -wall.width
+		var overhang=clampf(((tip-wall.at).dot(normal)-face)/maxf(.1,dir.dot(normal)),.0,length*width)
+		return Vector3(tip.x,cap+.111+tan(axis)*overhang,tip.y)
+	return Vector3(tip.x,level+sin(axis)*length*width,tip.y)
 
 # Find a visible point on the exposed figure. A low wall can hide
 # the chest while leaving the shoulders clear. Never raise the aim

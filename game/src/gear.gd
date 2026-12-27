@@ -4,6 +4,9 @@ const Roster=preload("res://src/roster.gd")
 ## All durations use the match clock, including while the camera is offscreen.
 # Effective in-game firing limits in roster order. A weapon retains its
 # reach when its owner changes squads or operates independently.
+# Local X of the muzzle face from the grip. Shared with the mesh baker
+# and both pose shaders. A change of kit changes its socket immediately.
+const BARREL=[.952,1.064,.758,.611,1.023,1.155,.688,1.116]
 const FIELD=96.
 const REACH=[168.,176.,124.,104.,160.,204.,100.,196.,0.]
 const TRAIN=[1,1,1,8,5,16,7,10,0]
@@ -16,6 +19,15 @@ const REFILL=[21,31,18,28,33,47,26,57,0]
 # Starting the MG half a step in leaves the opening shot interruptible.
 const PERIOD=[0,0,0,36,45,15,30,40,0]
 const TICK=30
+
+static func build_id(m)->int:
+	return ((m.identity/Roster.BLOCK)*29+m.number*17+11)%97
+
+static func width(id:int)->float:
+	return 1.14+float(id%11-5)*.009
+
+static func height(id:int)->float:
+	return 1.14+float(id%9-4)*.009
 
 static func phase(kit:int,step:int)->int:
 	return (15 if kit==Roster.SUPPORT else 0)+maxi(0,step-1)*PERIOD[kit]

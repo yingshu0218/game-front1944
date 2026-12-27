@@ -125,7 +125,7 @@ func masked(s,m,tag:int)->bool:
 	return false
 
 # Opponents refer to stable roster indices, never to owning references.
-func find_infantry(s,team:int,at:Vector2,reach:float,salt:int,observer=null,bearing=Vector2.ZERO,shooter=null)->int:
+func find_infantry(s,team:int,at:Vector2,reach:float,salt:int,observer=null,bearing=Vector2.ZERO,shooter=null,optics=Callable())->int:
 	# Rank exposed people. Neither the position of a squad marker nor a
 	# concealed member can change which visible person wins this scan.
 	var best=INF
@@ -149,7 +149,10 @@ func find_infantry(s,team:int,at:Vector2,reach:float,salt:int,observer=null,bear
 			if u.kind==Roster.AID:cost+=limit*8.
 			if cost>=best or masked(s,shooter,target.identity):continue
 			if observer and not s.behavior.faces(observer,p):cost+=limit*16.
-			if cost>=best or Corner.screened(s,target,at) or not s.sight.observed(at,p):continue
+			if cost>=best or Corner.screened(s,target,at):continue
+			if optics.is_valid():
+				if not optics.call(target,p):continue
+			elif not s.sight.observed(at,p):continue
 			best=cost
 			choice=target.identity
 	return choice
@@ -635,6 +638,8 @@ func fire_round(s,u,m,origin,pose,tip,dist,reach,height,level):
 	m.last_span=dist
 	m.fired=s.tick
 	m.fired_at=m.aim_at
+	m.fired_from=tip
+	m.bore_pitch=Landing.incline(s,m,dist)
 	m.movement.last_target=NONE if m.pressing else m.mark
 	m.ready=s.tick+Gear.interval(m.kit,m.series_step)
 	Gear.spend(m)

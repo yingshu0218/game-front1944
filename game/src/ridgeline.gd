@@ -12,25 +12,14 @@ const SECTIONS=[
 	Vector4(-5,-23,8.2,.52),Vector4(-2,-17.5,5.6,0),Vector4(1,-28.25,6.4,.52),
 	Vector4(-8,0,9.6,.52),Vector4(-4,-5.4,6.6,.52),Vector4(-2,5.2,6.2,0),
 	Vector4(-2,23,8.4,.52),Vector4(3,17.8,6.4,.52),Vector4(2,28.2,6.8,.52),
-	# Reverse slope and flank returns, with gaps to the casualty route.
-	Vector4(10,-15,8.3,.52),Vector4(11,14,8.2,.52),Vector4(10,-4,6.6,0),
-	Vector4(-7,-33,6.8,0),Vector4(-7,32,7.4,.52),
-	# Overrun outer works, in front of the main defensive line.
-	Vector4(-34,-24,6.4,0),Vector4(-30,-9,5.4,0),Vector4(-26,6,6.8,0),
-	Vector4(-37,18,7.6,0),Vector4(-27,28,5.8,0),
-	# One abandoned firing trench curves around the destroyed dugout.
-	# The centre has only isolated traverses, with a bare field to the south.
-	Vector4(-61,-12,6.7,.48),Vector4(-59,-5,5.6,.44),Vector4(-56,1,4.8,.43),
-	Vector4(-52,-29,5.8,.45),Vector4(-50,-23,5.7,.46),
-	Vector4(-39,-17,9.4,0),Vector4(-43,4,6.1,0),Vector4(-36,24,5.3,0)
+	# Two rear bays and the surviving bend of the abandoned trench.
+	# Open ground between the lines is broken by shell holes.
+	Vector4(10,-15,8.3,.52),Vector4(11,14,8.2,.52),
+	Vector4(-61,-12,6.7,.48),Vector4(-59,-5,5.6,.44),Vector4(-56,1,4.8,.43)
 ]
 const TIMBER=[
-	Vector3i(-78,15,2),Vector3i(6,18,2),Vector3i(3,-12,2),Vector3i(-52,16,2),
-	Vector3i(-68,-19,1),Vector3i(-66,-4,1),Vector3i(-70,24,1),
-	Vector3i(-60,-27,1),Vector3i(-56,-15,1),Vector3i(-55,6,1),
-	Vector3i(-65,32,3),Vector3i(-64,36,3),Vector3i(-63,40,3),
-	Vector3i(-42,-24,1),Vector3i(-43,-8,1),Vector3i(-43,13,1),
-	Vector3i(-22,-14,1),Vector3i(-20,16,1),Vector3i(16,1,1)
+	Vector3i(6,18,2),Vector3i(3,-14,2),Vector3i(-56,-15,1),
+	Vector3i(-65,32,3),Vector3i(-64,36,3)
 ]
 # Blast scars, unconnected stands of broken trunks and the access roads.
 const CRATERS=[
@@ -43,11 +32,10 @@ const CRATERS=[
 	Vector3(-10,25,2.8),Vector3(-66,21,2.2),Vector3(-71,11,2.8),
 	Vector3(-5,20,2.1),Vector3(14,-18,3.1),Vector3(10,23,1.8),
 	Vector3(3,-10,2.1),Vector3(-22,-30,1.95),Vector3(-7,-14,2.35),
-	# Shell holes on the two exposed approaches past the end works.
-	Vector3(-54,-36,3.2),Vector3(-40,-41,3.4),Vector3(-26,-42,3.3),Vector3(-13,-44,3.2),
-	Vector3(-56,36,3.1),Vector3(-43,41,3.3),Vector3(-28,44,3.35),Vector3(-15,41,3.2),
-	Vector3(-66,-36,2.9),Vector3(-69,35,3.2),Vector3(1,-44,2.9),Vector3(3,44,3.3),
-	Vector3(12,-39,3.2),Vector3(14,37,3.3),Vector3(16,-26,2.8),Vector3(17,26,3.2)
+	# Scattered overshoots beyond the ends of the barrage.
+	Vector3(-54,-36,3.2),Vector3(-40,-41,3.4),Vector3(-13,-44,3.2),
+	Vector3(-47,35,2.8),Vector3(-28,44,3.35),Vector3(-23,39,2.1),
+	Vector3(-66,-36,2.9),Vector3(3,44,3.3),Vector3(16,-26,2.8)
 ]
 const STUMPS=[
 	[-79,-30],[-72,-14],[-64,-22],[-61,2],[-60,11],[-59,18],[-42,21],[-44,-30],
@@ -82,11 +70,10 @@ static func seats(s,b):
 
 # Earth-roofed log shelters. They interrupt lines of sight into the
 # approach and force decisions between the openings on either side.
-const SHELTERS=[[-48,-18,5.2,9.2],[-33,1,5.1,7.7],[-48,21,5.2,9.6],
-	[-24,-8,4.6,6.7],[-27,21,5.1,5.6],[-13,-17,5.3,8.4],[-10,15,5.0,9.8],
-	[-33,-33,9.6,5.2],[-34,33,9.1,5.3],[-15,-31,7.5,4.6],[-16,31,7.5,4.6],
-	[-3,-37,12.6,4.2],[-2,36.6,11.4,4.5],[-45,-30.5,6.7,7.8],[-47,32,5.3,8.4]]
-const TURNS={"0":-.22,"1":.19,"2":-.28,"3":.31,"4":-.29,"5":.13,"6":-.19,"7":.11,"8":-.17,"9":-.25,"10":.18,"11":.055,"12":-.064,"13":.21,"14":-.14}
+const SHELTERS=[
+	[-48,-18,5.2,9.2],[-13,-17,5.3,8.4],[-10,15,5.0,9.8],
+	[-3,-37,12.6,4.2],[-2,36.6,11.4,4.5]]
+const TURNS={"0":-.22,"1":.13,"2":-.19,"3":.055,"4":-.064}
 
 static func terrain()->Dictionary:
 	return {"buildings":SHELTERS,"turns":TURNS,"trees":STUMPS,"shelter":[],

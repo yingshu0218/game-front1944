@@ -779,7 +779,7 @@ func costume(i):
 	var cedar=[Color("94522e"),Color("5d3927"),Color("b98348"),Color("58402d"),Color("805533"),Color("67442e"),Color("a66637"),Color("644730")][i]
 	var dark=tint(cedar,.67)
 	var lacquer=tint(cedar,1.18)
-	var end=[.952,1.064,.758,.611,1.023,1.155,.688,1.116][i]
+	var end=preload("res://src/gear.gd").BARREL[i]
 	var heel=[-.32,-.34,-.258,-.253,-.32,-.336,-.277,-.31][i]
 	var length=[.797,.832,.504,.387,.677,.857,.39,.932][i]
 	var width=[.043,.028,.037,.047,.059,.057,.044,.059][i]

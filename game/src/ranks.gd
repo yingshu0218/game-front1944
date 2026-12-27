@@ -2,7 +2,8 @@ extends Node3D
 ## Two mesh densities per uniform share a single procedural pose layout.
 const Gear=preload("res://src/gear.gd")
 const Carry=preload("res://src/weapon_carry.gd")
-const ROW_BYTES=128
+const Landing=preload("res://src/shot_landing.gd")
+const ROW_BYTES=132
 const Body=preload("res://src/ragdoll.gd")
 const BODY_STRIDE=Body.COUNT*4
 var bones=PackedFloat32Array()
@@ -297,6 +298,44 @@ func write_body(index:int,m,at:Vector2,angle:float,base:float,width:float,height
 		bones[w+2]=local.z
 		w+=4
 
+# A shot is emitted at a sub-tick instant. Express the frozen world
+# socket in the interpolated actor frame, even during a sidestep or peek.
+static func write_bore(pixels:PackedByteArray,w:int,sim,m,p:Vector2,angle:float,base:float,width:float,height:float,lift:float,alpha:float):
+	pixels[w+125]=0
+	if m.kit>=Gear.BARREL.size() or m.down>.0 or m.lost or m.wounded>.0:return
+	var age=sim.tick-m.fired+alpha-Gear.delay(m.kit,m.series_step)*10.
+	var fresh=m.fired_from.is_finite() and age<.87
+	if not fresh and (lift<.68 or not m.aim_at.is_finite() or m.refilling):return
+	var tip:Vector3
+	var target:Vector2
+	var pitch:float
+	var weight=smoothstep(.68,.94,lift)
+	if fresh:
+		tip=m.fired_from
+		target=m.fired_at
+		pitch=m.bore_pitch
+		weight=1.
+	else:
+		var origin=sim.behavior.Corner.origin(sim,m)
+		target=m.aim_at
+		var dist=origin.distance_to(target)
+		var pose=lerpf(m.motion.x,2.58,m.motion.y)
+		tip=Landing.muzzle(sim,m,origin,dist,pose)
+		pitch=Landing.incline(sim,m,dist)
+	var local=(Vector2(tip.x,tip.z)-p).rotated(-angle)/width
+	var yaw=angle_difference(angle,p.angle_to_point(target))
+	if not fresh:weight*=1.-smoothstep(.16,.38,absf(yaw))
+	# Release the wrists into recoil after the flash and recover before
+	# the next round. An automatic pair on one tick uses the same socket.
+	weight*=1.-.48*smoothstep(.18,.54,age)*(1.-smoothstep(.54,1.64,age))
+	pixels[w+125]=roundi(255.*weight)
+	pixels[w+126]=clampi(roundi(127.+yaw*110.),0,255)
+	pixels[w+127]=clampi(roundi(127.+pitch*300.),0,255)
+	pixels[w+128]=clampi(roundi(local.x*100.),0,255)
+	pixels[w+129]=clampi(roundi((tip.y-base)*100./height),0,255)
+	pixels[w+130]=clampi(roundi(127.+local.y*100.),0,255)
+	pixels[w+131]=roundi(Gear.BARREL[m.kit]*200.)
+
 func occludes_subject(origin:Vector2):
 	var rel=origin-subject_at
 	return rel.dot(towards)>-1.37 and absf(rel.cross(towards))<2.83
@@ -336,15 +375,15 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 			var lag_sample=m.path_correction(alpha) if preview_time<0. else Vector4.ZERO
 			var p=m.prev.lerp(m.at,alpha)-Vector2(lag_sample.x,lag_sample.y)
 			var angle=lerp_angle(m.old_heading,m.heading,alpha)-lag_sample.w
-			var id=((m.identity/sim.Roster.BLOCK)*29+m.number*17+11)%97
+			var id=Gear.build_id(m)
 			var j=counts[idx]*20
-			var width=1.14+float(id%11-5)*.009
+			var width=Gear.width(id)
 			var c=cos(angle)
 			var sn=sin(angle)
 			data[j]=width*c
 			data[j+2]=-width*sn
 			data[j+3]=p.x
-			data[j+5]=1.14+float(id%9-4)*.009
+			data[j+5]=Gear.height(id)
 			var ground_height=sim.site.ground(p)
 			data[j+7]=ground_height+lerpf(m.was_arc.y,m.arc.y,alpha)+(.205 if m.on_bed else 0.)+.752*lerpf(m.old_height,m.height,alpha)
 			data[j+8]=width*sn
@@ -449,6 +488,7 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 				lift=lerpf(m.old_lift,m.impact_lift,alpha) if sim.tick==m.fall_start else m.impact_lift
 				lift*=1.-smoothstep(.06,.48,down)
 			pixels[w+8]=roundi(lift*255.)
+			write_bore(pixels,w,sim,m,p,angle,data[j+7],width,data[j+5],lift,alpha)
 			pixels[w+9]=roundi(response_phase(m,sim.tick,alpha)*255.)
 			pixels[w+10]=roundi(down*255.)
 			pixels[w+11]=roundi(lerpf(m.previous_gesture,m.gesture,alpha)*127.)+127

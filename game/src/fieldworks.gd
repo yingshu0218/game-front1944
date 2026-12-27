@@ -113,10 +113,8 @@ static func deploy(s,u):
 static func terrain()->Dictionary:
 	var data=JSON.parse_string(FileAccess.get_file_as_string("res://assets/land.json"))
 	data.roadside=preload("res://src/roadside.gd").SECTIONS+[
-		Vector3i(-83,-12,2),Vector3i(39,13,2),Vector3i(-17,-18,2),
-		Vector3i(-89,11,3),Vector3i(-90,15,3),Vector3i(-91,19,3),
-		Vector3i(-93,27,3),Vector3i(-94,31,3),
-		Vector3i(-55,-24,3),Vector3i(-54,-28,3),Vector3i(-53,-32,3)]
+		Vector3i(-44,15,2),Vector3i(39,7,2),
+		Vector3i(-55,-24,3),Vector3i(-54,-28,3)]
 	data.support=[[Vector2(-81,-7),Vector2(-105,12),Vector2(-110,0),Vector2(-36,0)],
 		[Vector2(-5,-1),Vector2(44,17),Vector2(47,0),Vector2(8,0)]]
 	return data

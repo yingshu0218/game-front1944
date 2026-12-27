@@ -18,6 +18,7 @@ class Wall:
 	var along:Vector2
 	var half:float
 	var width:float
+	var climbable:bool
 	# Only the rendered top course narrows and leans. Gameplay uses width.
 	var base=.0
 	var cap_inset=.0
@@ -68,7 +69,9 @@ func add(p:Vector2,size:Vector2,width:float,tops:Array,climbable=true):
 	wall.half=maxf(size.x,size.y)*.5
 	wall.width=width
 	wall.top=tops
-	if not climbable:return wall
+	# The grid can miss a narrow obstacle between cell centres. All
+	# footprints block feet and allow end runs, even without a vault lane.
+	wall.climbable=climbable
 	var r=Rect2(p-size*.5,size).grow(2.)
 	var a=Vector2i((r.position/CELL).floor())
 	var b=Vector2i((r.end/CELL).floor())
@@ -297,7 +300,7 @@ func try_cross(s,u,m,q:Vector2)->bool:
 		var contact=m.at+axis*absf(d)
 		var exit=contact+axis*(w.width+.81)
 		var h=w.height(contact)
-		var can_vault=m.vault_next<=s.tick and m.motion.y<=.13 and m.preference!=s.Pose.GROUND and m.relay_role!=s.Relay.SUPPORT
+		var can_vault=w.climbable and m.vault_next<=s.tick and m.motion.y<=.13 and m.preference!=s.Pose.GROUND and m.relay_role!=s.Relay.SUPPORT
 		can_vault=can_vault and absf(d)<=1.63 and absf(rel.dot(w.along))<=w.half-.43 and h<=1.42 and m.at.direction_to(q).dot(axis)>=.64
 		var source=m.notice_origin if m.notice_until>s.tick else Vector2.INF
 		var direct=m.at.distance_to(q)

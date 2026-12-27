@@ -1,24 +1,13 @@
 extends RefCounted
 ## One shared footprint list drives the village mesh, navigation and cover.
 ## The broken garden walls and wood stacks leave the central roadway open.
+# Stone returns at garden gates and wood stacked against the farmyards.
+# West of the outlying farm the existing hedges are the field boundaries.
 const SECTIONS=[
-	Vector3i(-46,-6,0),Vector3i(-42,5,1),Vector3i(-38,-13,1),
-	Vector3i(-36,-4,0),Vector3i(-32,4,1),Vector3i(-26,15,0),
-	Vector3i(-22,3,0),Vector3i(-14,4,1),
-	Vector3i(48,12,0),Vector3i(42,-9,1),Vector3i(35,16,0),
-	Vector3i(36,6,1),Vector3i(34,-7,0),Vector3i(22,-18,1),
-	Vector3i(24,5,1),Vector3i(14,-4,0),
-	# Broken field boundaries on the outer approach. Leave both the
-	# roadway and the gaps between the farm plots open to movement.
-	Vector3i(-66,-4,1),Vector3i(-62,4,0),Vector3i(-64,-14,0),
-	Vector3i(-64,15,0),Vector3i(-61,21,1),Vector3i(-56,-6,1),
-	Vector3i(66,4,0),Vector3i(62,-5,1),Vector3i(64,16,1),
-	Vector3i(67,-15,0),Vector3i(63,-21,1),Vector3i(56,6,0),
-	# Stagger the outer farm boundaries on both sides of the approach.
-	# The road and the gaps between plots remain passable.
-	Vector3i(-73,-5,1),Vector3i(-71,4,0),Vector3i(-75,8,1),
-	Vector3i(-68,10,0),Vector3i(-77,-10,0),
-	Vector3i(-74,26,0),Vector3i(-69,32,1),Vector3i(-64,27,0)
+	Vector3i(-56,-13,1),Vector3i(-44,-9,0),Vector3i(-38,18,0),
+	Vector3i(-36,24,1),Vector3i(-69,-7,0),Vector3i(-26,-8,0),
+	Vector3i(-22,13,1),
+	Vector3i(19,-11,0),Vector3i(34,-7,0),Vector3i(36,12,1)
 ]
 const SIZE=Vector2(1.08,4.15)
 

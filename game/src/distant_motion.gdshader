@@ -368,6 +368,7 @@ void vertex(){
 			holder+=stock_seat(orient,mat3(1.),profile,other.x)*focus*(1.-unavailable)*(1.-handling)*(1.-sideways);
 			float rest=smoothstep(.34,.97,other.x)*smoothstep(.74,.99,shelter.g);
 			rest_gun(holder,orient,profile,top,metric,lip,ledge,rest*focus*free_grip);
+			seat_bore(pose_palette,row,profile,holder,orient);
 			if(part<5.5){
 				float right=step(.0,side);
 				vec3 a=hip+chest*vec3(.0,.516,.227*side);

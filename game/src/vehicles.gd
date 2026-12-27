@@ -1,10 +1,11 @@
 extends Node3D
 ## Instanced original glTF vehicle bodies, separate rotating wheels, no per-frame mesh creation.
+const Steel=preload("res://src/tank.gd")
 const ART=preload("res://assets/vehicles.glb")
 var meshes={}
 var rigs=[]
-const HEIGHT=[0.,0.,1.686,2.229,2.016,2.236]
-const SEAT=[0.,0.,-.44,-.8,.22,.11]
+const HEIGHT=[0.,0.,1.686,2.229,Steel.RING.y,2.236]
+const SEAT=[0.,0.,-.44,-.8,Steel.RING.x,.11]
 const Fleet=preload("res://src/fleet.gd")
 var tracks=[]
 var speed_sound=0.
@@ -98,7 +99,7 @@ func create(t,k):
 	if k==4:
 		sliding=part(crown,"Throw%d4"%t)
 		roof=part(crown,"Echo%d4"%t)
-		roof.position=Vector3(-.38,1.339,-.37)
+		roof.position=Steel.ROOF
 		sliding.material_override=material
 		roof.material_override=material
 	var running=null
@@ -202,13 +203,11 @@ func animate_shoes(row,metres):
 func display(j,p,angle,travel,steer,spin,spring,front,close):
 	var r=rigs[j]
 	var k=j%Fleet.PER_SIDE
-	r.node.position=Vector3(p.x,.012,p.y)
+	r.node.position=Vector3(p.x,Steel.RIDE,p.y)
 	r.node.rotation.y=-angle
 	# Rotate the sprung body about an axis above the wheels. Keep contact
 	# patches, axles and the two track frames on the terrain.
-	r.cab.rotation=Vector3(spring.x,0.,spring.z)
-	var pivot=Vector3(0.,.87,0.)
-	r.cab.position=pivot-r.cab.basis*pivot+Vector3.UP*spring.y
+	r.cab.transform=Steel.sprung(spring)
 	for w in r.wheels:
 		var side=w[3]
 		var distance=travel-side*Drive.SPAN[k]*spin

@@ -938,6 +938,7 @@ void vertex(){
 		mat3 prop=twist(turn_prop)*pitch(incline-.039*lift_arc+.007*seat)*roll(.285*on_side+loading.z*handling+gun_cant*(1.-aim));
 		holder+=stock_seat(prop,axis_frame,profile,bearing)*settled*(1.-unavailable)*(1.-handling)*(1.-on_side);
 		rest_gun(holder,prop,profile,top,metric,lip,ledge,bearing*aim*free_grip);
+		seat_bore(pose_palette,row,profile,holder,prop);
 		vec3 tool=hip+vec3(.552+.081*labor,-.086-.118*labor,-.055);
 		mat3 tool_rot=pitch(.42+.345*cos(t*4.7));
 		if(limb<5.5){

@@ -277,6 +277,8 @@ class Trooper:
 	var observed_at:=-100
 	var fired := -100
 	var fired_at := Vector2.INF
+	var fired_from := Vector3.INF
+	var bore_pitch := .0
 	var rest := 0
 	var lift := 0.
 	var kick := 0.

@@ -5,6 +5,21 @@ float sight_pitch(sampler2D palette,int row){
 	if(ramp_limits.z==0.)return 0.;
 	return (texelFetch(palette,ivec2(31,row),0).r*255.-127.)/390.;
 }
+// Lock the grip and both wrist targets to the same socket as the
+// outgoing round. Retain the animated roll and the post-shot recoil.
+void seat_bore(sampler2D poses, int row, float profile, inout vec3 grip, inout mat3 frame){
+	vec3 aim_data=texelFetch(poses,ivec2(31,row),0).gba;
+	if(aim_data.x<.001)return;
+	vec4 socket=texelFetch(poses,ivec2(32,row),0)*255.;
+	vec3 at=(socket.xyz-vec3(0.,0.,127.))*.01;
+	vec2 turn=(aim_data.yz*255.-127.)/vec2(110.,300.);
+	vec3 bore=vec3(cos(turn.x)*cos(turn.y),sin(turn.y),sin(turn.x)*cos(turn.y));
+	vec3 forward=normalize(mix(frame[0],bore,aim_data.x));
+	vec3 across=normalize(cross(forward,frame[1]));
+	frame=mat3(forward,cross(across,forward),across);
+	vec3 lip=vec3(socket.w*.005,profile<=1.?.030384:.036,0.);
+	grip=mix(grip,at-frame*lip,aim_data.x);
+}
 vec2 ramp_step(mat4 body,vec3 heel){
 	float x=body[3].x;
 	if(ramp_limits.z==0. || x<ramp_limits.x || x>ramp_limits.y)return vec2(0.);
