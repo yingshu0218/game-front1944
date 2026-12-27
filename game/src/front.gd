@@ -8,6 +8,7 @@ var sun=DirectionalLight3D.new()
 var env=Environment.new()
 var ranks=Ranks.new()
 var vision=preload("res://src/field_vision.gd").new()
+var blasts=preload("res://src/blast_view.gd").new()
 var support_view=preload("res://src/support_view.gd").new()
 var damage_nodes=[{},{},{}]
 var damage_seen=[0,0,0]
@@ -234,6 +235,7 @@ func _ready():
 	add_child(ranks)
 	add_child(bursts)
 	add_child(support_view)
+	add_child(blasts)
 	add_child(skies)
 	add_child(aftermath)
 	add_child(season)
@@ -368,6 +370,9 @@ func make_box(parent,pos,sz,hex):
 func change_side(team:int):
 	# Remove transient visual evidence from the previous point of view.
 	bursts.reset()
+	blasts.reset()
+	skies.glow=Vector4.ZERO
+	skies.apply(self,.0)
 	tracks.reset()
 	for item in puffs:
 		if is_instance_valid(item[0]):item[0].queue_free()
@@ -390,6 +395,7 @@ func reset(s):
 	ranks.companion=null
 	tracks.reset()
 	bursts.reset()
+	blasts.reset()
 	track_unit=null
 	track_patient=null
 	actor=null
@@ -504,7 +510,7 @@ func helmet(member):
 	var y=head.y+model.site.ground(at)+lerpf(member.was_arc.y,member.arc.y,saved_alpha)+.335
 	return project(at+offset,y)
 
-func set_view(dt):
+func set_view(dt,paused_view=false):
 	if menu:
 		# Use a close view of the initial roster, without running a second
 		# simulation or advancing anyone before the start button.
@@ -617,6 +623,9 @@ func set_view(dt):
 	# up to date even when the simulation clock is stopped.
 	if not menu and (reframe or detailed!=(zoom<22.) or focus.distance_squared_to(last_draw)>36. or render_radius()>last_radius+4. or tracks.visible!=(zoom<17.815) or (zoom<18. and absf(zoom-camera_last_size)>.68)):
 		sync_infantry(saved_alpha)
+		if paused_view and (blasts.impulses or model.sight.smoke):
+			bursts.fire.sync(self,battle_time)
+			sync_blasts(saved_alpha)
 
 func pose_for_camera():
 	return lerpf(actor.previous_pose.y,actor.motion.y,saved_alpha) if actor else .0
@@ -707,28 +716,15 @@ func rebound(p:Vector2,y:float,surface:int,speed:float):
 	var tint=Color("caaf90a0") if surface else (Color("e1e9f1bf") if season.winter else Color("afa283aa"))
 	puff(point(p,y),Vector3.UP*.72,.19+.012*speed,.34,tint)
 
-func grenade_burst(p:Vector2,y:float):
-	var center=point(p,maxf(.16,y))
-	if y<.47:
-		var mark=create_sprite(earth_mesh,point(p,.041),Color(.15,.108,.073,.83))
+func grenade_burst(p:Vector2,y:float,tick:int):
+	var ground=model.site.ground(p)
+	if y-ground<.47:
+		var mark=create_sprite(earth_mesh,point(p,ground+.041),Color(.15,.108,.073,.83))
 		mark.rotation.x=-PI/2
 		mark.scale=Vector3.ONE*vfx_rng.randf_range(1.9,2.8)
 		stains.append(mark)
 		if stains.size()>95:stains.pop_front().queue_free()
-	if p.distance_to(focus)>zoom*1.35:return
-	var cold=season.winter or skies.weights.y>.5
-	skies.flash(p,.45)
-	aftermath.scatter(center,true,cold,lite)
-	puff(center,Vector3.UP*2.7,3.54,.18,Color("ffbf64f7"))
-	puff(center+Vector3.UP*.14,Vector3.UP,2.44,.125,Color("fff3d4"))
-	for i in (5 if lite else 9):
-		var angle=i*2.4
-		var radial=Vector3(cos(angle),.27+vfx_rng.randf()*.46,sin(angle))
-		var dusty=Color("bbcad7a4") if cold else Color("b39b74b9")
-		puff(center,radial*vfx_rng.randf_range(1.77,3.5),1.69,.67+vfx_rng.randf()*.48,dusty)
-	for i in 3:
-		var rise=Vector3(.32-i*.39,1.58+.59*i,-.37+.17*i)
-		puff(center,rise,2.46+.33*i,2.37+.42*i,Color("38352fcd").lerp(Color("877e72a8"),.32*i))
+	blasts.erupt(self,p,y,tick,blasts.GRENADE)
 
 func hit(p,heavy):
 	if heavy:soot(p)
@@ -800,11 +796,16 @@ func healed(pos):
 		b.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	med_signs.append([cross,0.])
 
+func sync_blasts(alpha):
+	blasts.begin(self)
+	if model.support:support_view.sync(self,model,alpha)
+	blasts.sync(self)
+
 func sync(alpha):
 	sync_infantry(alpha)
 	bursts.sync(self,model,alpha)
 	refresh_damage()
-	if model.support:support_view.sync(self,model,alpha)
+	sync_blasts(alpha)
 	for i in flag_cloth.size():
 		var o=model.owner[i]
 		flag_cloth[i].material_override.set_shader_parameter("dye",TEAM[o] if o>=0 else Color("e2d4b6"))

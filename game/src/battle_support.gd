@@ -81,6 +81,9 @@ class Round:
 		return start.lerp(finish,t)+Vector3.UP*(rise*4.*t*(1.-t))
 
 class Dust:
+	# Visual origin of the cloud. Sight tests still use the ground footprint.
+	var height:float
+	var kind:int
 	var origin:Vector2
 	var at:Vector2
 	var born:int
@@ -241,6 +244,8 @@ func detonate(s,at:Vector3,kind:int,team:int):
 	var cloud=Dust.new()
 	cloud.at=impact
 	cloud.origin=impact
+	cloud.height=g.position.y
+	cloud.kind=kind
 	cloud.life=98 if kind==WRECK else (59 if kind==GUN else 44)
 	cloud.strength=5.4 if kind==WRECK else (4.1 if kind==GUN else 3.35)
 	cloud.born=s.tick

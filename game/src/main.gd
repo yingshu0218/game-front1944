@@ -202,7 +202,7 @@ func render_events(audible=true):
 		elif event[0] in ["vehicle_shot","tank_bloom","breach"]:
 			f.support_view.event(f,event)
 		elif event[0]=="blast":
-			f.grenade_burst(event[1],event[2])
+			f.grenade_burst(event[1],event[2],event[6])
 		elif event[0]=="bounce":
 			f.rebound(event[1],event[2],event[3],event[4])
 		elif event[0]=="impact":
@@ -734,9 +734,10 @@ func _process(delta):
 		f.set_view(dt)
 		f.sync_infantry(1.)
 		f.bursts.fire.sync(f,(s.tick+s.aftermath)*s.STEP)
+		f.sync_blasts(1.)
 	elif paused or confirm!="" or s.winner>=0:
 		if s.winner<0:vision_scope()
-		f.set_view(dt)
+		f.set_view(dt,true)
 		veil.refresh(self)
 	else:
 		var advance=dt*SPEEDS[speed]

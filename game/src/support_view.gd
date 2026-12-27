@@ -123,6 +123,7 @@ func event(view,e):
 	if e[0]=="vehicle_shot" and e[7]=="mount":
 		if view.vision.visible_at(view.model,e[2]):view.bursts.remember(view,e,false)
 		return
+	if e[0]=="tank_bloom":view.blasts.erupt(view,p,e[7],e[6],e[5])
 	if p.distance_to(view.focus)>view.zoom*1.48+5.:return
 	if e[0]=="vehicle_shot":
 		var origin=view.point(p,e[9])
@@ -142,57 +143,12 @@ func event(view,e):
 			view.aftermath.scatter(at,false,view.season.winter,view.lite)
 			view.puff(at,Vector3(.58,1.37,offset*.52),2.53,1.24,Color("99846ab0"))
 	else:
-		var point=view.point(p,e[7])
-		view.skies.flash(p,.96)
-		view.aftermath.scatter(point,false,view.season.winter,view.lite)
 		if e[7]-view.model.site.ground(p)<1.5:
 			var mark=view.create_sprite(view.earth_mesh,Arms.p3(view.model,p,.042),Color("281c14dd"))
 			mark.rotation.x=-PI*.5
 			mark.scale=Vector3.ONE*(6.8 if e[2] else 5.3)
 			view.stains.append(mark)
 			if view.stains.size()>95:view.stains.pop_front().queue_free()
-		view.puff(point,Vector3.UP*2.7,5.45,.19,Color("ffde95ff"))
-		view.puff(point+Vector3.UP*.1,Vector3.UP*4.8,3.87,.13,Color("fffae4"))
-		for i in 7:
-			var d=Vector3(sin(2.4*i),.11,cos(2.4*i))
-			view.puff(point,d*4.7,3.78,.68,Color("ad9471a9"))
-
-func bank(s,c,clock:float,small:bool,fire):
-	var age=maxf(.0,(clock-c.born+.78)*s.STEP)
-	var t=age/(c.life*s.STEP)
-	var swell=sqrt(smoothstep(.0,.23,t))
-	var reach=c.strength*(.21+.79*swell)
-	var base=Arms.p3(s,c.origin,.26)+Vector3(s.support.wind.x,.0,s.support.wind.y)*age*.92
-	var shade=Color("302d29").lerp(Color("a39784"),smoothstep(.01,.67,t))
-	if c.life>80:shade=shade.darkened(.38)
-	for i in (6 if small else 11):
-		var seed0=i*2.4+c.born*.567
-		var ring=Vector3(sin(seed0),.0,cos(seed0))
-		var core=i%3==0
-		var p=base+ring*reach*(.24 if core else .67)
-		var size=reach*(1.66+.38*cos(seed0*70.)+.58*t)
-		p.y+=reach*(.13+.26*sin(seed0)*sin(seed0))
-		if core:p.y+=minf(age*2.8,reach*1.37)
-		var tone=shade if core else shade.lerp(Color("b7a589"),.4)
-		tone.a=(.86 if core else .73)*(1.-smoothstep(.25,1.,t))
-		puff(p,size,size*(1.29 if core else .83),tone,seed0,age,(1.-smoothstep(.04,.51,age))*(.97 if core else .21))
-	if age>1.55:return
-	for i in (12 if small else 35):
-		var rnd=hash(Vector2i(i,c.born))
-		var vel=Vector3(cos(2.4*i),.0,sin(2.4*i))*(1.7+(rnd&31)*.18)
-		vel.y=1.7+((rnd>>5)&63)*.142
-		var p=base-Vector3(.76,.08,-.32)*age*.92+vel*age-Vector3.UP*age*age*5.65
-		if p.y<base.y-.2:continue
-		if age<.21 and i%3==0:
-			fire.streak(p-vel*.047,p,.125,true,1.-age*.7)
-		else:
-			var k=fire.chips.visible_instance_count
-			if k>=fire.chips.instance_count:break
-			var size=.042+((rnd>>11)&15)*.008
-			var shape=Basis(Vector3.UP,i*2.41)*Basis(Vector3.RIGHT,i+age*12.)*Basis.IDENTITY.scaled(Vector3(size*.56,size,size*1.67))
-			fire.chips.set_instance_transform(k,Transform3D(shape,p))
-			fire.chips.set_instance_color(k,Color("4a3c30"))
-			fire.chips.visible_instance_count=k+1
 
 func vehicle(view,s,v,alpha,clock):
 	var idx=v.team*Fleet.Fleet.PER_SIDE+4
@@ -222,11 +178,7 @@ func vehicle(view,s,v,alpha,clock):
 		r.track_angle=turn
 	var exhaust=Arms.p3(s,p-Vector2.from_angle(turn)*2.35,1.36)
 	if v.hp<=.0:
-		for i in 9:
-			var t=fposmod((clock-v.destroyed)*.022-i*.111,1.)
-			if t*45.>clock-v.destroyed:continue
-			var pt=exhaust+Vector3(t*3.+sin(6.3*t)*.6,t*7.,-t*1.27)
-			puff(pt,2.15+3.91*t,2.3+3.4*t,Color(.15,.14,.13,1.-t*t),i*1.3,t,maxf(.0,1.-t*4.))
+		view.blasts.wreck(exhaust,(clock-v.destroyed)*s.STEP,s.support.wind)
 	elif v.speed>.16:
 		for i in 6:
 			var t=fposmod(clock*.076+i*.1667,1.)
@@ -235,7 +187,7 @@ func vehicle(view,s,v,alpha,clock):
 			puff(pt,1.+2.5*t,1.+1.3*t,Color(.63,.56,.45,.43*(1.-t)),i*1.6,t)
 
 func sync(view,s,alpha):
-	var clock=s.tick-1.+alpha
+	var clock=s.tick-1.+alpha+s.aftermath
 	var x=s.support
 	smoke.visible_instance_count=0
 	gas.set_shader_parameter("clock",clock*s.STEP)
@@ -256,7 +208,9 @@ func sync(view,s,alpha):
 					edge=true
 					break
 			if not edge:continue
-		bank(s,c,clock,view.lite or view.zoom>58.,fire)
+		if c.at.distance_to(view.focus)>view.last_radius+14.:continue
+		var age=maxf(.0,(clock-c.born+1.)*s.STEP)
+		view.blasts.column(s,c.origin,c.height,x.wind,age,c.life*s.STEP,c.strength,c.kind==Arms.WRECK)
 	for r in x.rounds:
 		var t=clampf((clock-r.born)/r.duration,.0,1.)
 		var p=r.point(t)
