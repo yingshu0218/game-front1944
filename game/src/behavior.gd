@@ -343,8 +343,14 @@ const CROSSING_REACH=28.
 
 # Let a small element reserve the next screen across an open gap.
 # Count the runners until their feet arrive, even after a handoff.
-static func can_cross(s,u,m,focus:Vector2)->bool:
-	if m.seat>=0 or u.link.breach or u.mission.catch_up or not focus.is_finite():return false
+static func can_cross(s,u,m,focus:Vector2,from_cover=false)->bool:
+	if u.link.breach or u.mission.catch_up or not focus.is_finite():return false
+	if m.seat>=0:
+		if not from_cover or not m.movement.opening(s,u,m,focus):return false
+		# Send one volunteer at a time across the larger gap. The others
+		# retain their original cover until this runner has arrived.
+		for peer in u.people:
+			if peer!=m and peer.movement.long_dash and peer.seat>=0 and not peer.settled:return false
 	# One scout reaching the stop line does not put the rear men
 	# at his range. They may close up to him, but never pass him.
 	var stop=s.Coordination.HOLD**2
@@ -447,7 +453,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 	# with a covering shot, check beyond the immediate parapet.
 	var widen=changing and backed and m.parapet.temporary and m.parapet.neighbour>=0 and s.tick-m.parapet.close_since>=30 and m.pressure.value<s.Suppression.ALERT
 	if widen:reach=COVER_REACH
-	var crossing=(supported or backed) and can_cross(s,u,m,focus) and (backed or m.movement.backed(s,u,m,focus))
+	var crossing=(supported or backed) and can_cross(s,u,m,focus,supported) and (backed or m.movement.backed(s,u,m,focus))
 	if crossing:
 		reach=CROSSING_REACH
 		radius=CROSSING_REACH

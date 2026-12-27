@@ -217,10 +217,12 @@ func update_focus(s,u,m,i,allow,reach):
 	if p.is_finite():
 		m.observed_at=s.tick
 		m.sense.remember(p,s.tick,tag)
-	elif allow and steady and s.Assault.gun(s,m) and s.Assault.fire_base(s,u) and m.aim_at.is_finite() and m.at.distance_squared_to(m.prev)<.0016:
-		var suppress=Relay.in_burst(s,m) and s.tick-m.fired<=3
-		if s.Assault.applies(s,u):
-			suppress=u.mission.command.can_suppress(s,u,m,Corner.origin(s,m),tag)
+	elif allow and steady and s.Assault.gun(s,m) and m.aim_at.is_finite() and m.at.distance_squared_to(m.prev)<.0016:
+		var suppress=s.Assault.fire_base(s,u) and u.mission.command.can_suppress(s,u,m,eye,tag)
+		# A relief gun may finish its own burst on a recently seen point.
+		# A teammate's call alone never starts blind fire.
+		if not suppress and Relay.in_burst(s,m) and s.tick-m.fired<=3 and m.sense.holding(s,u,m):
+			suppress=m.aim_at.distance_squared_to(m.sense.sector)<=100. and m.fired_at.distance_squared_to(m.aim_at)<9.
 		if suppress and s.tick-m.observed_at<=s.Assault.Command.MEMORY:
 			p=m.aim_at
 			m.pressing=true
@@ -252,6 +254,8 @@ func update_focus(s,u,m,i,allow,reach):
 		var change=NONE
 		if u.mission and s.Assault.gun(s,m) and m.cover_mark==NONE:
 			change=u.mission.support.reorient(s,u,m,Corner.origin(s,m),reach)
+		if change==NONE and not m.pressing and m.aim_at.distance_squared_to(m.sense.sector)>100. and m.aim_at.distance_to(eye)>CLOSE:
+			change=take_over(s,u,m,eye,reach)
 		if change!=NONE:
 			m.watching=change
 			m.aim_at=point(s,u.team,change,Corner.origin(s,m))
@@ -334,6 +338,16 @@ func watch_partner(s,u,m,origin:Vector2,reach:float)->int:
 	var sector=m.sense.sector
 	if not sector.is_finite() or not m.sense.holding(s,u,m):return NONE
 	return search_patch(s,u,m,origin,reach,sector,9.)
+
+# Prefer a confirmed threat in the caller's lane at a scan or burst
+# boundary. Keep a close contact and never break a grenade cover order.
+func take_over(s,u,m,origin:Vector2,reach:float)->int:
+	var local=m.sense
+	if local.buddy<0 or local.respond_at>s.tick or m.cover_mark>=0 or m.cover_for>=0:return NONE
+	if local.task not in [s.Tactics.CHANGING,s.Tactics.PINNED,s.Tactics.CROSSING]:return NONE
+	if m.rival>=0 and origin.distance_squared_to(m.rival_pos)<CLOSE*CLOSE:return NONE
+	if not local.holding(s,u,m):return NONE
+	return search_patch(s,u,m,origin,reach,local.sector,10.,true)
 
 func search_patch(s,u,m,origin:Vector2,reach:float,sector:Vector2,radius:float,check_lane=false)->int:
 	if not sector.is_finite():return NONE
@@ -446,7 +460,12 @@ func advance(s,u):
 			# One idle shooter can take the report during a normal scan.
 			# Do not redirect an existing burst, watch or local threat.
 			var cover_friend=u.link.covering>=0 and u.link.hold and u.link.reported.is_finite() and m.cover_mark==NONE and (not nearby or m.at.distance_squared_to(m.rival_pos)>24.*24.)
-			if (pick==NONE or cover_friend) and u.link.assigned<0 and u.link.reported.is_finite() and m.at.distance_squared_to(m.prev)<.003:
+			var relief=take_over(s,u,m,origin,reach) if not nearby and not cover_friend else NONE
+			if relief!=NONE:
+				pick=relief
+				m.movement.assisting=pick
+				m.movement.help_tick=s.tick
+			elif (pick==NONE or cover_friend) and u.link.assigned<0 and u.link.reported.is_finite() and m.at.distance_squared_to(m.prev)<.003:
 				var report=search_patch(s,u,m,origin,reach,u.link.reported,10.)
 				if report>=0:
 					pick=report

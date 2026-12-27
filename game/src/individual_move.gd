@@ -193,11 +193,29 @@ func risk(t:int,a:Vector2,b:Vector2,via=PackedVector2Array())->float:
 		a=end
 	return worst
 
+# A covered shooter can still watch the lane for the length of one
+# recoil after the last visible opponent ducks. This grants neither an
+# enemy ID nor permission to shoot. Check the lane again at departure.
+static func holds_lane(s,u,m,focus:Vector2)->bool:
+	if not s.Default.attacking(u) or not focus.is_finite() or m.aim_at.is_finite():return false
+	if m.fired<0 or s.tick-m.fired>8 or m.shoulder_until<=s.tick or m.lift<.8:return false
+	if not m.fired_at.is_finite() or m.fired_at.distance_squared_to(focus)>12.*12.:return false
+	if m.ammo<=0 or m.refill_left or m.hide_until>s.tick or m.cast or not s.contact_system.eligible(u,m):return false
+	if m.stagger_until>s.tick or m.hesitate>s.tick or m.pressure.value>=s.Suppression.ALERT:return false
+	if m.at.distance_squared_to(m.prev)>.002 or (not s.Default.covered(s,m) and m.motion.y<.8):return false
+	var eye=s.behavior.Corner.origin(s,m)
+	if absf(angle_difference(m.heading,eye.angle_to_point(m.fired_at)))>.22:return false
+	if m.seat>=0 and not s.behavior.faces(m,m.fired_at):return false
+	if not s.sight.observed(eye,m.fired_at) or not s.Assault.Command.channel(s,eye,m.fired_at,m.seat):return false
+	# A sheltered eye can see over an obstacle that masks a lower barrel.
+	if not m.fired_from.is_finite() or s.Contact.Landing.masked(s,m.fired_from,m.fired_at,eye):return false
+	return s.Assault.Command.clear_lane(s,u,m,eye,INF,m.fired_at)
+
 # Only the last actual shot can confirm the direction. A man who's
 # ducked, reloading or changing targets does not cover this departure.
 static func backs(s,unit,guard,focus:Vector2)->bool:
 	if guard.hide_until>s.tick or guard.stagger_until>s.tick or guard.hesitate>s.tick:return false
-	if not s.Coordination.provides_fire(s,unit,guard):return false
+	if not s.Coordination.provides_fire(s,unit,guard):return holds_lane(s,unit,guard,focus)
 	if not s.sight.clear(s.behavior.Corner.origin(s,guard),guard.aim_at):return false
 	return guard.fired_at.distance_squared_to(focus)<=16.*16. and guard.aim_at.distance_squared_to(focus)<=18.*18.
 
@@ -209,6 +227,20 @@ static func backed(s,u,m,focus:Vector2)->bool:
 			if unit.id!=u.link.covered_by or unit.link.covering!=u.id or not unit.link.hold:continue
 			for peer in unit.people:
 				if backs(s,unit,peer,focus):return true
+	return false
+
+# Only a recent supporting burst, or a still-guarded lane just vacated
+# by the target, can justify leaving one protected post for a farther one.
+static func opening(s,u,m,focus:Vector2)->bool:
+	if not focus.is_finite() or m.pressure.value>=s.Suppression.ALERT or m.notice_until>s.tick:return false
+	if not m.settled or m.seat<0 or not s.behavior.faces(m,focus):return false
+	if s.Assault.gun(s,m) or m.refill_left or m.cast or m.cover_for>=0:return false
+	for guard in u.people:
+		if guard==m or s.tick-guard.fired>8 or m.at.distance_squared_to(guard.at)>s.Tactics.REPORT_RANGE**2:continue
+		if not s.sight.observed(m.at,guard.at):continue
+		if holds_lane(s,u,guard,focus):return true
+		if not s.Assault.gun(s,guard) or guard.refill_left or guard.ammo<2:continue
+		if (guard.pressing or s.Relay.in_burst(s,guard)) and backs(s,u,guard,focus):return true
 	return false
 
 # Voluntary departures from a real position only. Do not stop a dash in
@@ -227,11 +259,12 @@ func move_up(s,u,m)->bool:
 	if not s.Relay.available(m,s.tick) or not m.decision.willing(s,m,true) or m.hide_until>s.tick:return false
 	var axis=s.Assault.direction(u)
 	var lead=(m.at-u.pos).dot(axis)
+	var focus=s.behavior.cover_focus(s,u,m)
+	var window=not u.relay.active and not u.mission.command.anchor(s,u) and opening(s,u,m,focus)
 	# A rifleman still abreast of a moving line keeps covering it.
 	# Take the initiative only when left behind or progress has stopped.
-	if lead>4. or (lead> -4.+m.mind.advance_bias*1.5 and u.alive>1 and (u.relay.active or s.tick-u.mission.plan_state.gained<35)):return false
+	if lead>4. or (not window and lead> -4.+m.mind.advance_bias*1.5 and u.alive>1 and (u.relay.active or s.tick-u.mission.plan_state.gained<35)):return false
 	m.recheck=s.tick+5+m.identity%4
-	var focus=s.behavior.cover_focus(s,u,m)
 	var support=focus.is_finite() and backed(s,u,m,focus)
 	if not support:
 		if s.tick-m.fired<=13 or m.notice_until>s.tick or s.tick-impact_tick<=14:return false

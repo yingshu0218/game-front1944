@@ -224,6 +224,8 @@ func explanation(s,u,m)->String:
 	if u.retreat>0.:return "撤离险地，与队友会合"
 	if m.job or m.hand:return "正在协助救护"
 	if m.pressure.pinned:return "受到压制，等火力减弱"
+	if m.pressure.swept(s,m):return "掩体连续中弹，压低身体"
+	if s.Tactics.running_low(s,m):return "弹药将尽，准备换弹"
 	if m.avoiding() or m.notice_until>s.tick:return "附近有来弹"
 	if m.turn.shielding==s.tick:return "在墙后给战友留出探身空间"
 	if m.turn.post>=0 and not m.refill_left and not m.aim_at.is_finite():
@@ -232,7 +234,7 @@ func explanation(s,u,m)->String:
 		if m.edge==s.behavior.Corner.LOOK:return "探身观察转角另一侧"
 		return "倚墙警戒，准备探身"
 	if m.sense.buddy>=0 and m.decision.action==s.Orders.Action.ASSIST:
-		if m.sense.task==s.Tactics.CHANGING:return "战友正在装填，接替射击"
+		if m.sense.task==s.Tactics.CHANGING:return "掩护战友换弹，接管射界"
 		if m.sense.task==s.Tactics.PINNED:return "战友受压制，接替警戒"
 		if m.sense.task==s.Tactics.CROSSING:return "战友正在换位，掩护通路"
 		if m.sense.task==s.Tactics.RESCUE:return "有人正在救护，掩护伤员"

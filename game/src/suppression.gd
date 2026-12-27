@@ -9,12 +9,20 @@ var value:=.0
 var pinned:=false
 var last:=-100
 var gained:=.0
+var struck:=-100
+var struck_seat:=-1
+var run:=0
+var bearing:=Vector2.ZERO
 
 func clear():
 	value=.0
 	pinned=false
 	last=-100
 	gained=.0
+	struck=-100
+	struck_seat=-1
+	run=0
+	bearing=Vector2.ZERO
 
 func add(t:int,amount:float):
 	if amount<=.0:return
@@ -33,12 +41,39 @@ func incoming(s,u,m,origin:Vector2,strength:float):
 	if screened and m.hide_until>s.tick and m.rise<.3:factor=.4
 	add(s.tick,22.*strength*factor/m.nerve)
 
+# Incoming rounds on this soldier's own section of parapet. A remote
+# impact on the same long wall, a free pass and an impact on a building
+# behind it are not a sustained concentration of fire at this post.
+func on_parapet(s,m,a:Vector2,b:Vector2,y:float)->bool:
+	if m.seat<0 or not m.settled or not s.behavior.faces(m,a):return false
+	var wall=s.walls.by_slot.get(m.seat)
+	if not wall:return false
+	var offset=b-wall.at
+	if absf(offset.dot(wall.normal))>wall.width+.045 or absf(offset.dot(wall.along))>wall.half+.04:return false
+	if absf((m.at-b).dot(wall.along))>1.32 or y>wall.base+wall.height(b)+.05:return false
+	return (m.at-wall.at).dot(wall.normal)*(a-wall.at).dot(wall.normal)<.0
+
+func rattle(s,m,a:Vector2):
+	var direction=m.at.direction_to(a)
+	if struck_seat!=m.seat or s.tick-struck>10 or bearing.dot(direction)<.87:
+		run=0
+	# The first strike is just a normal near miss. Several in the same
+	# second build pressure, still subject to the single-tick impulse cap.
+	run=mini(run+1,5)
+	struck=s.tick
+	struck_seat=m.seat
+	bearing=direction
+	if run>1:add(s.tick,(6.+3.*run)/m.nerve)
+
+func swept(s,m)->bool:
+	return run>=2 and m.seat>=0 and m.settled and struck_seat==m.seat and s.tick-struck<=9
+
 func recover(s,u,m):
 	if value<=.0:return
 	if m.lost or m.wounded>0. or m.hp<=.0:
 		clear()
 		return
-	if s.tick-last<=2:return
+	if s.tick-last<=2 or swept(s,m):return
 	# The original direction matters even after the short notice expires.
 	var screened=u.dug or (m.settled and m.notice_origin.is_finite() and s.behavior.faces(m,m.notice_origin))
 	var rate=40. if screened else lerpf(20.,32.,m.motion.y)

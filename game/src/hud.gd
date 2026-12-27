@@ -406,6 +406,20 @@ func pressure_bar(r:Rect2,amount:float,col:Color,marks=false):
 			box(Rect2(x-1,r.position.y,2,r.size.y),INK)
 			box(Rect2(x-1,r.position.y-2,2,2),WEAK)
 
+# Display the actual pair only once the guard has taken the assignment.
+# Use friendly call signs, without exposing any observation or target.
+static func handoff(s,u)->String:
+	for guard in u.people:
+		var task=guard.sense
+		if task.buddy<0 or task.respond_at>s.tick or task.task==Model.Tactics.RESCUE:continue
+		if guard.decision.action!=Model.Orders.Action.ASSIST or not task.holding(s,u,guard):continue
+		for peer in u.people:
+			if peer.identity!=task.buddy or not Pressure.active(peer):continue
+			if task.task==Model.Tactics.CHANGING:return "%s 换弹   %s 掩护"%[Org.call_sign(peer),Org.call_sign(guard)]
+			if task.task==Model.Tactics.PINNED:return "%s 避弹   %s 接替"%[Org.call_sign(peer),Org.call_sign(guard)]
+			if task.task==Model.Tactics.CROSSING:return "%s 换位   %s 掩护"%[Org.call_sign(peer),Org.call_sign(guard)]
+	return ""
+
 func pressure_row(width,person,report):
 	var amount=person.pressure.value if person else report.average
 	var value=person.pressure.reading() if person else roundi(amount)
@@ -540,6 +554,9 @@ func readout():
 		text+="    距展开线 %d 米    目标  %s"%[ceili(u.pos.distance_to(u.dest)),s.site.TARGET]
 	else:
 		text="避弹 %d     隐蔽 %d     掩护 %d     前进 %d"%[u.evading,u.sheltered,u.relay.support_count,maxi(0,u.relay.forward_count-u.relay.settled_count)]
+		var pair=handoff(s,u)
+		if not pair.is_empty():
+			text=pair+"     隐蔽 %d   前进 %d"%[u.sheltered,maxi(0,u.relay.forward_count-u.relay.settled_count)]
 		if is_finite(u.link.gap) and u.alive and not f.vision.enabled:text+="     最近敌距 %.0f"%u.link.gap
 		elif u.alive and s.tick-u.last_shot<24:
 			for m in u.people:

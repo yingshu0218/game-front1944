@@ -211,7 +211,10 @@ func next_place(u):
 func has_cover(s,u)->bool:
 	# Test the element staying behind, not a rifleman about to depart.
 	for guard in u.people:
-		if guard.relay_side!=1-moving_side or not s.Coordination.provides_fire(s,u,guard):continue
+		if guard.relay_side!=1-moving_side:continue
+		var focus=u.mission.plan_state.sector if u.mission.plan_state.active else u.link.other
+		if guard.movement.holds_lane(s,u,guard,focus):return true
+		if not s.Coordination.provides_fire(s,u,guard):continue
 		if u.mission.plan_state.active and not s.Coordination.Support.in_sector(s,u,guard,u.mission.plan_state.sector):continue
 		if not u.link.other.is_finite() or guard.aim_at.distance_to(u.link.other)<=18.:return true
 	return covering_peer(s,u)
@@ -408,9 +411,13 @@ func link_up(s,u,enter:bool,posted=false):
 	# An exposed close approach needs fire on the reported lane. A
 	# distant pair returning to the line can use its own local cover.
 	var crossing=u.mission.plan_state.turning() and u.link.gap<=s.Coordination.BUFFER
+	var lane=u.mission.plan_state.sector if crossing else u.link.other
 	if linking:
 		var covered=covering_peer(s,u)
 		for m in u.people:
+			if not enter and m.relay_role==SUPPORT and m.movement.holds_lane(s,u,m,lane):
+				covered=true
+				break
 			if m.relay_role==SUPPORT and s.Coordination.provides_fire(s,u,m):
 				if crossing and not s.Coordination.Support.in_sector(s,u,m,u.mission.plan_state.sector):continue
 				covered=true
@@ -442,7 +449,8 @@ func link_up(s,u,enter:bool,posted=false):
 		return
 	if t<retry_at or not u.contact or u.alive<2:return
 	var outside=covering_peer(s,u)
-	if not outside and u.aiming==0:return
+	if not outside and u.aiming==0:
+		if enter or not u.people.any(func(m):return m.movement.holds_lane(s,u,m,lane)):return
 	retry_at=t+4
 	var task=u.mission
 	var front=s.Assault.direction(u) if not enter else u.pos.direction_to(task.center)
@@ -456,6 +464,9 @@ func link_up(s,u,enter:bool,posted=false):
 		if s.Coordination.provides_fire(s,u,m):
 			if not crossing or s.Coordination.Support.in_sector(s,u,m,task.plan_state.sector):
 				anchors.append(m)
+		elif not enter and m.movement.holds_lane(s,u,m,lane):
+			anchors.append(m)
+			continue
 		if in_burst(s,m) or m.refill_left or (m.seat>=0 and not m.settled):continue
 		if enter:
 			if task.contains(m.at) or m.at.distance_to(task.center)>task.radius+10.:continue

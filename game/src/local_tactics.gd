@@ -29,6 +29,8 @@ var heard_until:=-1
 var buddy:=-1
 var task:=NONE
 var sector:=Vector2.INF
+var relief_area:=Vector2.INF
+var respond_at:=-1
 var until:=-1
 var next_watch:=-1
 var blocked:=-100
@@ -42,6 +44,8 @@ func clear_assignment():
 	buddy=-1
 	task=NONE
 	sector=Vector2.INF
+	relief_area=Vector2.INF
+	respond_at=-1
 	until=-1
 
 static func patch(p:Vector2)->Vector2:
@@ -208,10 +212,36 @@ func listen(s,m,nearby):
 
 static func request(s,m)->int:
 	if m.hand or m.job or m.aid_call>=0:return RESCUE
-	if m.pressure.pinned or m.avoiding():return PINNED
+	if m.pressure.pinned or m.avoiding() or m.pressure.swept(s,m):return PINNED
 	if m.refill_left>0:return CHANGING
+	# Call for a replacement as the last burst is running out. A
+	# rifleman with a half-used clip on the march never calls a halt.
+	if running_low(s,m):return CHANGING
 	if m.relay_role==s.Relay.TRAVEL or m.spread_until>s.tick or (m.seat>=0 and not m.settled):return CROSSING
 	return NONE
+
+static func running_low(s,m)->bool:
+	if m.fired<0 or m.ammo<=0 or m.refill_left:return false
+	if not m.settled and m.motion.y<.8:return false
+	if m.ammo>mini(4,s.Gear.TRAIN[m.kit]):return false
+	# A bolt cycle can outlast the shout. Call near the next shot
+	# instead of requesting a guard twice during the same cycle.
+	if m.mark>=0 or m.watching>=0:
+		var ready=m.ready if m.sequence_left>0 else m.rest
+		return ready<=s.tick+6 and s.tick-m.fired<=s.Gear.CYCLE[m.kit]+3
+	return s.tick-m.fired<=6
+
+static func readiness(s,m)->float:
+	# Use the existing weapon clock. A rifle cycling its bolt or a gun
+	# down to its last rounds can watch, but prefer a ready substitute.
+	var aimed=m.aim_at.is_finite() and (m.mark>=0 or m.watching>=0)
+	var delay=(m.ready if m.mark>=0 and m.sequence_left>0 else m.rest)-s.tick
+	var score=clampf(m.lift,.0,1.) if aimed else .0
+	if aimed and delay<=4 and m.bolt<0:score+=1.5
+	if s.Relay.in_burst(s,m) and s.tick-m.fired<=2:score+=.75
+	if delay>5:score-=minf(2.,(delay-5)*.22)
+	if m.ammo<=mini(s.Gear.TRAIN[m.kit],4):score-=2.
+	return score
 
 static func can_guard(s,u,m)->bool:
 	if not u.auto or u.waiting or u.aboard or u.retreat>0. or u.entrench>0. or u.order in ["撤回","重整"]:return false
@@ -222,8 +252,11 @@ static func can_guard(s,u,m)->bool:
 	if not s.contact_system.eligible(u,m):return false
 	# A volunteer never stops in an open lane. A prone sentry can watch
 	# from the ground only when already halted with no advance to make.
-	if m.at.distance_squared_to(m.prev)>.0064:return false
-	if m.seat<0:return m.motion.y>.78 and u.path.is_empty() and not s.Default.attacking(u)
+	if m.at.distance_squared_to(m.prev)>.0064 or running_low(s,m):return false
+	if m.seat<0:
+		# A stationary prone support element already has a firing position.
+		# Never recruit a runner or keep him on the ground after the swap.
+		return m.motion.y>.78 and (m.relay_role==s.Relay.SUPPORT or (u.path.is_empty() and not s.Default.attacking(u)))
 	return s.Default.covered(s,m) and not m.parapet.sliding and not m.edge
 
 func holding(s,u,m)->bool:
@@ -237,6 +270,7 @@ static func pair(s,u,requests,taken):
 	var guard=null
 	var partner=null
 	var reason=NONE
+	var requested=Vector2.INF
 	var prior=null
 	for m in u.people:
 		if m.sense.buddy>=0:prior=m
@@ -246,6 +280,7 @@ static func pair(s,u,requests,taken):
 		if not watch.is_finite() or m.at.distance_squared_to(watch)>s.Gear.REACH[m.kit]**2:continue
 		if m.seat>=0 and not s.behavior.faces(m,watch):continue
 		if not s.sight.clear(m.at,watch):continue
+		var prepared=readiness(s,m)
 		for peer in requests:
 			if peer==m or taken.has(peer.identity):continue
 			var d=m.at.distance_squared_to(peer.at)
@@ -257,16 +292,19 @@ static func pair(s,u,requests,taken):
 			if not s.sight.clear(m.at,peer.at):continue
 			var need=request(s,peer)
 			var same=m.sense.buddy==peer.identity
-			var score=[.0,4.,5.,3.,6.][need]-sqrt(d)*.15
+			var score=[.0,4.5,5.,3.,6.][need]-sqrt(d)*.15+prepared
+			if need in [CHANGING,PINNED] and s.Assault.gun(s,peer):score+=2.
+			if danger.is_finite() and watch.distance_squared_to(danger)<=100.:score+=1.5
 			score+=1.35*m.mind.guard_bias
 			if m.decision.gun:score+=.9
 			if m.aim_at.is_finite():score+=1.
-			if same:score+=4.
+			if same:score+=5.
 			if score>best or (score==best and m.identity<guard.identity):
 				best=score
 				guard=m
 				partner=peer
 				reason=need
+				requested=danger
 	if prior and prior!=guard:
 		prior.sense.clear_assignment()
 		prior.sense.next_watch=s.tick+8
@@ -274,9 +312,18 @@ static func pair(s,u,requests,taken):
 		var a=guard.sense
 		# Never keep extending the stop by switching between nearby men.
 		if a.buddy<0:a.until=s.tick+17+guard.identity%6
+		if a.buddy!=partner.identity:
+			a.sector=patch(a.focus(s.tick))
+			# A shouted bearing takes time to reach the guard. Freeze the
+			# patch at the call, without a live reference or a new sighting.
+			a.relief_area=requested
+			a.respond_at=s.tick+2+int(guard.at.distance_to(partner.at)*.23)
+		if a.relief_area.is_finite() and s.tick>=a.respond_at:
+			a.sector=a.relief_area
+			a.relief_area=Vector2.INF
+			guard.next_scan=mini(guard.next_scan,s.tick)
 		a.buddy=partner.identity
 		a.task=reason
-		a.sector=patch(guard.sense.focus(s.tick))
 		taken[partner.identity]=true
 
 # First gather evidence, then listen and volunteer using the same snapshot.

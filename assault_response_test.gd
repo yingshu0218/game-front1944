@@ -50,6 +50,14 @@ func field(team):
 	peers[2].people[1].ammo=5
 	return s
 
+# A request only contains an approximate area. Give the test gunner a
+# real sight picture in his own field of view before reporting a shot.
+func confirm(s,guard,gun,area):
+	gun.heading=gun.at.angle_to_point(area)
+	var tag=s.contact_system.search_patch(s,guard,gun,gun.at,S.Gear.REACH[gun.kit],area,10.)
+	assert(tag>=0)
+	return tag
+
 func calls(team):
 	var s=field(team)
 	var peers=s.groups[team]
@@ -72,7 +80,7 @@ func calls(team):
 	assert(job.receiver==u.id and request.urgency>0.)
 	assert(guard.mission.command.anchor(s,guard))
 	guard.link.hold=true
-	gun.mark=request.contact
+	gun.mark=confirm(s,guard,gun,request.focus)
 	gun.lift=1.
 	gun.fired=s.tick
 	gun.fired_at=request.focus+Vector2(0.,35.)
@@ -114,7 +122,7 @@ func detour():
 	friend.fired=s.tick
 	friend.aim_at=req.focus
 	friend.fired_at=req.focus
-	friend.mark=req.contact
+	friend.mark=confirm(s,peers[1],friend,req.focus)
 	friend.lift=1.
 	req.supported=s.tick
 	assert(plan.redirect(s,u,peers))
@@ -145,7 +153,7 @@ func transfer():
 	gun.aim_at=need.focus
 	gun.fired_at=need.focus
 	gun.fired=s.tick
-	gun.mark=need.contact
+	gun.mark=confirm(s,guard,gun,need.focus)
 	gun.lift=1.
 	assert(Aid.cover(s,guard,peers))
 	assert(need.renewals==1 and not cmd.anchor(s,u))

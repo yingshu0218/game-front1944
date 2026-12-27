@@ -27,17 +27,17 @@ func collect(s,first:int):
 		if a.distance_squared_to(b)<.25:continue
 		# Use the same game clock as the streak. A remote landing can take
 		# one extra simulation step. Queue positions, never a target ID.
-		var cue=[a,b,e[3],hit.w==Landing.WALL]
+		var cue=[a,b,e[3],hit.w==Landing.WALL,hit.y]
 		if a.distance_squared_to(b)>2500.:later.append(cue)
 		else:pending.append(cue)
 
 func begin(s):
 	for cue in pending:
-		notice(s,cue[0],cue[1],cue[2],cue[3])
+		notice(s,cue[0],cue[1],cue[2],cue[3],cue[4])
 	pending=later
 	later=[]
 
-func notice(s,a:Vector2,b:Vector2,team:int,wall:bool):
+func notice(s,a:Vector2,b:Vector2,team:int,wall:bool,height:float=INF):
 	var v=b-a
 	var length2=v.length_squared()
 	if length2<.25:return
@@ -65,6 +65,8 @@ func notice(s,a:Vector2,b:Vector2,team:int,wall:bool):
 			if beside:landings+=1
 			else:close_passes+=1
 			m.pressure.incoming(s,u,m,a,amount)
+			if wall and beside and m.pressure.on_parapet(s,m,a,b,height):
+				m.pressure.rattle(s,m,a)
 			# Several cues in one step supply one impulse, not a sequence
 			# of restarts. Keep the direction of the strongest cue.
 			if amount>m.near_peak:
@@ -107,7 +109,7 @@ static func under_cover(s,u,m)->bool:
 	if not s.behavior.faces(m,m.near_from):return false
 	var t=s.tick
 	var hidden=t<m.hide_until
-	var pressure=m.pressure.pinned or m.near_peak>.84*m.nerve or m.near_load>.82*m.nerve
+	var pressure=m.pressure.pinned or m.pressure.swept(s,m) or m.near_peak>.84*m.nerve or m.near_load>.82*m.nerve
 	if pressure or hidden:
 		var gap=6+(m.identity*7+int(m.nerve*19.))%5+roundi(3.*m.near_load/m.nerve)
 		m.hide_until=maxi(m.hide_until,t+gap)

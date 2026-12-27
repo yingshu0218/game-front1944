@@ -17,14 +17,15 @@ func isolate(s,team:int,p:Vector2):
 	s.contact_system.prepare(s)
 	return u
 
-func decisions():
+func decisions(team):
 	var s=Sim.new()
 	s.tick=50
-	var a=isolate(s,0,Vector2(-12,-96))
-	var b=isolate(s,1,Vector2(12,-96))
+	var a=isolate(s,team,Vector2(-12,-96))
+	var b=isolate(s,1-team,Vector2(12,-96))
 	var m=a.people[0]
 	var ally=a.people[1]
 	var enemy=b.people[0]
+	m.heading=m.at.angle_to_point(enemy.at)
 	var g=s.grenades
 	Sim.Coordination.survey(s)
 	assert(m.rival==enemy.identity and m.grenades==2)
@@ -55,9 +56,9 @@ func decisions():
 	var stock=m.ammo
 	s.contact_system.advance(s,a)
 	assert(m.fired!=s.tick and m.ammo==stock)
-	assert(Sim.Formation.apply(s,0,[m.identity],Sim.Formation.SEPARATE).size()==1)
+	assert(Sim.Formation.apply(s,team,[m.identity],Sim.Formation.SEPARATE).size()==1)
 	assert(m.grenades==1 and g.live[0].position==pos)
-	assert(Sim.Formation.apply(s,0,[m.identity],Sim.Formation.RETURN).size()==1)
+	assert(Sim.Formation.apply(s,team,[m.identity],Sim.Formation.RETURN).size()==1)
 	assert(m.grenades==1)
 	m.lost=true
 	enemy.at=Vector2(40,-96)
@@ -75,7 +76,7 @@ func decisions():
 	assert(m.cast!=null)
 	s.tick+=Bomb.WINDUP
 	g.wind(s,a,m)
-	assert(g.thrown==[2,0] and m.grenades==0)
+	assert(g.thrown[team]==2 and g.thrown[1-team]==0 and m.grenades==0)
 	g.live.clear()
 	s.tick+=220
 	g.consider(s,a,m)
@@ -130,9 +131,9 @@ func surfaces():
 	assert(s.events.back()[0]=="blast" and s.events.back()[4]==3)
 	print("Wall rebound, clear arc, house block, exposed vs cover, friendly effects PASS")
 
-func encounter():
+func encounter(seed_value:int)->bool:
 	var s=Sim.new()
-	s.start()
+	s.start(seed_value)
 	var stock={}
 	for u in s.units:
 		for m in u.people:
@@ -161,16 +162,23 @@ func encounter():
 				if m.cast:assert(m.fired!=s.tick and m.grenades>0 and not m.refilling)
 		s.events.clear()
 		if s.winner>=0 or (landed>=7 and s.grenades.thrown.min()>0):break
-	assert(s.grenades.thrown.min()>0 and saw_warning and landed>=2)
+	assert(saw_warning and landed>=2)
 	assert(landed+s.grenades.live.size()==s.grenades.thrown[0]+s.grenades.thrown[1])
-	print("Unscripted encounter. Throws ",s.grenades.thrown," bursts ",landed," PASS")
+	print("Unscripted encounter ",seed_value," throws ",s.grenades.thrown," bursts ",landed," PASS")
+	return s.grenades.thrown.min()>0
 
 func _initialize():
 	for kit in Org.BAG:
 		assert(Sim.Contact.hit_score(kit,.85,10.)>Sim.Contact.hit_score(kit,.85,23.))
 		assert(Sim.Contact.hit_score(kit,.85,23.)>Sim.Contact.hit_score(kit,.85,58.))
 		assert(Sim.Contact.contact_loss(kit,10.,.9,.45)>Sim.Contact.contact_loss(kit,46.,.9,.45))
-	decisions()
+	for team in 2:decisions(team)
 	surfaces()
-	encounter()
+	# A casualty during windup can legitimately prevent a whole side
+	# from throwing in one battle. Require a real two-sided exchange
+	# in this series as well as checking every fuse and inventory above.
+	var exchanged=false
+	for seed_value in [194407,194408,194409]:
+		if encounter(seed_value):exchanged=true
+	assert(exchanged)
 	quit()

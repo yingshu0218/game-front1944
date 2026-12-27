@@ -282,7 +282,14 @@ static func low_pose(s,u,m,_index):
 	elif t>=m.rest_until and m.expose_at==0:
 		m.expose_at=t
 		m.next_scan=mini(m.next_scan,t+3)
-	m.rise=move_toward(m.rise,1. if m.expose_at>0 else .0,.205*m.stamina if m.expose_at>0 else .29)
+	# Tuck quickly on a second impact. Ease back into the sight picture
+	# after a sustained burst without replaying the flinch on every hit.
+	var pace=.205*m.stamina if m.expose_at>0 else .29
+	if m.pressure.swept(s,m):
+		pace=.42
+	elif m.expose_at>0 and m.pressure.struck_seat==m.seat and m.pressure.run>=2 and t-m.pressure.struck<=38:
+		pace*=.68+.32*smoothstep(.15,.85,m.rise)
+	m.rise=move_toward(m.rise,1. if m.expose_at>0 else .0,pace)
 	if m.barrier==2:
 		var sign0=m.parapet.shoulder(s,u,m)
 		m.peek=lerpf(m.was_peek,.79*sign0*m.rise,.54)

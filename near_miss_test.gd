@@ -132,8 +132,11 @@ func shelter():
 	advance(s,3)
 	assert(m.evade==R.HIDE and m.seat==slot and m.motion.x>.68)
 	advance(s,20)
-	assert(m.evade==R.CLEAR and m.at.x>goal.x+1.)
+	assert(m.evade==R.CLEAR and m.seat!=slot and m.at.x>goal.x)
 	assert(not b.taken.has(slot) and b.taken.has(occupied))
+	# Releasing the post and accelerating out of the crouch are separate.
+	advance(s,5)
+	assert(m.evade==R.CLEAR and m.at.x>goal.x+1.)
 	print("Only reachable, sheltered and vacant slots, then rejoin PASS")
 
 func choices():
