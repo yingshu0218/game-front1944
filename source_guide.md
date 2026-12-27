@@ -523,3 +523,9 @@ done
 - `near_miss.gd` 与 `suppression.gd` 根据真实弹着点、高度和墙体朝向识别同一掩体上的密集来弹。单次压力仍受上限约束。额外压制不造成伤害。`cover_corner.gd` 控制缩身和恢复抬枪的速度。
 - `individual_move.gd` 和 `squad_relay.gd` 允许在目标刚缩回去时短暂沿用掩护。出发前检查射手的动作、视野、枪口和友军路线。`behavior.gd` 在这段时间内允许一名步枪手从有掩护的位置向较远的空闲掩体转移，保留原有路径和停进距离检查。
 - 在仓库根目录运行 `godot --headless --path game --script "$PWD/infantry_support_test.gd"`。覆盖两军接替选择、通报延迟、遮挡、弹药、禁止盲目续射、短时警戒和压制恢复。地图和武器参数沿用上一版。
+
+## 0.107.0 步兵抵肩与枪口高度
+
+- `shot_pose.gd` 的 `depth(m,a)` 把行进、下蹲、跪姿、卧姿和墙顶高度合成当前射击高度。`ranks.gd` 用插值后的姿势显示瞄准。`contact.gd` 用开火时的姿势检查遮挡和友军，弹道、枪口焰和后坐共用该次射击的枪口位置。
+- `locomotion.gdshaderinc` 解码枪口与瞄准方向。`handling.gdshaderinc` 按枪托长度反推右肩的抵肩点，在求解腿部前同步移动骨盆和胸廓。左手在前臂可及范围内沿护木滑动，受墙面约束。近景和远景都从同一套数据求解。`rest_pose.gdshaderinc` 控制后脚支点与膝盖高度。
+- 运行 `godot --headless --path game --script "$PWD/firing_pose_test.gd"` 检查两军八种枪械的姿势过渡、射线遮挡、开火时的实际枪口与画面位置。再运行 `muzzle_test.gd` 检查两档武器模型。实机中可以暂停后用单步检查射击和拉栓过程。

@@ -183,11 +183,13 @@ func pose(m,a:float)->Vector4:
 	p.z*=1.-amount
 	return p
 
-func depth(m)->float:
-	var p=pose(m,1.)
+func depth(m,a:float=1.)->float:
+	var p=pose(m,a)
+	var b=old_high.lerp(high,a)
+	var c=old_low.lerp(low,a)
 	var d=lerpf(p.x,2.58,p.y)
-	d+=.33*high.z+.11*high.y+.2*low.y
-	return lerpf(d,(1.72-level-.062)/.48,low.x)
+	d+=.33*b.z+.11*b.y+.2*c.y
+	return lerpf(d,(1.72-lerpf(old_level,level,a)-.062)/.48,c.x)
 
 func write(pixels,w,m,a:float):
 	var b=old_high.lerp(high,a)

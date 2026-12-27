@@ -1502,11 +1502,8 @@ func step():
 					pitch=clampf(atan2(height,maxf(1.,m.at.distance_to(target))),-.32,.32)
 				# Follow the shooter's own sightline through the whole burst.
 				m.sight_pitch=move_toward(m.sight_pitch,pitch,.062)
-	for j in range(first_event,events.size()):
-		var event=events[j]
-		if event[0]!="shot":continue
-		var m=contact_system.actors[event[9]]
-		event[4]=m.action.depth(m)
+	# The shot already carries the pose used to launch its projectile.
+	# Sampling a new stance above must not rewrite that instant.
 	reflex.collect(self,first_event)
 	refresh_numbers()
 	capture()

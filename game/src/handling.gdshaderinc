@@ -18,19 +18,63 @@ float barrel_rise(vec3 impulse,float kit,float supported,float cycle) {
 	float gain=belt_fed(kit)?.61:((kit==3.||kit==6.)?.83:1.);
 	return arc*gain*(1.-.67*supported);
 }
-// The procedural meshes put the origin at the trigger, not the butt.
-// Rotate about the butt with a free rifle, about the rest when braced.
+// Geometry in character space. The butt plate runs down from the
+// comb. Its centre sits in the pocket inside the right deltoid.
+float stock_length(float kit) {
+	if(kit==1.)return .34;
+	if(kit==2.)return .258;
+	if(kit==3.)return .253;
+	if(kit==5.)return .336;
+	if(kit==6.)return .277;
+	if(kit==7.)return .31;
+	return .32;
+}
+vec3 stock_vector(float kit) {
+	return vec3(stock_length(kit),kit<2.?.045:.056,0.);
+}
 vec3 stock_seat(mat3 gun,mat3 facing,float kit,float supported) {
-	float length0=.32;
-	if(kit==1.)length0=.34;
-	if(kit==2.)length0=.258;
-	if(kit==3.)length0=.253;
-	if(kit==5.)length0=.336;
-	if(kit==6.)length0=.277;
-	if(kit==7.)length0=.31;
-	vec3 diff=facing*vec3(-.317,-.058,0.)-gun*vec3(-length0,-.058,0.);
+	vec3 diff=gun*vec3(stock_length(kit),.058,.0)-facing*vec3(.317,.058,.0);
 	diff.y*=1.-supported;
 	return diff*smoothstep(.975,.996,dot(facing[0],gun[0]));
+}
+
+// Turn the right shoulder back before the butt comes up. On the
+// ground the pocket moves with the shoulder instead of the breast.
+vec3 shoulder_pocket(float ground) {
+	return mix(vec3(.114,.539,.158),vec3(-.009,.534,.151),ground);
+}
+void mount_chest(inout float bow,inout float yaw,float weight,float rest,
+		float ground,float side,float style,float top) {
+	yaw+=weight*(.171+.044*style)*(1.-ground);
+	bow+=weight*rest*(.124+.044*smoothstep(.98,1.33,top));
+	// A rolled prone shot still has one elbow on the ground. Lower
+	// the chest as the forward shoulder comes down, not the reverse.
+	bow=mix(bow,-1.32-.146*side,weight*ground);
+}
+vec3 elbow_plane(vec3 pole,float right,float weight,float ground,float style) {
+	vec3 tucked=mix(vec3(-.13,-1.,-.19),vec3(-.47,-1.,.39+.24*style),right);
+	return mix(pole,tucked,weight*(1.-ground));
+}
+// Work backwards from the projectile socket. Move the pelvis between
+// planted feet before solving either leg. Recoil travels into the
+// shoulder, not down into the heels. A lost target grants no new aim.
+vec3 seat_shoulder(vec4 line,vec4 tip,mat3 chest,float kit,vec3 torso,
+		float mount,float rest,float ground,float moving,float lean_side,float recoil) {
+	if(mount<.001)return vec3(0.);
+	vec3 shoulder=torso+chest*shoulder_pocket(ground);
+	vec3 stock=stock_vector(kit);
+	vec3 anchor=vec3(.351+.498*ground-stock.x,shoulder.y,.114+lean_side);
+	if(line.w>.001) {
+		vec3 up=normalize(vec3(0.,1.,0.)-line.y*line.xyz);
+		vec3 butt=tip.xyz-line.xyz*(tip.w+stock.x)-up*(sight_offset(kit)+stock.y);
+		anchor=mix(anchor,butt,smoothstep(.0,.52,line.w));
+	}
+	vec3 lo=vec3(-mix(.245,.37,rest),-.135,-.127);
+	vec3 hi=vec3(.17,.138,.124);
+	vec3 shift=clamp(anchor-shoulder,lo,hi);
+	shift.y=mix(shift.y,clamp(shift.y,-.031,.009),ground);
+	shift.x-=.009*recoil;
+	return shift*mount*(1.-.48*moving);
 }
 // Empty-magazine loads only. Grasp, pull, return and release use the
 // interpolated reload counter, so a pause freezes hand and metal together.
@@ -205,6 +249,24 @@ vec3 plant_grip(vec3 hand,vec4 contact) {
 	point.y+=.047*lift;
 	point.z-=.084*lift;
 	return point;
+}
+// The left hand can slide along the wood. Select a reachable point
+// after the final gun transform, leaving room for a bent elbow.
+vec3 fore_end(vec3 socket,vec3 shoulder,vec3 trigger,mat3 gun,float kit,
+		float mount,vec2 scale,vec3 lip,vec4 edge) {
+	if(kit>2. || mount<.001)return socket;
+	vec3 relative=transpose(gun)*(shoulder-trigger);
+	float side=length(relative.yz-socket.yz);
+	float reach=relative.x+sqrt(max(.0,.573*.573-side*side));
+	float x=min(socket.x,reach);
+	if(edge.w>.01 && lip.x>.01) {
+		vec2 face=wall_inward(lip);
+		float gap=edge.x*(255./127.)/scale.x-dot(trigger.xz,face);
+		float limit=(gap-.082)/max(.46,dot(gun[0].xz,face));
+		x=mix(x,min(x,limit),edge.w);
+	}
+	socket.x=mix(socket.x,max(.125,x),mount);
+	return socket;
 }
 // The forearm stays outside a magazine. Once a belt-fed gun is actually
 // resting on the parapet, the support hand can come back under the butt.

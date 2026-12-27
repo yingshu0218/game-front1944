@@ -545,14 +545,21 @@ void vertex(){
 	yaw*=1.-.94*(haul+trail_body);
 	tilt_body*=1.-.86*(haul+trail_body);
 	carry_shoulders(torso_angle,yaw,tilt_body,held_carry,burden,travel,phase,forward);
+	vec4 bore_tip;
+	vec4 bore=bore_line(pose_palette,row,bore_tip);
+	float mount=smoothstep(.34,.91,ready)*(1.-unavailable)*(1.-handling);
+	mount_chest(torso_angle,yaw,mount,resting,prone,on_side,seed,top);
 	float shoulder_turn=yaw*spine_alignment(align_body,prone,down,work,jump);
-	mat3 chest=twist(yaw-shoulder_turn)*roll(tilt_body)*pitch(torso_angle)*twist(shoulder_turn+.98*on_side);
+	mat3 chest=twist(yaw-shoulder_turn)*roll(tilt_body)*pitch(torso_angle)*twist(shoulder_turn+(.98-.49*mount)*on_side);
 	// The point of support is read from the finite wall cap. Carry the
 	// torso and both hands as one frame, then solve the legs to the floor.
 	float cap_hip=(top+.087)/scale_y-(chest*vec3(.0,.516,.193)).y-.091;
 	hip.y=mix(hip.y,clamp(cap_hip,.379,.932),resting);
 	vec3 center=hip+vec3(-.013*accent*(1.-prone),breathing*.62+.004*shallow+.014*side_roll,.004*poise);
 	center+=vec3(.043*poised,-.026*abs(edge_roll),.068*edge_roll);
+	vec3 shift_mount=seat_shoulder(bore,bore_tip,chest,profile,center,mount,resting,prone,travel,.068*edge_roll,kick);
+	hip+=shift_mount;
+	center+=shift_mount;
 	vec3 waist=vec3(0.,.917,0.);
 	// A shared animation frame for the head, hands and rigid accessory.
 	// Keep it in character space. Recover from a turn over the last part
@@ -570,6 +577,8 @@ void vertex(){
 	focus_at+=vec3(-.029,.005,-.036)*rolling_shot;
 	focus_at.y=mix(focus_at.y,(top+.087)/scale_y+.003*echo,resting);
 	focus_at+=vec3(-.041,.081,-.027)*laying;
+	vec3 fitted=center+chest*shoulder_pocket(prone)+axis_frame*stock_vector(profile);
+	focus_at=mix(focus_at,fitted,mount);
 	float seat=sin(PI*smoothstep(.48,1.,ready));
 	if(limb>.5 && limb<3.5){
 		// During support the ankle travels backwards at the same speed as the
@@ -860,12 +869,16 @@ void vertex(){
 		// inheriting the rapid motion of the hands or the sway of a backpack.
 		vec3 anchor=center+chest*(base-waist);
 		vec3 pin=focus_at+axis_frame*vec3(-.202+.014*seed-.033*cycle_lean+.018*prone,-.017+.032*cycle_lean-.009*accent,-.085+.006*seed-.012*cycle_lean);
+		vec3 comb=focus_at+axis_frame*vec3(.142-stock_length(profile)-.042*cycle_lean,
+			-.018+.042*cycle_lean,-.088-.012*cycle_lean);
+		pin=mix(pin,comb,mount);
 		float connect=smoothstep(.205,.959,ready)*(1.-smoothstep(.0,.40,fall));
 		pin+=vec3(-.039,.026,-.014)*laying+vec3(.016,-.012,.014)*bearing;
 		anchor=mix(anchor,pin,connect)+vec3(.012,.014,.006)*seat;
 		mat3 intent=twist(target_yaw+axial_sway+face_advance+.61*glance_turn)*
 			pitch(-.054+.005*pant+.018*accent+.045*cycle_lean-.029*seat-.145*reflex-.139*reflect)*
 			roll(.012+.022*seed+.084*tilt_body-.023*cycle_lean);
+		intent=intent*pitch(-.125*mount)*roll(.145*mount);
 		float locked=attentive*(1.-smoothstep(.01,.65,work))*(1.-handling);
 		anchor.y-=.036*stillness;
 		vec3 socket_pos=head_socket(center,chest,anchor);
@@ -936,9 +949,9 @@ void vertex(){
 		turn_prop+=slip.y;
 		holder.y+=slip.x*(.45-.37*prone);
 		mat3 prop=twist(turn_prop)*pitch(incline-.039*lift_arc+.007*seat)*roll(.285*on_side+loading.z*handling+gun_cant*(1.-aim));
-		holder+=stock_seat(prop,axis_frame,profile,bearing)*settled*(1.-unavailable)*(1.-handling)*(1.-on_side);
+		holder+=stock_seat(prop,axis_frame,profile,bearing)*settled*(1.-mount)*(1.-unavailable)*(1.-handling)*(1.-on_side);
 		rest_gun(holder,prop,profile,top,metric,lip,ledge,bearing*aim*free_grip);
-		seat_bore(pose_palette,row,profile,holder,prop);
+		seat_bore(bore,bore_tip,profile,holder,prop);
 		vec3 tool=hip+vec3(.552+.081*labor,-.086-.118*labor,-.055);
 		mat3 tool_rot=pitch(.42+.345*cos(t*4.7));
 		if(limb<5.5){
@@ -950,6 +963,7 @@ void vertex(){
 			clavicle+=vec3(-.013*accent,.006*echo,.003*side*poise);
 			clavicle+=lead*vec3(-.014*kick-.011*echo-.029*bolt.y,.009*echo+.022*cycle_lean,.013*cycle_lean);
 			shoulder+=axis_frame*clavicle*align_body*(1.-.68*prone);
+			shoulder+=axis_frame*mix(vec3(.043,.008,.013),vec3(.017,-.022,.0),lead)*mount;
 			float palm_lock=join_pose*(1.-work);
 			float bulky=family==HEAVY_MG?1.:0.;
 			vec3 offset_a=vec3(.276+.042*seed+.024*heft-.072*short_form-.064*prone,-.053-.009*heft,-.021);
@@ -969,6 +983,7 @@ void vertex(){
 			vec3 socket=mix(rest,mix(offset_a,offset_b,lead),palm_lock);
 			socket=grip_site(socket,profile,lead,pocket);
 			socket=carry_socket(socket,profile,lead,held_carry);
+			if(lead<.5)socket=fore_end(socket,shoulder,holder,prop,profile,mount,metric,lip,ledge);
 			vec3 hand=prop*socket+holder;
 			if(!medic)palm_lock=max(palm_lock,max(.84*sprint,brace_arm*lead)*(1.-throwing));
 			palm_lock=max(palm_lock,carry_amount(held_carry));
@@ -1118,13 +1133,14 @@ void vertex(){
 			tucked+=lead*(vec3(-.26,.24,.29)*bolt.x+vec3(-.42,.235,.19)*bolt.y);
 			tucked+=vec3(.068*accent,.029*pant,-.043*accent*side);
 			tucked+=vec3(-.088,.023,.163*side)*lift_arc;
+			tucked=elbow_plane(tucked,lead,mount*(1.-bolt_hold),prone,seed);
 			pole=mix(pole,axis_frame*tucked,align_body);
 			pole=mix(pole,vec3(-.68,-.97,side*.18),.73*close_in);
 			pole+=vec3(.209,-.187,-.148*side)*over_wall*lead;
 			pole+=vec3(.133,-.19,.31*side)*squat;
 			pole+=vec3(.112,.23,.49*side)*lunge;
 			pole.z+=.52*side*on_side;
-			pole+=mix(vec3(.22,-.13,-.091),vec3(-.12,.13,.24),lead)*bearing;
+			pole+=mix(vec3(.22,-.13,-.091),vec3(-.12,.13,.24),lead)*bearing*(1.-.83*mount);
 			pole+=vec3(-.15,.18,-.06)*laying*(1.-lead);
 			pole=mix(pole,vec3(-.433,.037,-.58),plant_hand);
 			pole=mix(pole,vec3(-1.,-.251,.786*side),let_go);
@@ -1175,7 +1191,7 @@ void vertex(){
 			// A planted sleeve follows the floor, without dragging the wrist
 			// with it. Limit the correction to the soft part of the mesh.
 			float contact_weight=smoothstep(.78,.996,prone_input)*palm_lock*(1.-lift_arc);
-			elbow.y-=min(.046,max(0.,elbow.y-.087))*contact_weight;
+			elbow.y-=min(.064,max(0.,elbow.y-.087))*contact_weight;
 			elbow.y=max(.081,elbow.y);
 			// A planted elbow travels backward as the shoulder moves over it.
 			vec3 on_ground=vec3(crawl_hand.x-.275,.095+.156*folded_arm,.328*side);

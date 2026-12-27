@@ -593,7 +593,9 @@ func advance(s,u):
 		# Before spending ammunition, check the muzzle and the visible
 		# part of the target from the current pose. A blocked shooter
 		# can pick another opponent without ending weapon recovery.
-		var pose=lerpf(m.motion.x,2.58,m.motion.y)
+		# The gait alone can be upright while the firing pose already
+		# has both knees down. Use the blended pose for the actual shot.
+		var pose=m.action.depth(m)
 		var tip=Landing.muzzle(s,m,origin,dist,pose)
 		var target=actors[m.mark]
 		var height=1.04 if m.pressing else target_height(m.mark)

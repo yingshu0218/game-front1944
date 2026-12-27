@@ -29,7 +29,7 @@ vec3 wall_yaw(vec3 p,float a) {
 // Anchor the rear boot at its toe. The heel can rise under a crouching
 // soldier without either foot following changes in parapet height.
 float rear_angle(float hip_y,float style) {
-	return -(1.07+.13*style)*(1.-smoothstep(.57,.825+.082*style,hip_y));
+	return -(.91+.11*style)*(1.-smoothstep(.61,.855+.064*style,hip_y));
 }
 float shuffle_lift(float channel,float rear) {
 	float turn=(channel*255.-127.)/127.;
@@ -39,7 +39,7 @@ vec3 cover_foot(float side,float style,vec3 sole,float angle) {
 	float spread=.315+.05*style;
 	// Set the trailing foot farther back before lifting the heel. Rotating
 	// the toe (.204,-.102) around the ankle must leave its contact fixed.
-	vec3 pose=vec3(mix(spread,-.49-.026*style,sole.y),.108,(.242-.046*style)*side);
+	vec3 pose=vec3(mix(spread,-.55-.026*style,sole.y),.105,(.242-.046*style)*side);
 	vec2 pivot=vec2(.204*(1.-cos(angle))-.102*sin(angle),.102*(cos(angle)-1.)-.204*sin(angle));
 	pose+=wall_yaw(vec3(pivot,.0),.169*side);
 	return wall_yaw(pose,sole.z);
@@ -49,7 +49,7 @@ vec3 cover_foot(float side,float style,vec3 sole,float angle) {
 vec3 rear_knee(vec3 foot,float hip_y,float side,float yaw,float shuffle) {
 	// The cloth extends below the hinge. Leave the knee on its contact
 	// patch through breathing and kick, lift only when the hips rise.
-	float pad=.068+smoothstep(.607,.79,hip_y)*max(.0,hip_y-.49)+.028*shuffle;
+	float pad=.068+smoothstep(.651,.803,hip_y)*max(.0,hip_y-.49)+.028*shuffle;
 	float dy=pad-foot.y;
 	vec3 shin=vec3(sqrt(max(.005,.398*.398-dy*dy)),dy,-.022*side);
 	return foot+wall_yaw(shin,yaw);

@@ -319,7 +319,7 @@ static func write_bore(pixels:PackedByteArray,w:int,sim,m,p:Vector2,angle:float,
 		var origin=sim.behavior.Corner.origin(sim,m)
 		target=m.aim_at
 		var dist=origin.distance_to(target)
-		var pose=lerpf(m.motion.x,2.58,m.motion.y)
+		var pose=m.action.depth(m,alpha)
 		tip=Landing.muzzle(sim,m,origin,dist,pose)
 		pitch=Landing.incline(sim,m,dist)
 	var local=(Vector2(tip.x,tip.z)-p).rotated(-angle)/width
