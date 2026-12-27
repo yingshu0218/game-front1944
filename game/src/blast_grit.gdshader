@@ -22,7 +22,12 @@ void vertex() {
 	float hot = smoothstep(.74,.96,COLOR.g)*(1.-smoothstep(.12,.52,age));
 	vec3 dirt = mix(vec3(.059,.038,.021),vec3(.48,.4,.31),COLOR.b);
 	float opacity = (.64+.36*COLOR.r)*(1.-smoothstep(.25,.69,age));
-	grain = vec4(mix(dirt,vec3(1.,.59,.21),hot), opacity);
+	vec3 hue = mix(dirt,vec3(1.,.59,.21),hot);
+	if(INSTANCE_CUSTOM.w>.5) {
+		hue = mix(vec3(.66,.78,.85),vec3(1.),COLOR.b);
+		opacity = (.71+.29*COLOR.r)*(1.-smoothstep(.24,1.1,age));
+	}
+	grain = vec4(hue, opacity);
 }
 void fragment() {
 	ALBEDO = grain.rgb;

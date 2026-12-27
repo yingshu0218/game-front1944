@@ -62,12 +62,17 @@ func run():
 		s.tick+=1
 		s.support.advance(s)
 	f.sync(.5)
-	assert(fx.lights.visible_instance_count==0 and fx.clouds.visible_instance_count>0)
+	assert(fx.lights.visible_instance_count==0 and f.haze.mist.visible_instance_count>0)
 	for i in 40:
 		s.tick+=1
 		s.support.advance(s)
 	f.sync(.0)
 	assert(fx.impulses.is_empty() and fx.clouds.visible_instance_count==0 and s.sight.smoke.is_empty())
+	assert(not s.air.plumes.is_empty() and f.haze.mist.visible_instance_count>0)
+	s.tick+=30
+	s.support.advance(s)
+	f.sync(.0)
+	assert(s.air.plumes.is_empty() and f.haze.mist.visible_instance_count==0)
 	print("Visibility, elevation, pause, detail levels and dissipating smoke PASS")
 	# A long engine frame can deliver more than one tick at once.
 	for i in 19:
@@ -81,6 +86,8 @@ func run():
 	game.handle("home")
 	game.handle("yes")
 	game.handle("reinforce")
+	game.silence()
+	await create_timer(.33).timeout
 	game.handle("play")
 	game.handle("pause")
 	s=game.s
@@ -95,9 +102,10 @@ func run():
 	assert(fx.impulses.front().kind==fx.GRENADE and is_equal_approx(f.stains.back().position.y,floor_y+.041))
 	game.handle("restart")
 	game.handle("yes")
-	assert(fx.impulses.is_empty() and fx.lights.visible_instance_count==0)
+	assert(fx.impulses.is_empty() and fx.lights.visible_instance_count==0 and f.haze.mist.visible_instance_count==0)
 	print("Burst capacity, perspective change, infantry-only grenade and restart PASS")
 	game.silence()
+	await create_timer(.34).timeout
 	game.queue_free()
 	await process_frame
 	await create_timer(.4).timeout

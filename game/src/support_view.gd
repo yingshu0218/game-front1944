@@ -9,8 +9,6 @@ const OLIVE=Color("656137")
 const BRASS=Color("bb8c45")
 var fleet=Fleet.new()
 var mounts=[]
-var smoke=MultiMesh.new()
-var gas=ShaderMaterial.new()
 var box=BoxMesh.new().get_mesh_arrays()
 var gear=StandardMaterial3D.new()
 
@@ -20,21 +18,6 @@ func _ready():
 	gear.vertex_color_use_as_albedo=true
 	gear.vertex_color_is_srgb=true
 	gear.roughness=.82
-	gas.shader=preload("res://src/blast_smoke.gdshader")
-	gas.set_shader_parameter("noise_map",preload("res://assets/mottle.png"))
-	var batch=MultiMeshInstance3D.new()
-	smoke.mesh=QuadMesh.new()
-	smoke.mesh.size=Vector2.ONE
-	smoke.transform_format=MultiMesh.TRANSFORM_3D
-	smoke.use_custom_data=true
-	smoke.use_colors=true
-	smoke.instance_count=320
-	smoke.visible_instance_count=0
-	smoke.custom_aabb=AABB(Vector3(-160,-6,-110),Vector3(320,58,220))
-	batch.multimesh=smoke
-	batch.material_override=gas
-	batch.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(batch)
 
 func tube(tool,a:Vector3,b:Vector3,r:float,col:Color):
 	var d=b-a
@@ -102,7 +85,6 @@ func clear_tracks():
 func deploy(view,s):
 	for node in mounts:node.queue_free()
 	mounts.clear()
-	smoke.visible_instance_count=0
 	fleet.reset()
 	fleet.set_season(view.season.winter)
 	for rig in fleet.rigs:
@@ -110,20 +92,12 @@ func deploy(view,s):
 	if s.support:
 		for c in s.support.posts:mount(c)
 
-func puff(p:Vector3,w:float,h:float,col:Color,seed0:float,age:float,heat=.0):
-	var n=smoke.visible_instance_count
-	if n>=smoke.instance_count or col.a<.012:return
-	smoke.set_instance_transform(n,Transform3D(Basis.IDENTITY.scaled(Vector3(w,h,1.)),p))
-	smoke.set_instance_color(n,col)
-	smoke.set_instance_custom_data(n,Color(seed0,age,heat,0.))
-	smoke.visible_instance_count=n+1
-
 func event(view,e):
 	var p:Vector2=e[1]
 	if e[0]=="vehicle_shot" and e[7]=="mount":
 		if view.vision.visible_at(view.model,e[2]):view.bursts.remember(view,e,false)
 		return
-	if e[0]=="tank_bloom":view.blasts.erupt(view,p,e[7],e[6],e[5])
+	if e[0]=="tank_bloom":view.blasts.erupt(view,p,e[7],e[6],e[5],e[8] if e.size()>8 else -1)
 	if p.distance_to(view.focus)>view.zoom*1.48+5.:return
 	if e[0]=="vehicle_shot":
 		var origin=view.point(p,e[9])
@@ -132,9 +106,6 @@ func event(view,e):
 		view.skies.flash(p,.51)
 		view.puff(origin+axis*.47,axis*5.,size,.14,Color("fff2cb"))
 		view.puff(origin+axis*.77,axis*7.,size*1.69,.21,Color("ff9c3cbe"))
-		for i in 5:
-			var off=Vector3(sin(i*4.),.6+.37*i,cos(i*4.))
-			view.puff(origin,(axis*(2.+.95*i)+off)*.81,size*(.67+.18*i),1.44+i*.19,Color("bcb09998"))
 	elif e[0]=="breach":
 		# Breaches throw material out along the wall without adding a
 		# separate fireball to every broken section.
@@ -143,7 +114,7 @@ func event(view,e):
 			view.aftermath.scatter(at,false,view.season.winter,view.lite)
 			view.puff(at,Vector3(.58,1.37,offset*.52),2.53,1.24,Color("99846ab0"))
 	else:
-		if e[7]-view.model.site.ground(p)<1.5:
+		if e[7]-view.model.site.ground(p)<1.5 and (e.size()<9 or e[8]!=view.model.air.Surface.SURF):
 			var mark=view.create_sprite(view.earth_mesh,Arms.p3(view.model,p,.042),Color("281c14dd"))
 			mark.rotation.x=-PI*.5
 			mark.scale=Vector3.ONE*(6.8 if e[2] else 5.3)
@@ -176,21 +147,13 @@ func vehicle(view,s,v,alpha,clock):
 	if not r.last.is_finite():
 		r.last=p
 		r.track_angle=turn
-	var exhaust=Arms.p3(s,p-Vector2.from_angle(turn)*2.35,1.36)
 	if v.hp<=.0:
-		view.blasts.wreck(exhaust,(clock-v.destroyed)*s.STEP,s.support.wind)
-	elif v.speed>.16:
-		for i in 6:
-			var t=fposmod(clock*.076+i*.1667,1.)
-			var pt=exhaust-view.point(Vector2.from_angle(turn))*t*v.speed*.84
-			pt.y-=1.-.73*t
-			puff(pt,1.+2.5*t,1.+1.3*t,Color(.63,.56,.45,.43*(1.-t)),i*1.6,t)
+		var exhaust=Arms.p3(s,p-Vector2.from_angle(turn)*2.12,1.44)
+		view.blasts.wreck(exhaust,(clock-v.destroyed)*s.STEP)
 
 func sync(view,s,alpha):
 	var clock=s.tick-1.+alpha+s.aftermath
 	var x=s.support
-	smoke.visible_instance_count=0
-	gas.set_shader_parameter("clock",clock*s.STEP)
 	for i in x.posts.size():
 		var c=x.posts[i]
 		var node=mounts[i]
@@ -199,18 +162,6 @@ func sync(view,s,alpha):
 		node.rotation.y=-lerp_angle(c.prev,c.heading,alpha)
 	for v in x.armor:vehicle(view,s,v,alpha,clock)
 	var fire=view.bursts.fire
-	for c in s.sight.smoke:
-		if view.vision.enabled and not view.vision.visible_at(s,c.at):
-			var edge=false
-			for eye in view.vision.eyes:
-				var near=c.at.move_toward(eye[1],c.radius)
-				if s.Mind.in_view(eye[0],eye[1],near,eye[2]) and s.sight.observed(eye[1],near):
-					edge=true
-					break
-			if not edge:continue
-		if c.at.distance_to(view.focus)>view.last_radius+14.:continue
-		var age=maxf(.0,(clock-c.born+1.)*s.STEP)
-		view.blasts.column(s,c.origin,c.height,x.wind,age,c.life*s.STEP,c.strength,c.kind==Arms.WRECK)
 	for r in x.rounds:
 		var t=clampf((clock-r.born)/r.duration,.0,1.)
 		var p=r.point(t)

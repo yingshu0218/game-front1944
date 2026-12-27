@@ -183,7 +183,9 @@ func transmission(s,g:Flight,m)->float:
 func explode(s,g:Flight):
 	var affected=blast_area(s,g,RADIUS,1.89)
 	bursts+=1
-	s.events.append(["blast",g.flat(),g.position.y,g.team,affected,g.actor,s.tick])
+	var material=s.air.surface(s,g.position)
+	s.air.burst(s,g.position,0,material)
+	s.events.append(["blast",g.flat(),g.position.y,g.team,affected,g.actor,s.tick,material])
 
 # Cover absorbs the current blast before any damaged section is removed.
 func blast_area(s,g:Flight,radius:float,power:float)->int:

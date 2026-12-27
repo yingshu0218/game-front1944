@@ -131,5 +131,6 @@ func update_view(view):
 	for p in FIRES:near_fire=minf(near_fire,Vector2(p.x,p.z).distance_to(view.focus))
 	plumes.visible_instance_count=(34 if view.lite else 54)*FIRES.size() if near_fire<view.zoom*1.78+29. else 0
 	veil.set_shader_parameter("time_field",view.skies.timer)
+	if view.model:veil.set_shader_parameter("wind",view.model.air.wind)
 	veil.set_shader_parameter("shower",view.skies.weights.y)
 	veil.set_shader_parameter("fade",.087+.913*smoothstep(1.58,6.,view.zoom))

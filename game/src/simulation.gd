@@ -32,6 +32,7 @@ var grenades=Grenades.new()
 const Gear=preload("res://src/gear.gd")
 const Contact=preload("res://src/contact.gd")
 var contact_system=Contact.new()
+var air=preload("res://src/smoke_field.gd").new()
 var sight=preload("res://src/sight.gd").new()
 # Each map has one objective. The four stable entries per
 # side double as camera targets even if a whole squad is incapacitated.
@@ -1454,6 +1455,7 @@ func step():
 		for m in u.people:m.pressure.recover(self,u,m)
 	grenades.advance(self)
 	if support:support.advance(self)
+	else:air.advance(self,air.wind)
 	relief.step(self)
 	reflex.begin(self)
 	# Resolve new paths before allocating movement, including a squad

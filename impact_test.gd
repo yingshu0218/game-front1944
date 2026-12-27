@@ -105,7 +105,22 @@ func presentation():
 			if e[0]=="drop":drop=e
 		s.events.clear()
 		if drop.size()>0:break
-	assert(drop.size()>0 and drop[1].distance_to(drop[5].mark)<.7)
+	assert(not drop.is_empty())
+	var casualty=null
+	for u in s.units+s.resting:
+		for m in u.people:
+			if m.identity==drop[2]:casualty=m
+	assert(casualty!=null)
+	# With a ragdoll the first point to touch the ground (e.g. the foot)
+	# is independent of where the projectile hit. Check both locations.
+	if casualty.body!=null and not casualty.dragged and not casualty.on_bed:
+		var body=casualty.body
+		var touch=body.landing_point
+		assert(drop[1].is_equal_approx(Vector2(touch.x,touch.z)))
+		var wound=body.x[body.struck]
+		assert(drop[5].mark.is_equal_approx(Vector2(wound.x,wound.z)))
+	else:
+		assert(drop[1].distance_to(drop[5].mark)<.7)
 	fx.ground_mark(drop)
 	var mark=fx.marks.get_instance_transform(0)
 	assert(fx.next_mark==1 and fx.marks.visible_instance_count==1)

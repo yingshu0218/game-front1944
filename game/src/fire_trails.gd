@@ -22,6 +22,7 @@ class Round:
 var active:Array[Round]=[]
 var traces:MultiMesh
 var clouds:MultiMesh
+var breeze=Vector2(.76,-.32)
 var chips:MultiMesh
 var scars:MultiMesh
 var marks:MultiMesh
@@ -418,11 +419,11 @@ func sync(view,clock:float):
 		if elapsed>TTL:
 			active.remove_at(i)
 			continue
-		if age<.53 and view.zoom<43. and path.muzzle.distance_squared_to(focus)<radius*radius:
+		if age<.73 and view.zoom<43. and path.muzzle.distance_squared_to(focus)<radius*radius:
 			var subject=view.ranks.subject
 			if subject==null or subject.identity==r.shooter or not view.ranks.occludes_subject(r.origin):
-				var smoke=path.muzzle+path.muzzle.direction_to(path.end)*(.12+1.17*age)+Vector3.UP*age*.66+Vector3(.33,0.,-.15)*age
-				cloud(path,smoke,.21+age*1.48,.19+age*1.34,3,age/.53,float(path.seed_value&63)/63.)
+				var smoke=path.muzzle+path.muzzle.direction_to(path.end)*(.12+1.17*age)+Vector3.UP*age*.66+Vector3(breeze.x,0.,breeze.y)*age*.56
+				cloud(path,smoke,.21+age*1.48,.19+age*1.34,3,age/.73,float(path.seed_value&63)/63.)
 		if elapsed<.052:trace(view,path,age)
 		if not r.passed and r.audible and view.zoom<42. and path.muzzle.distance_squared_to(focus)>16.:
 			var nearest=Geometry3D.get_closest_point_to_segment(focus,path.muzzle,path.end)

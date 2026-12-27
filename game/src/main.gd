@@ -202,7 +202,7 @@ func render_events(audible=true):
 		elif event[0] in ["vehicle_shot","tank_bloom","breach"]:
 			f.support_view.event(f,event)
 		elif event[0]=="blast":
-			f.grenade_burst(event[1],event[2],event[6])
+			f.grenade_burst(event[1],event[2],event[6],event[7] if event.size()>7 else -1)
 		elif event[0]=="bounce":
 			f.rebound(event[1],event[2],event[3],event[4])
 		elif event[0]=="impact":

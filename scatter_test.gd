@@ -39,7 +39,8 @@ func convergence():
 			samples.append(q)
 			var path=L.flight(s,m,Vector3(-54.,1.36,-96.),p)
 			if path.tracer:lit+=1
-	assert(lit==48 and left>40 and right>40)
+	# 192 automatic rounds at one tracer in three.
+	assert(lit==64 and left>40 and right>40)
 	assert(short<far*.68 and s.rng.state==rng)
 	print("12 bursts. Step gap %.2f, six-shot gap %.2f, tracers %d/192 PASS"%[short/12.,far/12.,lit])
 

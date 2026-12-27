@@ -8,6 +8,7 @@ var sun=DirectionalLight3D.new()
 var env=Environment.new()
 var ranks=Ranks.new()
 var vision=preload("res://src/field_vision.gd").new()
+var haze=preload("res://src/smoke_view.gd").new()
 var blasts=preload("res://src/blast_view.gd").new()
 var support_view=preload("res://src/support_view.gd").new()
 var damage_nodes=[{},{},{}]
@@ -235,6 +236,7 @@ func _ready():
 	add_child(ranks)
 	add_child(bursts)
 	add_child(support_view)
+	add_child(haze)
 	add_child(blasts)
 	add_child(skies)
 	add_child(aftermath)
@@ -623,7 +625,7 @@ func set_view(dt,paused_view=false):
 	# up to date even when the simulation clock is stopped.
 	if not menu and (reframe or detailed!=(zoom<22.) or focus.distance_squared_to(last_draw)>36. or render_radius()>last_radius+4. or tracks.visible!=(zoom<17.815) or (zoom<18. and absf(zoom-camera_last_size)>.68)):
 		sync_infantry(saved_alpha)
-		if paused_view and (blasts.impulses or model.sight.smoke):
+		if paused_view and (blasts.impulses or model.air.plumes or model.air.trails):
 			bursts.fire.sync(self,battle_time)
 			sync_blasts(saved_alpha)
 
@@ -716,15 +718,15 @@ func rebound(p:Vector2,y:float,surface:int,speed:float):
 	var tint=Color("caaf90a0") if surface else (Color("e1e9f1bf") if season.winter else Color("afa283aa"))
 	puff(point(p,y),Vector3.UP*.72,.19+.012*speed,.34,tint)
 
-func grenade_burst(p:Vector2,y:float,tick:int):
+func grenade_burst(p:Vector2,y:float,tick:int,material=-1):
 	var ground=model.site.ground(p)
-	if y-ground<.47:
+	if y-ground<.47 and material!=model.air.Surface.SURF:
 		var mark=create_sprite(earth_mesh,point(p,ground+.041),Color(.15,.108,.073,.83))
 		mark.rotation.x=-PI/2
 		mark.scale=Vector3.ONE*vfx_rng.randf_range(1.9,2.8)
 		stains.append(mark)
 		if stains.size()>95:stains.pop_front().queue_free()
-	blasts.erupt(self,p,y,tick,blasts.GRENADE)
+	blasts.erupt(self,p,y,tick,blasts.GRENADE,material)
 
 func hit(p,heavy):
 	if heavy:soot(p)
@@ -779,7 +781,7 @@ func simulate_fx(dt):
 			f[0].queue_free()
 			puffs.remove_at(i)
 		else:
-			f[0].position=f[1]+f[2]*f[6]*(1.-.49*t)+Vector3(-.43,.07,.17)*f[6]*f[6]
+			f[0].position=f[1]+f[2]*f[6]*(1.-.49*t)+point(model.air.wind,.12)*.54*f[6]*f[6]
 			f[0].scale=Vector3.ONE*(f[3]*(.81+t*2.7))
 			f[0].material_override.albedo_color=Color(f[5],f[5].a*(1.-t))
 	for i in flag_cloth.size():
@@ -799,10 +801,12 @@ func healed(pos):
 func sync_blasts(alpha):
 	blasts.begin(self)
 	if model.support:support_view.sync(self,model,alpha)
+	haze.sync(self,model,alpha)
 	blasts.sync(self)
 
 func sync(alpha):
 	sync_infantry(alpha)
+	bursts.fire.breeze=model.air.wind
 	bursts.sync(self,model,alpha)
 	refresh_damage()
 	sync_blasts(alpha)

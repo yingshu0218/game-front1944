@@ -1,14 +1,14 @@
 extends Node3D
 ## World-space blast rendering. Never feeds back into combat, visibility or RNG.
 ## The short impulse only starts from an observed event. Longer smoke is drawn
-## separately from visible Dust records, including after a perspective change.
+## by SmokeView from fixed-step air motion, including on a perspective change.
 const Arms=preload("res://src/battle_support.gd")
 const GRENADE=0
 const LIMIT=16
 const SCALE=[.48,0.,.83,1.,1.34]
 const BURN=[.22,0.,.34,.46,1.1]
 const DARK=Color("37302b")
-const ASH=Color("968d82")
+const SmokeView=preload("res://src/smoke_view.gd")
 const SMOKE=preload("res://src/billow.gdshader")
 const LIGHT=preload("res://src/blast_light.gdshader")
 var low:MultiMesh
@@ -26,6 +26,7 @@ class Burst:
 	var kind:int
 	var phase:float
 	var fresh=true
+	var surface:int
 
 func layer(shader:Shader,count:int,priority:int)->MultiMesh:
 	var material=ShaderMaterial.new()
@@ -86,15 +87,13 @@ func begin(view):
 	lights.visible_instance_count=0
 	grit.visible_instance_count=0
 	thin=view.lite or view.zoom>58.
-	earth=Color("aa9073")
-	if view.season.winter:earth=Color("cacaca")
-	elif view.coast.visible:earth=Color("d1b792")
 
-func erupt(view,p:Vector2,y:float,tick:int,kind:int):
+func erupt(view,p:Vector2,y:float,tick:int,kind:int,material=-1):
 	var b=Burst.new()
 	b.ground=view.model.site.ground(p)
 	b.source=view.point(p,maxf(b.ground+.13,y))
 	b.kind=kind
+	b.surface=material if material>=0 else view.model.air.surface(view.model,b.source)
 	b.phase=(hash(Vector3i(roundi(p.x*13.),roundi(p.y*13.),tick+kind))&4095)*.001534
 	b.born=(tick-1)*view.model.STEP
 	if impulses.size()>=LIMIT:impulses.pop_front()
@@ -137,50 +136,39 @@ func shadow(s,p:Vector3,size:float,opacity:float):
 	var basis=Basis(Vector3(1.,dx,0.)*size,Vector3(0.,dz*.78,.78)*size,Vector3.UP)
 	put(low,Vector3(p.x,y+.058,p.z),basis,Color(.069,.047,.034,opacity),Color(.0,.0,.0,-2.))
 
-# The footprint follows the same wind and dispersal clock used by sight lines.
-# The turbulent head rises faster than the ground-hugging skirt.
-func column(s,origin:Vector2,height:float,wind:Vector2,age:float,life:float,strength:float,oil:bool):
-	if age<.045:return
-	var t=age/life
-	var fade=(1.-smoothstep(.35,1.,t))*smoothstep(.045,.39,age)
-	if fade<.015:return
-	var drift=Vector3(wind.x,.0,wind.y)*age*.92
-	var base=Vector3(origin.x,height,origin.y)+drift
-	var phase=origin.dot(Vector2(.71,.29))
-	var reach=strength*(1.-exp(-age*3.3))
-	var tone=Color("24201e") if oil else DARK
-	tone=tone.lerp(ASH,smoothstep(.38,life,age)*(.44 if oil else .94))
-	shadow(s,base+Vector3(.41,0.,.26)*reach,reach*2.94,.48*fade)
-	for i in (5 if thin else 9):
-		var a=i*2.4+phase
-		var ring=Vector3(cos(a),.0,sin(a))
-		var d=.56+.32*sin(a*19.+i*3.7)
-		var p=base+ring*reach*d
-		var w=reach*(1.03+.19*sin(a*9.)+.39*t)
-		p.y=s.site.ground(Vector2(p.x,p.z))+.31+reach*(.05+.09*d)
-		roll(low,p,w*1.46,w*1.28,earth.lerp(ASH,.46),.44*fade,3.+.49+.46*cos(a),age,.0,.38*sin(a+age))
-	for i in (4 if thin else 8):
-		var a=i*2.4+phase
-		var tall=i%3==0
-		var h=1.21+.36*cos(a*17.) if tall else .04+.46*absf(cos(a*5.))
-		var lift=reach*h*(1.-exp(-age*1.63))
-		var side=Vector3(cos(a),.0,sin(a))*reach*(.19 if tall else .54)
-		var p=base+side+Vector3.UP*lift+drift*h*.24
-		var w=reach*(1.02+.27*sin(a*7.)+.47*t)
-		var shade=tone if tall else tone.lerp(earth,.19)
-		var alpha=(.9 if tall else .68)*fade
-		roll(clouds,p,w,w*(1.14 if tall else .92),shade,alpha,i%3+.49+.46*sin(a),age,.0,.37*sin(a+age*.91))
-
-func wreck(p:Vector3,age:float,wind:Vector2):
+func wreck(p:Vector3,age:float):
 	if age<.0:return
-	for i in (6 if thin else 12):
-		var t=fposmod(age*.241-i/12.*(2. if thin else 1.),1.)
-		if t>age*.241:continue
-		var drift=Vector3(wind.x,.0,wind.y)*t*4.2
-		var q=p+Vector3(sin(i*16.+t*5.)*.48,t*7.2,cos(i*14.)*.48)+drift
-		var w=1.36+3.18*t
-		roll(clouds,q,w,w*1.31,Color("201e1e"),1.-t*t,i%3+.4,t*4.,1.14*(1.-smoothstep(.02,.24,t)),.27*sin(i+t*9.))
+	# The continuing exhaust column is carried away in the smoke field.
+	for i in 3:
+		var t=fposmod(age*1.13-i*.333,1.)
+		if t>age*1.13:continue
+		var q=p+Vector3(sin(6.*t+i)*.38,t*1.35,cos(i*14.)*.42)
+		roll(clouds,q,1.31+t,1.66+t,DARK,1.-t*t,i+.4,t,1.14*(1.-t),.32*sin(i+t*9.))
 	glow(p,4.21,.23+.08*sin(age*12.),.09)
+
+func spray(b:Burst,t:float,k:float):
+	# The flash is brief on water. Bright, narrow jets collapse under
+	# gravity while the lower veil keeps drifting in the smoke field.
+	var flash=1.-smoothstep(.018,.14,t)
+	glow(b.source,7.2*k,flash,.87)
+	if t>1.21:return
+	var fade=1.-smoothstep(.26,1.21,t)
+	var rise=1.-exp(-7.*t)
+	for i in (7 if thin else 14):
+		var a=b.phase+i*2.41
+		var h=.5+.48*cos(a*17.)
+		var axis=Vector3(cos(a),0.,sin(a))
+		var launch=(axis*(3.47-2.21*h)+Vector3.UP*(1.83+5.42*h))*k
+		var foot=b.source+axis*k*t
+		var tip=b.source+launch*rise-Vector3.UP*t*t*6.2
+		if tip.y<=b.ground:continue
+		var span=tip-foot
+		var w=k*(.42+.71*t+.43*h)
+		var shape=Basis(span,Vector3.UP*w,Vector3.BACK)
+		var id=i%3+.45+.41*cos(a*13.)
+		put(clouds,(foot+tip)*.5,shape,Color(.77,.86,.89,fade),Color(id,t,.0,-1.))
+		roll(clouds,tip,w,w*1.36,earth,fade*.53,id,t)
+		if not thin:put(grit,b.source,Basis(launch,Vector3.UP,Vector3.BACK),Color.WHITE,Color(t,k,a,1.))
 
 func eject(s,b:Burst,t:float,k:float):
 	var hot=1.-smoothstep(.04,BURN[b.kind],t)
@@ -300,8 +288,11 @@ func sync(view):
 		var p=Vector2(b.source.x,b.source.z)
 		if p.distance_to(view.focus)>view.last_radius+14.:continue
 		var k:float=SCALE[b.kind]
-		if b.kind==GRENADE:
-			column(s,p,b.source.y,Vector2(.76,-.32),t,2.54,1.67,false)
+		var thaw=b.surface==s.air.Surface.SNOW and not view.season.winter
+		earth=SmokeView.PALE[s.air.Surface.LOAM if thaw else b.surface]
+		if b.surface==s.air.Surface.SURF:
+			spray(b,t+.033,k)
+			continue
 		# Give the first displayed frame some radius even on an exact tick.
 		if t<maxf(1.28,BURN[b.kind]+.54):eject(s,b,t+.033,k)
 		if t<2.24:fragments(view,b,t+.033,k)

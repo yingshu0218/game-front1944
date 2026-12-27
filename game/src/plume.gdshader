@@ -3,6 +3,7 @@ render_mode unshaded, cull_disabled, depth_draw_never;
 uniform sampler2D flecks:repeat_enable,filter_linear_mipmap;
 uniform float time_field=0.;
 uniform float shower=0.;
+uniform vec2 wind=vec2(.76,-.32);
 uniform float fade=1.;
 varying vec4 layer;
 varying vec2 drift;
@@ -22,7 +23,7 @@ void vertex(){
 		// Plumes rise vertically at first, then roll off the eaves.
 		float r=a*(1.+a*1.6)+.24;
 		origin.y=.63+16.*a;
-		origin.xz=vec2(-1.,.317)*(a*a*14.+a*2.7)*(1.+shower*.39);
+		origin.xz=wind*(a*a*15.+a*2.7)*(1.+shower*.39);
 		origin.xz+=r*vec2(cos(k.y*47.+t*.73),sin(t*1.4+k.x*24.))*.81;
 		origin.x+=bend*.73*a;
 		size=vec2(3.21+10.*a,4.14+8.81*a)*(.87+.25*k.y);
@@ -32,11 +33,13 @@ void vertex(){
 		float angle=k.x*37.;
 		origin=vec3(cos(angle)*.93-.21*a,.66+a*(1.63+.54*k.y),sin(angle)*.88);
 		origin.x+=.23*bend;
+		origin.xz+=wind*a*.37;
 		size=vec2(1.673,2.357)*(1.02-.36*a)*(1.-shower*.276);
 		opacity=smoothstep(.0,.094,a)*(1.-smoothstep(.37,1.,a));
 	}else{
 		a=fract(t*(.211+k.y*.209)+k.x);
-		origin=vec3(sin(k.x*39.+t*2.)*a*1.6-2.7*a*a,1.08+5.2*a,cos(k.y*23.+t)*a*.9);
+		origin=vec3(sin(k.x*39.+t*2.)*a*1.6,1.08+5.2*a,cos(k.y*23.+t)*a*.9);
+		origin.xz+=wind*2.7*a*a;
 		size=vec2(.053,.133)*(1.+k.y);
 		opacity=(1.-a)*(1.-shower*.67);
 	}

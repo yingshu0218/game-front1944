@@ -22,7 +22,8 @@ var cookoffs=[]
 var fire_count=[0,0,0,0]
 var impacts=[0,0,0,0,0]
 var affected=0
-var wind=Vector2(.76,-.32)
+const Air=preload("res://src/smoke_field.gd")
+var wind=Air.DEFAULT_WIND
 
 class Crew:
 	var unit
@@ -79,17 +80,6 @@ class Round:
 	var rise:float
 	func point(t:float)->Vector3:
 		return start.lerp(finish,t)+Vector3.UP*(rise*4.*t*(1.-t))
-
-class Dust:
-	# Visual origin of the cloud. Sight tests still use the ground footprint.
-	var height:float
-	var kind:int
-	var origin:Vector2
-	var at:Vector2
-	var born:int
-	var radius=.0
-	var strength:float
-	var life:int
 
 static func p3(s,p:Vector2,height:float)->Vector3:
 	return Vector3(p.x,s.site.ground(p)+height,p.y)
@@ -230,7 +220,7 @@ func damage_cover(s,center:Vector3,kind:int):
 		item[1]-=(1.-smoothstep(.2,6.,d))*(1.28 if kind==GUN else .88)
 		if item[1]<.001:lose_cover(s,p)
 
-func detonate(s,at:Vector3,kind:int,team:int):
+func detonate(s,at:Vector3,kind:int,team:int,hit=-1):
 	var impact=Vector2(at.x,at.z)
 	var g=s.Grenades.Flight.new()
 	g.team=team
@@ -239,17 +229,10 @@ func detonate(s,at:Vector3,kind:int,team:int):
 	var count=s.grenades.blast_area(s,g,RADIUS[kind],POWER[kind])
 	impacts[kind]+=1
 	affected+=count
-	s.events.append(["tank_bloom",impact,kind==GUN,team,count,kind,s.tick,g.position.y])
+	var material=Air.Surface.FUEL if kind==WRECK and team>=0 else Air.surface(s,g.position,hit)
+	s.events.append(["tank_bloom",impact,kind==GUN,team,count,kind,s.tick,g.position.y,material])
+	s.air.burst(s,g.position,kind,material)
 	damage_cover(s,g.position,kind)
-	var cloud=Dust.new()
-	cloud.at=impact
-	cloud.origin=impact
-	cloud.height=g.position.y
-	cloud.kind=kind
-	cloud.life=98 if kind==WRECK else (59 if kind==GUN else 44)
-	cloud.strength=5.4 if kind==WRECK else (4.1 if kind==GUN else 3.35)
-	cloud.born=s.tick
-	s.sight.smoke.append(cloud)
 	for v in armor:
 		if v.hp<=0.:continue
 		var d=p3(s,v.at,1.1).distance_to(at)
@@ -274,22 +257,14 @@ func launch(s,team:int,kind:int,a:Vector3,b:Vector3):
 	r.rise=clampf(gap*.29,12.,31.) if kind==MORTAR else .11
 	rounds.append(r)
 	fire_count[kind]+=1
+	s.air.discharge(s,a,b,team,kind==GUN)
 	s.events.append(["vehicle_shot",Vector2(a.x,a.z),Vector2(b.x,b.z),team,4,false,s.tick,"main" if kind==GUN else "mortar",Vector2(a.x,a.z),a.y,r.duration])
 
 func advance(s):
 	while cookoffs and s.tick>=cookoffs[0][0]:
 		var charge=cookoffs.pop_front()
 		detonate(s,p3(s,charge[1],.59),WRECK,-1)
-	var smoke=s.sight.smoke
-	for i in range(smoke.size()-1,-1,-1):
-		var c=smoke[i]
-		var age=float(s.tick-c.born)/c.life
-		if age>=1.:
-			smoke.remove_at(i)
-			if not smoke:s.sight.revision+=1
-			continue
-		c.radius=c.strength*smoothstep(.0,.2,age)*(1.-smoothstep(.51,1.,age))
-		c.at=c.origin+wind*age*c.life*.092
+	s.air.advance(s,wind)
 	for i in range(rounds.size()-1,-1,-1):
 		var r=rounds[i]
 		var b=r.point(clampf(float(s.tick-r.born)/r.duration,.0,1.))
@@ -305,7 +280,7 @@ func advance(s):
 		r.pos=b
 		if struck or hit!=null or s.tick>=r.born+r.duration:
 			rounds.remove_at(i)
-			detonate(s,b,r.kind,r.team)
+			detonate(s,b,r.kind,r.team,hit[2] if hit!=null and not struck else -1)
 
 # A spot report is delayed, quantised and expires without tracking.
 func observe(s,c):
@@ -494,4 +469,6 @@ func drive(s,v):
 
 func step(s):
 	for c in posts:operate(s,c)
-	for v in armor:drive(s,v)
+	for v in armor:
+		drive(s,v)
+		s.air.vehicle(s,v)
