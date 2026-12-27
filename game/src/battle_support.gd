@@ -8,7 +8,8 @@ const WRECK=4
 const MORTAR_FOOT=Vector3(.53,.092,0.)
 const MORTAR_LIP=Vector3(1.24,1.44,0.)
 const MORTAR_AXIS=MORTAR_LIP-MORTAR_FOOT
-const RADIUS=[0.,0.,8.4,10.6,7.2]
+const Command=preload("res://src/tank_command.gd")
+const RADIUS=[0.,0.,8.4,Command.SPLASH,7.2]
 const POWER=[0.,0.,2.06,2.68,1.71]
 const TITLES=[["M1919A4 重机枪班","M2 迫击炮班","M4 谢尔曼"],["MG 42 重机枪班","GrW 34 迫击炮班","四号坦克"]]
 const Steel=preload("res://src/tank.gd")
@@ -17,6 +18,7 @@ const Gear=preload("res://src/gear.gd")
 const Landing=preload("res://src/shot_landing.gd")
 var posts=[]
 var armor=[]
+var bays={}
 var rounds=[]
 var broken={}
 var weak={}
@@ -61,7 +63,7 @@ class Armor:
 	var old_mount=.0
 	var mg_pitch=.0
 	var old_mg_pitch=.0
-	var hold_until=-1
+	var orders=Command.new()
 	var masked=0
 	var old_speed=.0
 	var speed=.0
@@ -174,8 +176,13 @@ func deploy(s):
 		if site.z==2:stores[pt]=true
 		weak[pt]=[Rect2(pt-Road.SIZE*.5,Road.SIZE),.47,false]
 	for i in s.site.SECTIONS.size():
-		if i in s.land.get("bunkers",[]):continue
 		var r=s.site.SECTIONS[i]
+		if i in s.land.get("bunkers",[]):
+			# Centers computed from Rect2 can differ by a few ulps from
+			# the authored section. Index by wall, independent of its slots.
+			for wall in s.walls.by_slot.values():
+				if wall.at.is_equal_approx(Vector2(r.x,r.y)):bays[wall]=true
+			continue
 		weak[Vector2(r.x,r.y)]=[s.Works.wall(r),.88,true]
 
 func own(team:int)->Array:
@@ -320,11 +327,12 @@ func observe(s,c):
 			c.due=s.tick+12
 			return
 
-func friends_near(s,team:int,point:Vector2,radius:float)->bool:
+func friends_near(s,team:int,point:Vector2,radius:float,include_casualties=false)->bool:
 	for u in s.units:
 		if u.team!=team:continue
 		for m in u.people:
-			if s.Coordination.standing(m) and m.at.distance_squared_to(point)<radius*radius:return true
+			if m.lost or (not include_casualties and not s.Coordination.standing(m)):continue
+			if m.at.distance_squared_to(point)<radius*radius:return true
 	return false
 
 func operate(s,c):
@@ -440,9 +448,6 @@ static func exposed(s,m,p:Vector2)->Vector3:
 	if rest>.0:point.y=maxf(point.y,rest+.17)
 	return point
 
-static func infantry_visible(m,p:Vector2,s,eye:Vector3)->bool:
-	return visible(s,eye,exposed(s,m,p))
-
 static func flat(p:Vector3)->Vector2:
 	return Vector2(p.x,p.z)
 
@@ -457,72 +462,44 @@ func drive(s,v):
 	v.old_travel=v.travel
 	v.old_spin=v.spin
 	if v.hp<=0.:return
-	var eye=p3(s,v.at,3.18)
-	var enemy=null
-	var aim=Vector3.INF
-	var nearest=Steel.MAIN_SPAN
-	for b in armor:
-		if v.team==b.team or b.hp<=0.:continue
-		var d=v.at.distance_to(b.at)
-		var turret=p3(s,b.at,2.04)
-		if d<=nearest and visible(s,eye,turret):
-			nearest=d
-			enemy=b
-			aim=turret
-	var reach=Steel.MAIN_SPAN if not enemy and v.reserve>0 else Steel.SECOND_SPAN
-	var sight=infantry_visible.bind(s,eye)
-	var id=s.contact_system.find_infantry(s,v.team,v.at,reach,27,null,Vector2.from_angle(v.mount),null,sight)
-	var infantry=Vector3.INF
-	if id>=0:
-		var man=s.contact_system.actors[id]
-		infantry=exposed(s,man,s.behavior.Corner.origin(s,man))
-		if not enemy:aim=infantry
+	var orders=v.orders
+	orders.decide(s,self,v)
+	var aim=orders.main_point
 	var spotted=aim.is_finite()
-	var distance=v.at.distance_to(v.goal)
-	var safe=spotted and v.reserve>0 and not friends_near(s,v.team,flat(aim),9.)
-	# Keep a clear long-range firing position across the reload. Brief
-	# interruptions in sight should not start and stop the tracks each tick.
-	# Give up a blocked barrel and continue along the route.
-	if safe and (enemy or v.at.distance_to(flat(aim))>92.) and v.masked<6:
-		v.hold_until=s.tick+13
-	var stop=distance<1. or (v.reserve>0 and (s.tick<v.hold_until or (safe and v.masked<6 and s.tick+12>=v.reload_at)))
-	if distance>1.:v.angle=rotate_toward(v.angle,v.at.angle_to_point(v.goal),.049)
-	v.spin+=angle_difference(v.last_angle,v.angle)
-	var pace=minf(4.35,sqrt(3.*distance)) if not stop else .0
-	v.speed=move_toward(v.speed,pace,.35 if pace<v.speed else .155)
-	var dest=v.at+Vector2.from_angle(v.angle)*v.speed*s.STEP
-	if v.speed>.0:
-		if room(s,v,dest,v.angle):
-			v.at=dest
-			v.travel+=v.speed*s.STEP
-		else:v.speed=.0
+	if not spotted:aim=orders.contact
+	var tracking=aim.is_finite()
 	var ground=s.site.ground(v.at)
 	var kick=Steel.recoil(s.tick-v.last)
 	var center=Steel.turret(v,ground,kick).origin
-	var yaw=flat(center).angle_to_point(flat(aim)) if spotted else v.angle
+	var yaw=flat(center).angle_to_point(flat(aim)) if tracking else v.head
 	v.head=rotate_toward(v.head,yaw,.075)
 	var ring=Steel.turret(v,ground,kick)
 	var pivot=ring*Steel.TRUNNION
 	var elevation=.0
-	if spotted:
+	if tracking:
 		var span=flat(pivot).distance_to(flat(aim))
 		elevation=atan2(aim.y-pivot.y+.44,span)
 	v.pitch=move_toward(v.pitch,clampf(elevation,-.17,.39),.042)
 	var laid=absf(angle_difference(v.head,yaw))<.001 and absf(v.pitch-elevation)<.002
 	if not spotted:v.masked=0
-	elif safe and laid:
+	elif laid:
 		var start=ring*Steel.barrel(v.pitch,kick)*Steel.gun_tip(v.team)
-		var clear=visible(s,center,start) and visible(s,start,aim)
+		var clear=v.at.distance_to(flat(aim))<=Steel.MAIN_SPAN and visible(s,center,start) and visible(s,start,aim) and orders.clear_lane(s,self,v,start,aim)
 		v.masked=0 if clear else mini(v.masked+1,6)
 		if clear and v.speed<.57 and s.tick>=v.reload_at:
-			var scatter=Vector2.from_angle(s.rng.randf()*TAU)*s.rng.randf_range(.15,.56 if enemy else 2.63)
+			var spread=.56 if orders.main_kind==Command.ARMOR else 2.63
+			var scatter=Vector2.from_angle(s.rng.randf()*TAU)*s.rng.randf_range(.15,spread)
 			var hit=flat(aim)+scatter
-			launch(s,v.team,GUN,start,Vector3(hit.x,aim.y,hit.y))
-			v.last=s.tick
-			v.reload_at=s.tick+s.rng.randi_range(53,78)
-			v.reserve-=1
+			var end=Vector3(hit.x,aim.y,hit.y)
+			if not friends_near(s,v.team,hit,RADIUS[GUN],true) and orders.clear_lane(s,self,v,start,end):
+				launch(s,v.team,GUN,start,end)
+				v.last=s.tick
+				v.reload_at=s.tick+s.rng.randi_range(53,78)
+				v.reserve-=1
 	# The pintle gun traverses independently. Its axis pivots around
 	# the actual roof bracket, including recoil of the suspended hull.
+	var id=orders.mg_id
+	var infantry=orders.mg_point
 	var socket=ring*(Steel.ROOF+Steel.PINTLE)
 	var engage=infantry.is_finite() and v.mg>0 and v.at.distance_to(flat(infantry))<=Steel.SECOND_SPAN
 	var relative=(ring.basis.inverse()*(infantry-socket)) if engage else Vector3.RIGHT
@@ -535,16 +512,19 @@ func drive(s,v):
 		return
 	if s.tick<v.next or absf(angle_difference(v.mount,v.head+angle))>.002 or absf(v.mg_pitch-pitch)>.002:return
 	var start=ring*Steel.mount_frame(v.mount-v.head,v.mg_pitch)*Steel.MG_TIP
-	if not visible(s,socket,start):return
+	if not visible(s,socket,start) or not visible(s,start,infantry) or not orders.clear_lane(s,self,v,start,infantry):return
 	if v.burst==0:v.burst=s.rng.randi_range(5,9)
 	var point=flat(infantry)
 	var p=point+Vector2.from_angle(s.rng.randf()*TAU)*s.rng.randf_range(.04,1.76)
 	var end=Vector3(p.x,infantry.y,p.y)
 	var hit=s.grenades.obstruction(start,end)
 	if hit!=null:end=hit[0]
-	var landed=hit==null and p.distance_to(point)<.38
+	if not orders.clear_lane(s,self,v,start,end):return
+	# Only a newly observed actor is eligible for a hit. The end of a
+	# burst on a vacated spot can still generate a normal near miss.
+	var landed=id>=0 and hit==null and p.distance_to(point)<.38
 	var tip=flat(start)
-	s.events.append(["vehicle_shot",tip,flat(end),v.team,4,landed,s.tick,"mount",tip,start.y,1,Vector4(end.x,end.y,end.z,2 if landed else 0)])
+	s.events.append(["vehicle_shot",tip,flat(end),v.team,4,landed,s.tick,"mount",tip,start.y,1,Vector4(end.x,end.y,end.z,Landing.ACTOR if landed else (Landing.WALL if hit!=null else Landing.FLOOR))])
 	if landed:
 		var man=s.contact_system.actors[id]
 		man.notice_origin=tip

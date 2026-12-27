@@ -590,7 +590,8 @@ func readout():
 			tab("support","看支援 K",Rect2(w-462,120,100,38),app.following!=null,false,16)
 		if app.following:
 			var c=app.following
-			box(Rect2(w-397,164,374,64),DEEP,LINE)
+			var live_armor=c.kind==3 and c.hp>0.
+			box(Rect2(w-397,164,374,89 if live_armor else 64),DEEP,LINE)
 			tx(c.title,w-381,182,17,GOLD,BOLD)
 			right("K  切换    Home  全景",w-38,182,14,WEAK)
 			var info=""
@@ -599,6 +600,7 @@ func readout():
 			else:
 				info="%s     在位 %d / 3     %s %d"%[c.unit.state,c.unit.alive,"备用弹带" if c.kind==1 else "炮弹",c.reserve]
 			tx(info,w-381,210,16,IV)
+			if live_armor:tx(c.orders.status(app.s,c),w-381,236,15,STABLE)
 		if f.vision.outline and person and Model.Coordination.standing(person):
 			box(Rect2(w-550,120,81,38),DEEP,LINE)
 			mid("%.0f 米"%Model.Mind.radius(person),w-510,139,15,CYAN)
