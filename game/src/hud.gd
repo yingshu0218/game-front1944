@@ -366,7 +366,7 @@ func header():
 		box(Rect2(a,58,170*clampf(points/(Model.HOLD_TIME if t==0 else Model.FIGHT_TIME),0.,1.),4),col)
 	var contested=s.heads[0][0]>0 and s.heads[1][0]>0
 	if s.opening:
-		mid("行军接近",center,35,18,IV,BOLD)
+		mid("低姿接近",center,35,18,IV,BOLD)
 		mid("距展开线 %d 米"%ceili(s.opening.remaining),center,60,14,SIDES[0])
 	else:
 		mid(clock_text(ceilf(maxf(.0,Model.FIGHT_TIME-s.age))),center,35,24,IV,TALL)

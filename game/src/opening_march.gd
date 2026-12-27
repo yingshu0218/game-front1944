@@ -3,7 +3,8 @@ extends RefCounted
 ## Only waypoints and offsets belong to this phase. The same soldiers, feet,
 ## equipment and simulation clock continue into the attack.
 const DISTANCE=28.
-const PACE=1.85
+const PACE=1.48
+const FINAL_PACE=1.29
 const DEPLOY=15.
 var remaining=.0
 var files={}
@@ -50,7 +51,7 @@ func deploy(s,distance:float):
 		u.pos=s.nearest(u.dest-behind)
 		u.last=u.pos
 		u.path=PackedVector2Array([u.dest])
-		u.order="随队行军" if u.kind==s.Roster.AID else "行军接近"
+		u.order="随队行军" if u.kind==s.Roster.AID else "低姿接近"
 		u.state=u.order
 		remaining=maxf(remaining,u.pos.distance_to(u.dest))
 		trees[u.id]=[]
@@ -77,7 +78,8 @@ func advance(s):
 	for u in s.groups[s.Roster.US]:
 		u.last=u.pos
 		if s.tick>u.lane:
-			u.pos=u.pos.move_toward(u.dest,PACE*s.STEP)
+			var pace=lerpf(FINAL_PACE,PACE,smoothstep(1.,DEPLOY,u.pos.distance_to(u.dest)))
+			u.pos=u.pos.move_toward(u.dest,pace*s.STEP)
 		remaining=maxf(remaining,u.pos.distance_to(u.dest))
 		if u.kind==s.Roster.INF and u.pos.distance_to(u.dest)<DEPLOY:u.state="展开队形"
 
@@ -98,6 +100,20 @@ func point(u,m)->Vector2:
 		var side=1. if m.at.y>=tree.y else -1.
 		var margin=.92*(1.-smoothstep(.65,2.2,absf(d.x)))
 		if d.y*side<margin:p.y=tree.y+side*margin
+	# The two files can converge beside a trunk as they open out.
+	# Respect the previous step of the man in front, irrespective of
+	# the iteration order. Release the space when he turns off the lane.
+	var forward=Vector2.from_angle(u.facing)
+	for peer in u.people:
+		if peer==m or peer.lost:continue
+		var feet=peer.prev if peer.number<m.number else peer.at
+		var along=(feet-m.at).dot(forward)
+		if along<=.01 or along>1.48:continue
+		var across=absf((feet-p).cross(forward))
+		if across>=1.06:continue
+		var space=sqrt(1.06**2-across*across)
+		var advance=(p-m.at).dot(forward)
+		p-=forward*maxf(.0,advance-maxf(.0,along-space))
 	return p
 
 func finish(s):

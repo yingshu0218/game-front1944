@@ -142,7 +142,10 @@ func encounter(seed_value:int)->bool:
 	var released={}
 	var landed=0
 	var saw_warning=false
-	for i in 1450:
+	# Cover-to-cover approaches may bring the last contacts into throwing
+	# range late in the fight. Check the same stocks and fuses until the
+	# actual battle deadline, victory, or a sustained exchange.
+	for i in ceili(Sim.FIGHT_TIME/Sim.STEP):
 		s.step()
 		for event in s.events:
 			if event[0]=="toss":

@@ -230,6 +230,10 @@ func reset_unit(u,t,keep_reaction=false):
 		# prone member upright or give away a reserved shelter.
 		if not u.mission:m.movement.watch_at=Vector2.INF
 		if not keep_reaction:
+			m.movement.sprint_until=-1
+			m.movement.alerted=-100
+			m.movement.bound_after=-1
+			m.movement.gait=m.movement.WALK
 			m.turn.cleared=-1
 			m.movement.last_walk=-100
 			m.movement.passing_tick=-100
@@ -270,6 +274,11 @@ func shock(s,u,center:Vector2,amount:float):
 		var d=m.at.distance_squared_to(center)
 		if d>52.:continue
 		m.strain=minf(1.,m.strain+amount*maxf(.23,1.-d*.018)/m.nerve)
+		# Hearing a nearby casualty can tuck the shoulders without
+		# cancelling a committed run into shelter for the whole file.
+		if m.strain>.58 and m.spread_until>s.tick and m.spread_at<=s.tick and not m.pressure.pinned and d>3.24 and s.tick>m.hit_tick+3:
+			m.flinch=maxf(m.flinch,.38)
+			continue
 		if m.strain>.58 and m.breath<=s.tick and u.entrench<=0 and not u.waiting and u.retreat<=0 and (u.auto or u.path.is_empty()):
 			m.hesitate=s.tick+4+int((1.38-m.nerve)*9.)
 			m.breath=s.tick+28+int(m.stamina*9.)

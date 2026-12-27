@@ -1,6 +1,50 @@
 extends RefCounted
 ## One soldier's local observations and the next step he has not yet taken.
 ## A sighting is a patch of ground, never a target or a shared no-go area.
+enum { WALK, LOW_STEP, RUSH }
+var gait=WALK
+var sprint_until=-1
+var alerted=-100
+var bound_after=-1
+
+# Sample after navigation has selected a real waypoint. A protected bend
+# or an occupied lip ends the run, even during a long order to attack.
+func pace(s,u,m,goal:Vector2,committed:bool,speed:float)->float:
+	gait=WALK
+	if u.kind!=s.Roster.INF or not u.auto or u.stance!=s.Pose.FREE or m.preference!=s.Pose.FREE:return speed
+	if u.waiting or u.dug or u.entrench>0. or u.retreat>0. or u.order in ["撤回","重整"]:return speed
+	if m.job or m.hand or m.helping or m.escape or m.cast or m.yielding or m.vault:return speed
+	if s.opening:
+		if u.team==s.Roster.US:gait=LOW_STEP
+		return speed
+	if m.edge or m.turn.post>=0 or m.settled or m.tracking_step or m.parapet.sliding:return speed
+	if m.avoiding() and m.evade!=s.Reflex.SEEK:return speed
+	var attacking=s.Default.attacking(u)
+	var seeking=m.seat>=0 or m.evade==s.Reflex.SEEK
+	if not attacking and not seeking and not committed:return speed
+	var gap=m.at.distance_squared_to(goal)
+	var warned=m.notice_until>s.tick or m.rival>=0 or m.mind.aware(m,s.tick)
+	var exposed=committed or m.evade==s.Reflex.SEEK
+	if not exposed and gap>2.25 and (warned or attacking):
+		# With no sighting, use the axis of the order, never enemy coordinates.
+		var look=s.behavior.cover_focus(s,u,m)
+		if not look.is_finite() and attacking:look=u.mission.center
+		if look.is_finite():
+			var end=m.at.move_toward(look,12.)
+			var ahead=m.at.move_toward(goal,3.)
+			exposed=s.sight.clear(m.at,end) and s.walls.clear_leg(s,m.at,ahead) and (warned or seeking or gap>25.)
+	if exposed and gap>2.25:sprint_until=s.tick+5
+	var fast=(exposed or s.tick<sprint_until) and gap>.64 and not m.pressure.pinned
+	if fast:
+		gait=RUSH
+		# The current acceleration, slope, injury, stop and turn limits still apply.
+		var top=(5.35+.42*m.decision.initiative)*m.stamina*(.77+.23*m.energy)
+		if m.decision.gun:top*=.84
+		return minf(top,speed*1.29)
+	gait=LOW_STEP
+	if gap<.64 or m.pressure.pinned:return speed
+	return minf(speed,(2.04 if warned else 1.54)*m.stamina)
+
 const IMPACT_LIFE=28
 const LOSS_LIFE=58
 var impact:=Vector2.INF
@@ -220,6 +264,7 @@ static func backs(s,unit,guard,focus:Vector2)->bool:
 	return guard.fired_at.distance_squared_to(focus)<=16.*16. and guard.aim_at.distance_squared_to(focus)<=18.*18.
 
 static func backed(s,u,m,focus:Vector2)->bool:
+	if s.support and s.support.covers(s,u.team,m.at,focus):return true
 	for peer in u.people:
 		if peer!=m and backs(s,u,peer,focus):return true
 	if u.link.covered_by>=0:

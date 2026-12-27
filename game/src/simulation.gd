@@ -1120,11 +1120,13 @@ func follow(u,m,index):
 	var to_goal=m.at.distance_squared_to(q)
 	m.arrival_gap=to_goal
 	if to_goal>43.:speed*=1.22
+	var rushing=spreading or (m.relay_role==Relay.TRAVEL and tick>=m.relay_depart)
+	speed=m.movement.pace(self,u,m,q,rushing,speed)
 	speed*=Pose.travel(u,m)
 	if land.has("relief") and m.at.x>site.FOOT-.5 and m.at.x<site.CREST+.5:
 		var rise=site.grade(m.at.move_toward(q,1.))-site.grade(m.at)
 		speed*=clampf(1.-absf(rise)*(.98 if rise>.0 else .45),.59,1.)
-	if spreading or (Default.seeking(m) and Default.engaged(self,u)):speed*=1.22
+	if m.movement.gait!=m.movement.RUSH and (spreading or (Default.seeking(m) and Default.engaged(self,u))):speed*=1.22
 	if m.parapet.sliding:speed=minf(speed,1.92)
 	if m.turn.post>=0 and not m.settled:speed=minf(speed,1.65+sqrt(to_goal)*.86)
 	if m.edge!=0:speed=minf(speed,2.34 if m.edge==behavior.Corner.OUT else 2.87)
@@ -1151,7 +1153,7 @@ func follow(u,m,index):
 		m.speed=0.
 	else:
 		var desired=minf(speed,1.8+to_goal*3.)
-		if opening:desired=minf(2.76*m.stamina,maxf(desired,Opening.PACE))
+		if opening:desired=minf(2.28*m.stamina,maxf(desired,Opening.PACE))
 		if not carrying and not attending and not m.helping and not m.yielding:
 			var corner=absf(angle_difference(m.heading,(q-m.at).angle()))
 			if m.tracking_step:

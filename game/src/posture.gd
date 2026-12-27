@@ -93,6 +93,7 @@ static func sample(s,u,m,i):
 		low=true
 		if m.pressure.pinned and not moving and m.seat<0:ground=true
 	var leaving=m.relay_role==Relay.TRAVEL and not Corner.waiting_aim(s,m) and not on_task
+	if free and s.tick<m.spread_until and s.tick>=m.spread_at and not m.pressure.pinned:leaving=true
 	if leaving:
 		# Unfold before shifting the next foot. Keep a manual posture.
 		if m.preference!=GROUND:ground=false
@@ -148,6 +149,13 @@ static func sample(s,u,m,i):
 	elif free and not reacting and m.seat>=0 and not m.settled and moving:
 		low=true
 		sit=.13
+	if free and not reacting and not m.edge and not m.barrier and not m.vault:
+		if m.movement.gait==m.movement.LOW_STEP and (moving or s.opening):
+			low=true
+			sit=maxf(sit,.224+.174*m.decision.spacing+.034*sin(m.gait*.23+.6*m.identity))
+		elif m.movement.gait==m.movement.RUSH and moving:
+			low=true
+			sit=.11
 	if m.cue_role==Partner.ACK and m.cue.w>.05 and not moving and free and not reacting:
 		sit=maxf(sit,.54*m.cue.w)
 	if not on_task and m.cover_radius>.0 and not s.behavior.fit_posture(s,m,ground):
@@ -287,6 +295,9 @@ static func label(u,m,t=-1):
 			if m.barrier==2:return "树侧射击" if m.kick>.0 else "树侧探身"
 			if m.kick>.0:return "越过掩体射击"
 			return "依托掩护" if m.relay_role==Relay.SUPPORT else "抬身瞄准"
+	if m.walking.x>.35 and m.motion.y<.08:
+		if m.movement.gait==m.movement.RUSH:return "冲向掩体" if m.seat>=0 else "穿越空地"
+		if m.movement.gait==m.movement.LOW_STEP:return "低姿接近"
 	if m.seat>=0 and not m.settled and m.walking.x>.2:return "低身靠近掩体"
 	if m.relay_role!=Relay.FREE:return Relay.label(m)
 	if m.move_style>0 and m.lift>.7 and (m.mark!=-1 or m.watching!=-1):return Stride.NAMES[m.move_style]

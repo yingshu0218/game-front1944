@@ -68,9 +68,15 @@ static func covered(s,m)->bool:
 static func seeking(m)->bool:
 	return m.seat>=0 and not m.settled
 
+static func warned(s,u,m)->bool:
+	if m.rival>=0 or m.mind.aware(m,s.tick) or m.pressure.last>=s.tick-4:return true
+	var call=m.decision
+	return call.squad==u.id and call.heard<=s.tick and call.order in [s.Orders.CONTACT,s.Orders.COVER,s.Orders.BOUND,s.Orders.RELIEVE]
+
 static func exposed(s,u,m)->bool:
 	if not engaged(s,u) or m.preference!=s.Pose.FREE or m.seat>=0 or m.spread_until>s.tick:return false
 	if m.relay_role in [s.Relay.WAIT,s.Relay.TRAVEL]:return false
+	if attacking(u) and not warned(s,u,m) and s.tick-m.movement.alerted>15:return false
 	if m.job or m.vault or m.avoiding():return false
 	# Begin lowering on the final short step instead of waiting for a
 	# perfect stop. A squad on the move still has to finish its stride.

@@ -10,6 +10,8 @@ const SPLASH=10.6
 var state="待命"
 var axis=Vector2.ZERO
 var front=Vector2.INF
+var wing=.0
+var shoulder=Vector2.INF
 var sector=Vector3.INF
 var advancing=false
 var report=Vector3.INF
@@ -76,10 +78,18 @@ func survey(s,x,v):
 	if newest>s.tick-8:due=s.tick+10
 	advancing=moving>0
 	front=Vector2.INF
+	shoulder=Vector2.INF
 	sector=Vector3.INF
 	if ranks.is_empty():return
 	ranks.sort_custom(func(a,b):return a.dot(axis)>b.dot(axis))
 	front=ranks[1] if ranks.size()>1 else ranks[0]
+	if wing!=.0:
+		# Stay outside the projected infantry lane when following a
+		# shifting front, but keep the existing hull and sight checks.
+		var side=axis.orthogonal()*wing
+		var edge=-INF
+		for q in ranks:edge=maxf(edge,q.dot(side))
+		shoulder=front+side*(edge+7.-front.dot(side))
 	if advancing:sector=x.p3(s,centers/moving,1.55)
 
 # Both weapons use the crew's own optics. A firing slit has to be
@@ -210,7 +220,9 @@ func plan(s,x,v,focus:Vector3,shift:bool):
 	var target=Vector2.INF
 	var backing=false
 	var toward=v.at.direction_to(x.flat(focus)) if shift else axis
-	if not shift and advancing:toward=axis.lerp(v.at.direction_to(front),.6).normalized()
+	if not shift and advancing:
+		var follow=shoulder if shoulder.is_finite() else front
+		toward=axis.lerp(v.at.direction_to(follow),.6).normalized()
 	var limit=maxf(.0,(front-v.at).dot(axis)-SCREEN) if front.is_finite() else INF
 	if not advancing and front.is_finite():limit=minf(6.,limit)
 	if not shift and not advancing:limit=minf(limit,(v.goal-v.at).dot(axis))
@@ -233,6 +245,9 @@ func plan(s,x,v,focus:Vector3,shift:bool):
 			var back=absf(angle_difference(v.angle,dir.angle()))>PI*.5 and shift
 			var yaw=dir.angle()+(PI if back else .0)
 			var cost=absf(angle_difference(v.angle,yaw))*2.5+(.7 if back else .0)
+			if shoulder.is_finite():
+				var inside=(shoulder-p).dot(axis.orthogonal())*wing
+				cost+=maxf(.0,inside)*(.46 if shift else .93)
 			if shift:
 				cost+=run+absf(depth)*.38
 				if v.reserve==0 and gap>Steel.SECOND_SPAN:continue

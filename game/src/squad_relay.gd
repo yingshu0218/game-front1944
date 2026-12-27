@@ -262,13 +262,19 @@ func reserve_bound(s,u)->bool:
 	# together only while a real covering weapon is engaging. A posted
 	# rifleman keeps his wall until he can reserve the next one.
 	var crossing=false
-	if reserved.is_empty() and screened and not u.link.hold and u.link.gap>s.Coordination.RELEASE:
+	if screened and not u.link.hold and u.link.gap>s.Coordination.RELEASE:
 		for m in u.people:
 			if m.relay_side!=moving_side or m.seat>=0 or m.decision.gun:continue
 			if m.pressure.value>=s.Suppression.ALERT or not m.decision.willing(s,m,false):continue
 			if (m.at-u.pos).dot(front)>4.:continue
+			# Finding a single vacant foxhole need not send the entire
+			# second rifle group back to the ground. The chosen movers
+			# can keep their intervals under a confirmed covering weapon.
+			var focus=s.behavior.cover_focus(s,u,m)
+			if not reserved.is_empty() and not crossing:
+				if not focus.is_finite() or not m.movement.backed(s,u,m,focus):continue
 			reserved[m.identity]=true
-		crossing=not reserved.is_empty()
+			crossing=true
 	if reserved.is_empty():
 		if not fallback:return false
 		reserved[fallback.identity]=true
@@ -337,7 +343,7 @@ func start_step(s,u,swap:bool):
 			# this bound. Recover depth without cutting across a buddy's lane.
 			move+=front*clampf(lag-2.-move.dot(front),.0,4.25)
 		var goal=m.at+(destination-u.pos)+move
-		if crossing:
+		if crossing and m.seat<0:
 			# Keep each runner in his lane. The normal fan still checks
 			# reservations, the order corridor and the actual path.
 			var stride=clampf(6.5+lag*.6,4.5,8.)

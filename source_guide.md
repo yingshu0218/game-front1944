@@ -529,3 +529,10 @@ done
 - `shot_pose.gd` 的 `depth(m,a)` 把行进、下蹲、跪姿、卧姿和墙顶高度合成当前射击高度。`ranks.gd` 用插值后的姿势显示瞄准。`contact.gd` 用开火时的姿势检查遮挡和友军，弹道、枪口焰和后坐共用该次射击的枪口位置。
 - `locomotion.gdshaderinc` 解码枪口与瞄准方向。`handling.gdshaderinc` 按枪托长度反推右肩的抵肩点，在求解腿部前同步移动骨盆和胸廓。左手在前臂可及范围内沿护木滑动，受墙面约束。近景和远景都从同一套数据求解。`rest_pose.gdshaderinc` 控制后脚支点与膝盖高度。
 - 运行 `godot --headless --path game --script "$PWD/firing_pose_test.gd"` 检查两军八种枪械的姿势过渡、射线遮挡、开火时的实际枪口与画面位置。再运行 `muzzle_test.gd` 检查两档武器模型。实机中可以暂停后用单步检查射击和拉栓过程。
+
+## 0.108.0 低姿接近与遇袭机动
+
+- `opening_march.gd` 为纵队预留前后间距。正常开局的 28 米接近阶段约 20 秒。接敌后由 `individual_move.gd` 依据个人观察、掩体与路线选择步速，`posture.gd` 和 `weapon_carry.gd` 负责重心与持枪动作。
+- `contact_spread.gd`、`near_miss.gd`、`default_behavior.gd` 和 `squad_relay.gd` 分别处理遇敌分散、近弹反应、行动选择和掩护。优先转移到可用掩体。没有合适掩体时，进攻队员可分批短冲。严重压制、贴身落弹和手动卧倒仍有优先权。
+- `support_positions.gd` 从友军步兵的实际位置和进攻方向估算队形边缘，供 `battle_support.gd` 与 `tank_command.gd` 选位。支援可以影响步兵的移动时机，敌情仍受各自视野限制。
+- `march_test.gd` 验证行军时长、步速、动作和战术命令。`advance_under_fire_test.gd` 覆盖三张战场的遇敌反应和重火力配置，以及近弹、压制、个人命令和取消进攻的边界条件。

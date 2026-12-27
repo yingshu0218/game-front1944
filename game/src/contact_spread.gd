@@ -7,6 +7,7 @@ var starts=0
 var placed=0
 var arrivals=0
 var next_support=-1
+var next_pair=-1
 
 # Snapshot both feet and intended destinations before anyone moves. A new
 # claim is visible immediately, including to other squads on the same team.
@@ -211,6 +212,58 @@ func alternative(s,u,m)->bool:
 		next_support=s.tick+12
 	return true
 
+# Send only men with a free route. A nearby impact can start a lateral
+# break; a distant contact needs a forward bound or an actual firing post.
+# The landing is a temporary movement claim, never an invented cover slot.
+static func break_route(s,u,m,impact=false)->Vector2:
+	if not s.Default.attacking(u) or u.alive<2 or m.preference!=s.Pose.FREE or u.stance!=s.Pose.FREE:return m.at
+	if u.mission.catch_up or u.link.breach or m.pressure.pinned or m.movement.bound_after>s.tick:return m.at
+	if m.cast or m.cover_for>=0 or m.refill_left or m.decision.gun or m.energy<.35:return m.at
+	if not impact and ((u.lead>=0 and m==u.people[u.lead]) or s.Relay.in_burst(s,m)):return m.at
+	var source=s.behavior.cover_focus(s,u,m)
+	if not source.is_finite() or m.at.distance_squared_to(source)<s.Coordination.BUFFER**2:return m.at
+	var forward=m.at.direction_to(u.mission.center)
+	var incoming=m.at.direction_to(source)
+	var flank_dir=flank(u,m,incoming)
+	var halted=u.link.blocked or u.link.hold or u.contact_hold
+	var stop_axis=u.line_dir if not u.line_dir.is_zero_approx() else incoming
+	var limit=maxf(3.3,(m.at-u.pos).dot(stop_axis))
+	var best=m.at
+	var score=-INF
+	var reach=(5.4 if impact else 6.7)+m.decision.initiative*1.9
+	for angle in [.43,-.49,.88,-.95,1.30,-1.34,1.57,-1.57]:
+		var direction=incoming*cos(angle)+flank_dir*sin(angle)
+		if not halted and direction.dot(forward)<.12:continue
+		for run in [reach,reach*.63]:
+			var p=m.at+run*direction
+			if halted and (p-u.pos).dot(stop_axis)>limit:continue
+			if (p-u.pos).length_squared()>11.4**2 or p.distance_squared_to(source)<s.Coordination.BUFFER**2:continue
+			if not s.Assault.corridor(u,p) or not s.valid(p) or not s.walls.room_for_feet(p):continue
+			var room=s.spacing.room(u.team,m.identity,p,true,m.collision_radius(),2.05**2)
+			if room<2.05**2 or not s.spacing.clear_landing(p,m.collision_radius()):continue
+			var weight=.48*minf(room,15.)+direction.dot(forward)*run*.72+absf(sin(angle))*(4. if impact else 1.5)
+			if angle>0.:weight+=1.
+			if impact:weight+=clampf((p-m.near_point).length()-run,-2.,2.)
+			weight-=m.movement.risk(s.tick,m.at,p)
+			if not s.sight.clear(p,source):weight+=6.
+			if weight<=score or not s.walls.clear_leg(s,m.at,p):continue
+			best=p
+			score=weight
+	if best!=m.at:
+		s.spacing.claim(u.team,m.identity,best)
+		m.field_offset=best-u.pos
+		m.movement.bound_after=s.tick+16+roundi(16.*(1.-m.decision.initiative))+m.number%6
+	return best
+
+static func rush(s,u,m,p:Vector2,delay:int):
+	m.spread_goal=p
+	m.spread_at=s.tick+delay
+	m.spread_until=m.spread_at+clampi(ceili(m.at.distance_to(p)*3.4)+5,10,64 if m.seat>=0 else 38)
+	if m.seat<0:m.detour.clear()
+	m.shift_goal=Vector2.INF
+	s.contact_system.release(m,s.tick+1)
+
+
 func dispatch(s,u,m,first:bool)->bool:
 	var side=flank(u,m,axis(s,u,m))
 	var q=m.at+side*(2.25+.65*float(m.identity%3))
@@ -219,16 +272,60 @@ func dispatch(s,u,m,first:bool)->bool:
 		q=s.behavior.spots[m.seat]
 		m.field_offset=(q-u.pos).limit_length(8.6)
 		placed+=1
-	else:q=open_place(s,u,m,u.pos,m.at,false)
+	else:
+		q=break_route(s,u,m) if first else m.at
+		if q==m.at:q=open_place(s,u,m,u.pos,m.at,false)
 	m.space_after=s.tick+16+(m.identity*7)%9
 	if q.distance_squared_to(m.at)<.15:return false
-	m.spread_goal=q
-	m.spread_at=s.tick+(m.decision.scatter_delay(s,m) if first else 0)
-	m.spread_until=m.spread_at+clampi(ceili(m.at.distance_to(q)*3.4)+5,10,64 if m.seat>=0 else 38)
-	if m.seat<0:m.detour.clear()
-	m.shift_goal=Vector2.INF
-	s.contact_system.release(m,s.tick+1)
+	rush(s,u,m,q,m.decision.scatter_delay(s,m) if first else 0)
 	return true
+
+# A rifleman caught between two waves can miss a handoff. Check the
+# direction of real friendly fire, then move one pair at most. A vacant
+# post always wins. In open ground the next leg must make progress.
+func follow_fire(s,u):
+	if not s.Default.attacking(u) or s.tick<next_pair or u.alive<3 or u.link.breach or u.mission.catch_up:return
+	if u.path.is_empty():return
+	var halt=u.link.hold or u.contact_hold or u.link.blocked
+	next_pair=s.tick+4
+	var running=0
+	var guarding=0
+	var ready=[]
+	for m in u.people:
+		if not s.Coordination.standing(m):continue
+		if m.spread_until>s.tick or m.relay_role==s.Relay.TRAVEL or (m.seat>=0 and not m.settled):
+			running+=1
+			continue
+		if m.relay_role==s.Relay.SUPPORT:guarding+=1
+		if m.seat>=0 or m.motion.y<.68 or m.relay_role not in [s.Relay.FREE,s.Relay.SUPPORT]:continue
+		if m.decision.gun or m.preference!=s.Pose.FREE or m.pressure.value>=s.Suppression.ALERT:continue
+		if not s.Relay.available(m,s.tick) or not m.decision.willing(s,m,false):continue
+		if s.tick-m.fired<5 or s.tick<m.movement.bound_after or m.at.distance_squared_to(u.pos)>100.:continue
+		var focus=s.behavior.cover_focus(s,u,m)
+		if not focus.is_finite() or not m.movement.backed(s,u,m,focus):continue
+		ready.append(m)
+	if ready.is_empty() or running>=maxi(2,ceili(u.alive*.38)):return
+	ready.sort_custom(func(a,b):return a.fired<b.fired if a.fired!=b.fired else a.identity<b.identity)
+	var count=0
+	for m in ready:
+		var guard=m.relay_role==s.Relay.SUPPORT
+		if guard and (guarding<3 or s.tick-m.fired<=9 or m.sense.holding(s,u,m)):continue
+		var q=m.at+3.*m.at.direction_to(u.mission.center)
+		if s.behavior.choose(s,u,m,q,false,Vector2.INF,true,s.behavior.REFUGE):
+			q=s.behavior.spots[m.seat]
+		else:
+			if halt and m.notice_until<=s.tick:continue
+			q=break_route(s,u,m)
+			if q==m.at:continue
+		if guard:
+			s.Relay.clear_member(m)
+			guarding-=1
+		rush(s,u,m,q,count*3)
+		m.space_after=m.spread_until+8
+		next_pair=s.tick+14
+		count+=1
+		if count>=2 or count*3>=u.alive:break
+
 
 func begin(s,u):
 	if not deployed(s,u):
@@ -239,33 +336,38 @@ func begin(s,u):
 	var count=0
 	var options=[]
 	for m in u.people:
-		if not m.mind.aware(m,s.tick) and m.rival<0 and m.decision.order not in [s.Orders.CONTACT,s.Orders.COVER,s.Orders.BOUND,s.Orders.RELIEVE]:continue
-		if m.seat<0 and not fresh and s.tick>=m.movement.check_refuge and s.Default.exposed(s,u,m) and alternative(s,u,m):continue
+		if not s.Default.warned(s,u,m):continue
+		# The first man who sees the enemy does not consume his mates'
+		# opportunity to scatter when their own warning reaches them.
+		var reacting=fresh or (s.Default.attacking(u) and s.tick-m.movement.alerted>37)
+		m.movement.alerted=s.tick
+		if m.seat<0 and not reacting and s.tick>=m.movement.check_refuge and s.Default.exposed(s,u,m) and alternative(s,u,m):continue
 		if m.seat>=0 or not s.Relay.available(m,s.tick) or m.relay_role!=s.Relay.FREE or m.evade!=s.Reflex.CLEAR:continue
 		if m.at.distance_squared_to(u.pos)>132.25 and not s.Default.local_watch(s,u):continue
 		# A member with a clear view can cover the first rush. In a
 		# sudden close contact, stay off the path of the backing men.
 		# Normal cover searches and incoming-round reactions still run.
 		if u.link.gap<16. and m.rival>=0:continue
-		if fresh and not s.Default.guarding(u) and m.aim_at.is_finite() and (m.kit in [s.Roster.SUPPORT,s.Roster.US_SUPPORT,s.Roster.AUTO] or m.number==0):
+		if reacting and not s.Default.guarding(u) and m.aim_at.is_finite() and (m.kit in [s.Roster.SUPPORT,s.Roster.US_SUPPORT,s.Roster.AUTO] or m.number==0):
 			m.space_after=s.tick+14
 			continue
-		if not fresh:
+		if not reacting:
 			if s.tick<m.space_after or count>=2:continue
 			m.space_after=s.tick+6+m.identity%5
 			if s.spacing.room(u.team,m.identity,m.at,not (u.mission and (u.mission.direct or u.mission.defending)))>=9.:continue
 			if m.fired>=s.tick-5 or m.refill_left>0:continue
-		if fresh and (s.Default.attacking(u) or s.Default.local_watch(s,u)):
+		if reacting and (s.Default.attacking(u) or s.Default.local_watch(s,u)):
 			# Give the nearest runner first refusal. A soldier further back
 			# must not run across his path just because he is first on the roster.
 			var p=s.behavior.preview(s,u,m,m.at,false,true)
 			var cost=m.at.distance_squared_to(p) if p.is_finite() else INF
 			options.append([cost,m])
-		elif dispatch(s,u,m,fresh):count+=1
+		elif dispatch(s,u,m,reacting):count+=1
 	if not options.is_empty():
 		options.sort_custom(func(a,b):return a[0]<b[0] if a[0]!=b[0] else a[1].identity<b[1].identity)
 		for item in options:
 			if dispatch(s,u,item[1],true):count+=1
+	if not fresh and s.tick>=until:follow_fire(s,u)
 	if fresh and count>0:
 		starts+=1
 		until=s.tick+14
@@ -275,7 +377,7 @@ func moving(s,u,m):
 	if m.spread_until<=s.tick:
 		m.spread_until=-1
 		return false
-	if not deployed(s,u) or m.job or m.hand or m.avoiding() or m.down>.01 or m.yielding or m.hesitate>s.tick or m.stagger_until>s.tick:
+	if not deployed(s,u) or (m.pressure.pinned and m.seat<0) or m.job or m.hand or m.avoiding() or m.down>.01 or m.yielding or m.hesitate>s.tick or m.stagger_until>s.tick:
 		m.spread_until=-1
 		return false
 	if m.at.distance_squared_to(m.spread_goal)<m.arrival_sq(.18):

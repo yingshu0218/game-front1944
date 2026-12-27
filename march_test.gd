@@ -68,9 +68,13 @@ func opening(scenario:int,seed_value:int):
 				if u.kind==Org.INF:assert(m.settled and m.seat>=0 and s.behavior.taken.has(m.seat))
 		if s.tick==60:
 			for u in attackers:
-				for m in u.people:assert(distance[m.identity]>7. and m.walking.x>.5)
+				for m in u.people:
+					assert(distance[m.identity]>7. and m.walking.x>.5)
+					if u.kind==Org.INF:
+						assert(m.motion.z>.75 and m.motion.x>.2 and m.motion.y<.03)
+						assert(m.walking.y<.18 and distance[m.identity]<11.)
 		s.events.clear()
-	assert(not s.opening and s.attack_tick==s.tick and s.tick>=140 and s.tick<=170)
+	assert(not s.opening and s.attack_tick==s.tick and s.tick>=190 and s.tick<=210)
 	assert(shortest_gap>.82 and distance.values().min()>23.)
 	for u in attackers:
 		assert(u.pos==s.site.ATTACK[u.lane] and is_equal_approx(u.pos.distance_to(anchors[u.lane]),28.))

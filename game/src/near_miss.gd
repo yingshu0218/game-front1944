@@ -176,10 +176,20 @@ func respond(s,u,m,i:int):
 	s.contact_system.release(m,t+3)
 	m.evade_stop=Relay.stop_point(s,m)
 	if m.seat>=0:s.behavior.release(m)
-	if strong and u.auto and u.stance==s.Pose.FREE:
+	var scatter=moving and u.alive>1 and s.Default.attacking(u)
+	if (strong or scatter) and u.auto and u.stance==s.Pose.FREE:
 		if seek(s,u,m):
 			var distance=m.at.distance_to(s.behavior.spots[m.seat])
 			start(m,SEEK,t,maxi(24,ceili(distance*4.)+4)+variation)
+			return
+	# An incoming round across the route can be beaten by the last few
+	# steps to the next interval. Keep a direct hit at the feet, a pinned
+	# man, and a lone runner on the ordinary ground reaction.
+	if u.auto and moving and m.near_peak<.98 and m.near_load<1.19 and not m.pressure.pinned:
+		var p=u.spread.break_route(s,u,m,true)
+		if p!=m.at:
+			u.spread.rush(s,u,m,p,0)
+			start(m,TUCK,t,4+variation%2)
 			return
 	if strong and u.stance==s.Pose.FREE:
 		start(m,DROP,t,13+variation)

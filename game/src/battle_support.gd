@@ -8,6 +8,7 @@ const WRECK=4
 const MORTAR_FOOT=Vector3(.53,.092,0.)
 const MORTAR_LIP=Vector3(1.24,1.44,0.)
 const MORTAR_AXIS=MORTAR_LIP-MORTAR_FOOT
+const Positions=preload("res://src/support_positions.gd")
 const Command=preload("res://src/tank_command.gd")
 const RADIUS=[0.,0.,8.4,Command.SPLASH,7.2]
 const POWER=[0.,0.,2.06,2.68,1.71]
@@ -122,13 +123,15 @@ func deploy(s):
 	var layout=[Vector2.ZERO,Vector2(-.67,1.45),Vector2(-2.,-.92),Vector2(1.46,0.),Vector2(.57,.8),Vector2(1.31,-.52)]
 	for team in 2:
 		var row=s.land.support[team]
+		var line=Positions.new(s,team)
 		for k in [HMG,MORTAR]:
 			var c=Crew.new()
 			c.team=team
 			c.kind=k
-			c.heading=PI*team
+			c.heading=line.axis.angle()
 			c.prev=c.heading
-			c.at=position(s,row[k-1],c.heading,layout)
+			c.at=line.find(s,self,k,row[k-1],layout)
+			if not c.at.is_finite():c.at=position(s,row[k-1],c.heading,layout)
 			c.reserve=(5 if team==0 else 8) if k==HMG else (16 if team==0 else 13)
 			c.next=10+team*7
 			c.title=TITLES[team][k-1]
@@ -159,9 +162,14 @@ func deploy(s):
 		if row.size()>2:
 			var v=Armor.new()
 			v.team=team
-			v.at=row[2]
+			v.at=line.find(s,self,GUN,row[2],layout,v)
+			if v.at.is_finite():
+				v.orders.wing=line.flank(v.at)
+				v.goal=v.at+line.axis*row[2].distance_to(row[3])
+			else:
+				v.at=row[2]
+				v.goal=row[3]
 			v.before=v.at
-			v.goal=row[3]
 			v.angle=v.at.angle_to_point(v.goal)
 			v.head=v.angle
 			v.last_angle=v.angle
@@ -335,6 +343,24 @@ func friends_near(s,team:int,point:Vector2,radius:float,include_casualties=false
 			if m.at.distance_squared_to(point)<radius*radius:return true
 	return false
 
+# A nearby gun can release a bound only onto a sector the rifleman
+# already knows. Return no target, range or enemy position to the caller.
+func covers(s,team:int,at:Vector2,focus:Vector2)->bool:
+	if not focus.is_finite():return false
+	for c in posts:
+		if c.kind!=HMG or c.team!=team or c.last<0 or s.tick-c.last>7:continue
+		if at.distance_squared_to(c.at)>56.**2:continue
+		var m=c.unit.people[c.gunner]
+		if not s.Coordination.standing(m) or m.refill_left or m.pressure.pinned or m.fired!=c.last:continue
+		if m.fired_at.distance_squared_to(focus)>14.**2 or not s.sight.observed(c.at,m.fired_at):continue
+		if s.Assault.Command.clear_lane(s,c.unit,m,flat(m.fired_from),m.fired_from.y,m.fired_at,1.16,c.at):return true
+	return false
+
+func gun_lane(s,c,m,actor,at:Vector2)->bool:
+	if not s.sight.observed(c.at,at):return false
+	var h=s.contact_system.target_height(actor.identity)
+	return s.Assault.Command.clear_lane(s,c.unit,m,c.at,s.site.ground(c.at)+1.22,at,h)
+
 func operate(s,c):
 	c.prev=c.heading
 	var u=c.unit
@@ -375,7 +401,10 @@ func operate(s,c):
 	var pinned=m.pressure.pinned or m.stagger_until>s.tick
 	var observer=u.people[live[-1]] if c.kind==MORTAR else m
 	var reach=Gear.REACH[m.kit] if c.kind==HMG else 165.
-	var target=s.contact_system.find_infantry(s,c.team,observer.at,reach,u.id,observer,Vector2.from_angle(c.heading),observer)
+	var lane=Callable()
+	if c.kind==HMG:
+		lane=func(actor,p):return gun_lane(s,c,m,actor,p)
+	var target=s.contact_system.find_infantry(s,c.team,observer.at,reach,u.id,observer,Vector2.from_angle(c.heading),observer,lane)
 	var aim=Vector2.INF
 	if target>=0:aim=s.behavior.Corner.origin(s,s.contact_system.actors[target])
 	elif c.kind==MORTAR and s.tick-c.received<47:aim=c.report
@@ -418,6 +447,9 @@ func operate(s,c):
 	var tip=Landing.muzzle(s,m,c.at,d,1.)
 	if Landing.masked(s,tip,aim,c.at):return
 	var height=s.contact_system.target_height(target)
+	if not s.Assault.Command.clear_lane(s,u,m,flat(tip),tip.y,aim,height,c.at):
+		u.state="等待射界"
+		return
 	if m.sequence_left<=0:m.sequence_left=mini(Gear.TRAIN[m.kit],m.ammo)
 	s.contact_system.fire_round(s,u,m,c.at,1.,tip,d,reach,height,height)
 	fire_count[HMG]+=1
