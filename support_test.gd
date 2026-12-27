@@ -54,12 +54,12 @@ func _initialize():
 	assert(v.hp==0. and v.destroyed==s.tick and x.impacts[Arms.WRECK]==2)
 	var old=Sim.new(Sim.COAST)
 	old.start()
-	assert(old.initial==[38,29] and not old.support)
+	assert(old.initial==[110,29] and not old.support)
 	for scene in [Sim.RIDGE,Sim.COAST,Sim.VILLAGE]:
 		var match0=Sim.new(scene)
 		match0.start(194407,Sim.Opening.DISTANCE,true)
 		var y=match0.support
-		assert(match0.initial==[44,35] and y.posts.size()==4)
+		assert(match0.initial==([116,35] if scene==Sim.COAST else [44,35]) and y.posts.size()==4)
 		assert(y.armor.size()==(1 if scene==Sim.COAST else 2))
 		for i in match0.land.get("bunkers",[]):
 			var bay=match0.site.SECTIONS[i]

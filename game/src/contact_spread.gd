@@ -4,6 +4,7 @@ extends RefCounted
 var last_contact=-100
 var until=-1
 var starts=0
+var pending=false
 var placed=0
 var arrivals=0
 var next_support=-1
@@ -250,6 +251,7 @@ static func break_route(s,u,m,impact=false)->Vector2:
 			best=p
 			score=weight
 	if best!=m.at:
+		if not u.element.depart(s,u,m,false,impact):return m.at
 		s.spacing.claim(u.team,m.identity,best)
 		m.field_offset=best-u.pos
 		m.movement.bound_after=s.tick+16+roundi(16.*(1.-m.decision.initiative))+m.number%6
@@ -265,6 +267,7 @@ static func rush(s,u,m,p:Vector2,delay:int):
 
 
 func dispatch(s,u,m,first:bool)->bool:
+	if not u.element.room(s,u,m):return false
 	var side=flank(u,m,axis(s,u,m))
 	var q=m.at+side*(2.25+.65*float(m.identity%3))
 	if not s.behavior.choose(s,u,m,q,false,Vector2.INF,true):alternative(s,u,m)
@@ -274,7 +277,9 @@ func dispatch(s,u,m,first:bool)->bool:
 		placed+=1
 	else:
 		q=break_route(s,u,m) if first else m.at
-		if q==m.at:q=open_place(s,u,m,u.pos,m.at,false)
+		if q==m.at:
+			if not u.element.depart(s,u,m,false):return false
+			q=open_place(s,u,m,u.pos,m.at,false)
 	m.space_after=s.tick+16+(m.identity*7)%9
 	if q.distance_squared_to(m.at)<.15:return false
 	rush(s,u,m,q,m.decision.scatter_delay(s,m) if first else 0)
@@ -297,7 +302,7 @@ func follow_fire(s,u):
 			running+=1
 			continue
 		if m.relay_role==s.Relay.SUPPORT:guarding+=1
-		if m.seat>=0 or m.motion.y<.68 or m.relay_role not in [s.Relay.FREE,s.Relay.SUPPORT]:continue
+		if m.seat>=0 or (m.motion.y<.68 and not u.element.kneeling(s,m)) or m.relay_role not in [s.Relay.FREE,s.Relay.SUPPORT]:continue
 		if m.decision.gun or m.preference!=s.Pose.FREE or m.pressure.value>=s.Suppression.ALERT:continue
 		if not s.Relay.available(m,s.tick) or not m.decision.willing(s,m,false):continue
 		if s.tick-m.fired<5 or s.tick<m.movement.bound_after or m.at.distance_squared_to(u.pos)>100.:continue
@@ -332,6 +337,7 @@ func begin(s,u):
 		until=-1
 		return
 	var fresh=s.tick-last_contact>37
+	if fresh:pending=true
 	last_contact=s.tick
 	var count=0
 	var options=[]
@@ -341,6 +347,7 @@ func begin(s,u):
 		# opportunity to scatter when their own warning reaches them.
 		var reacting=fresh or (s.Default.attacking(u) and s.tick-m.movement.alerted>37)
 		m.movement.alerted=s.tick
+		if u.element.active and not u.element.room(s,u,m):continue
 		if m.seat<0 and not reacting and s.tick>=m.movement.check_refuge and s.Default.exposed(s,u,m) and alternative(s,u,m):continue
 		if m.seat>=0 or not s.Relay.available(m,s.tick) or m.relay_role!=s.Relay.FREE or m.evade!=s.Reflex.CLEAR:continue
 		if m.at.distance_squared_to(u.pos)>132.25 and not s.Default.local_watch(s,u):continue
@@ -361,6 +368,7 @@ func begin(s,u):
 			# must not run across his path just because he is first on the roster.
 			var p=s.behavior.preview(s,u,m,m.at,false,true)
 			var cost=m.at.distance_squared_to(p) if p.is_finite() else INF
+			if u.element.guards.has(m.identity) and cost<42.:cost*=.2
 			options.append([cost,m])
 		elif dispatch(s,u,m,reacting):count+=1
 	if not options.is_empty():
@@ -368,9 +376,12 @@ func begin(s,u):
 		for item in options:
 			if dispatch(s,u,item[1],true):count+=1
 	if not fresh and s.tick>=until:follow_fire(s,u)
-	if fresh and count>0:
+	# A late warning can reach the first runner several ticks after
+	# contact. Record the actual dispatch, without restarting the halt.
+	if pending and count>0:
+		pending=false
 		starts+=1
-		until=s.tick+14
+		if fresh:until=s.tick+14
 		u.relay.retry_at=maxi(u.relay.retry_at,until)
 
 func moving(s,u,m):

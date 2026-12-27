@@ -88,6 +88,7 @@ static func can_act(s,u,m,velocity:float)->bool:
 	# Allow existing moving animations only while actually changing position.
 	# A stopped actor with no place must first finish going to ground.
 	if velocity>.002 and m.tracking_step and not guarding(u):return true
+	if velocity<.0016 and m.motion.x>.7 and u.element.kneeling(s,m):return true
 	return m.motion.y>=.76
 
 static func pace(s,u)->float:

@@ -39,7 +39,7 @@ func refresh(app):
 	var ids=[]
 	if app.individual:ids.append(f.actor.identity)
 	else:
-		var group=app.s.groups[app.team][3] if app.view==app.CARE else app.unit()
+		var group=app.s.medics(app.team) if app.view==app.CARE else app.unit()
 		if app.following and app.following.kind!=3:group=app.following.unit
 		for m in group.people:ids.append(m.identity)
 	if pick and v.selected==ids and v.rendered==version:return

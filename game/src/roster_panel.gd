@@ -13,8 +13,8 @@ func close():
 
 func show(app,preselect=true):
 	opened=true
-	page=mini(2,app.unit().lane)
-	if preselect and app.individual and app.f.actor.home<3:
+	page=app.unit().lane if app.unit().kind==Org.INF else app.active_platoon()*3
+	if preselect and app.individual and app.f.actor.home<app.s.squad_count(app.team):
 		var m=app.f.actor
 		page=m.home
 		if Form.available(m):picked.append(m.identity)
@@ -80,12 +80,16 @@ func draw(h):
 	h.tx("已选 %d 人"%picked.size(),x+122,y+25,16,h.PALE)
 	h.tab("list_all","本页全选",Rect2(x+346,y+8,92,32),false,false,15)
 	h.tab("list_clear","清空",Rect2(x+444,y+8,71,32),false,false,15)
-	for i in 3:
+	var pages=app.s.squad_count(app.team)
+	var step=504./pages
+	for i in pages:
 		var count=0
 		for id in picked:
 			if app.s.contact_system.actors[id].home==i:count+=1
-		var label=h.TITLES[i]+("   ·   %d"%count if count else "")
-		h.tab("list_page"+str(i),label,Rect2(x+16+168*i,y+49,163,34),page==i,false,16)
+		var label=Org.squad_name(i)
+		if count:label+=(" · %d"%count if pages==3 else "")
+		h.tab("list_page"+str(i),label,Rect2(x+16+step*i,y+49,step-4,34),page==i,false,15)
+		if count and pages>3:h.box(Rect2(x+18+step*i,y+79,step-8,3),h.GOLD)
 	h.tx("原编号",x+46,y+100,14,h.MUTE)
 	h.tx("职责",x+112,y+100,14,h.MUTE)
 	h.tx("状态",x+224,y+100,14,h.MUTE)

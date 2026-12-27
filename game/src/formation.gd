@@ -38,6 +38,7 @@ static func create(s,team,party):
 	u.look=first.heading
 	u.facing=first.heading
 	u.lane=first.home
+	u.platoon=previous.platoon
 	u.morale=.0
 	for m in party:u.morale+=s.contact_system.owners[m.identity].morale/party.size()
 	u.alert=previous.alert
@@ -52,6 +53,7 @@ static func create(s,team,party):
 	return u
 
 static func reset_links(s,u):
+	u.element.reset()
 	u.orders.clear(u)
 	for m in u.people:
 		m.sense.regroup()

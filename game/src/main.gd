@@ -23,6 +23,7 @@ var confirm=""
 var view=WIDE
 var team=0
 var squad=1
+var platoon_page=[0,0]
 var panel=preload("res://src/roster_panel.gd").new()
 var person=0
 var seen_shots={}
@@ -238,6 +239,8 @@ func prepare():
 	current_job=null
 	last_job_at=-100
 	s=Match.new(scenario)
+	squad=s.squad_count(team)/2
+	platoon_page=[squad/3,0]
 	following=null
 	support_index=-1
 	s.start(runner,Match.Opening.DISTANCE,reinforced)
@@ -303,12 +306,16 @@ func overview():
 	if s.scenario==Match.COAST:
 		west=minf(west,-137.)
 		east=maxf(east,20.)
-		f.focus=Vector2((west+east)*.5,0.)
-	f.zoom=maxf([78.,98.,103.][s.scenario],(east-west)/viewport.aspect())
+		f.focus=Vector2((west+east)*.5,6.5)
+	f.zoom=maxf([78.,98.,142.][s.scenario],(east-west)/viewport.aspect())
 	f.target_zoom=f.zoom
 	f.target_yaw=.0
 	f.yaw=.0
 	f.set_view(.0)
+
+func active_platoon()->int:
+	if unit().kind==Match.Roster.INF:platoon_page[team]=unit().platoon
+	return platoon_page[team]
 
 func choose(group,index,center=false):
 	if index<0 or index>=s.groups[group].size():return
@@ -318,6 +325,7 @@ func choose(group,index,center=false):
 	support_index=-1
 	team=group
 	squad=index
+	active_platoon()
 	s.side=team
 	if not menu and f.vision.team!=team:
 		f.change_side(team)
@@ -464,7 +472,7 @@ func seek_care(force=false):
 		if weight>priority:
 			best=job
 			priority=weight
-	if not force and current_job==best and (best!=null or f.track_unit==s.groups[team][3]):return
+	if not force and current_job==best and (best!=null or f.track_unit==s.medics(team)):return
 	current_job=best
 	f.target_yaw=.52
 	if best:
@@ -475,7 +483,7 @@ func seek_care(force=false):
 		f.target_zoom=6.7
 	else:
 		f.track_patient=null
-		f.track_unit=s.groups[team][3]
+		f.track_unit=s.medics(team)
 		f.focus=f.track_unit.visible_center(f.saved_alpha)
 		f.target_zoom=10.
 
@@ -540,7 +548,7 @@ func regroup(ids,operation,point=Vector2.INF,defending=false):
 	return true
 
 func assign(point,objective=false,defending=false):
-	if not point.is_finite() or point.x< -Match.HALF.x+2. or point.x>MAX_ORDER.x or absf(point.y)>MAX_ORDER.y:
+	if not point.is_finite() or point.x< -Match.HALF.x+2. or point.x>MAX_ORDER.x or absf(point.y)>(76. if s.scenario==Match.COAST else MAX_ORDER.y):
 		notify_user("请在"+s.site.TARGET+"附近指定目标")
 		return
 	if panel.opened and panel.picked.is_empty() and not objective:
@@ -550,7 +558,7 @@ func assign(point,objective=false,defending=false):
 		regroup(panel.picked,Match.Formation.GROUP,point if not objective else Vector2.INF,defending)
 		if objective and not panel.opened:s.set_objective([unit()],SQUARE,team)
 		return
-	if squad==3:
+	if unit().kind==Match.Roster.AID:
 		notify_user("医疗组自动寻找伤员")
 		return
 	if individual and not objective:
@@ -620,7 +628,10 @@ func handle(key):
 			after_step=true
 			paint(.1,1.)
 		"wide":overview()
-		"team":choose(1-team,unit().lane)
+		"team":
+			var other=1-team
+			var slot=platoon_page[other]*3+unit().lane%3
+			choose(other,s.squad_count(other) if unit().kind==Match.Roster.AID else slot)
 		"squad":
 			if view==SQUAD:overview()
 			else:watch_squad()
@@ -772,7 +783,10 @@ func keyboard(code):
 		if panel.opened:return "formation"
 		if view!=WIDE:return "wide"
 		return "home"
-	if code>=KEY_1 and code<=KEY_4:return "slot"+str(code-KEY_1)
+	var count=s.squad_count(team)
+	if code>=KEY_KP_1 and code<=KEY_KP_9:code=KEY_1+(code-KEY_KP_1)
+	if code>=KEY_1 and code<=KEY_9 and code-KEY_1<count:return "slot"+str(code-KEY_1)
+	if code in [KEY_0,KEY_KP_0] or (count==3 and code==KEY_4):return "slot"+str(count)
 	return {KEY_SPACE:"pause",KEY_T:"speed",KEY_PERIOD:"step",KEY_R:"restart",
 		KEY_F3:"squad",KEY_F4:"care",KEY_F9:"hide",KEY_F:"formation",KEY_G:"gear",KEY_X:"person",KEY_C:"cover",KEY_Z:"shots",KEY_TAB:"team",
 		KEY_BRACKETLEFT:"prev",KEY_BRACKETRIGHT:"next",KEY_HOME:"wide",KEY_N:"standby",KEY_H:"guard",KEY_J:"injury",
@@ -904,12 +918,25 @@ func check_install():
 	ok=ok and menu and s.scenario==Match.COAST and f.coast.visible and not f.ridge.visible and not f.village.visible
 	handle("play")
 	for i in 56:_process(.1)
-	ok=ok and s.opening!=null and s.tick==56 and s.initial==[44,35] and s.support.armor.size()==1
+	ok=ok and s.opening!=null and s.tick==56 and s.initial==[116,35] and s.support.armor.size()==1
+	handle(keyboard(KEY_9))
+	ok=ok and unit().lane==8 and unit().kind==Match.Roster.INF and active_platoon()==2
+	handle(keyboard(KEY_F))
+	ok=ok and panel.page==8 and panel.rows(self).size()==12
+	handle(keyboard(KEY_F))
+	handle(keyboard(KEY_TAB))
+	ok=ok and team==1 and squad==2
+	handle(keyboard(KEY_TAB))
+	ok=ok and team==0 and squad==8
+	handle(keyboard(KEY_0))
+	ok=ok and unit()==s.medics(team)
+	handle(keyboard(KEY_4))
+	ok=ok and squad==3 and unit().kind==Match.Roster.INF
 	handle(keyboard(KEY_K))
 	ok=ok and following==s.support.posts[0]
 	handle("restart")
 	handle("yes")
-	ok=ok and s.scenario==Match.COAST and s.tick==0 and s.units.size()==12 and not following
+	ok=ok and s.scenario==Match.COAST and s.tick==0 and s.units.size()==18 and not following
 	handle("home")
 	handle("yes")
 	handle(keyboard(KEY_1))

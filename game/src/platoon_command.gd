@@ -17,6 +17,9 @@ var last_confirmed=-1
 # All participants keep the same axes until the assignment changes. A
 # squad bending toward the objective must not swap its left and right.
 var forward=Vector2.RIGHT
+# Shared direction of a multi-platoon approach. A single platoon
+# retains freedom to turn on either side of its own bearing.
+var front_axis=Vector2.ZERO
 var right=Vector2.DOWN
 var target=Vector2.ZERO
 var bends=PackedVector2Array()

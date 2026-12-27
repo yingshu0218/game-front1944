@@ -81,6 +81,8 @@ static func sample(s,u,m,i):
 	var open_ground=free and s.Default.exposed(s,u,m)
 	if free and u.kind==s.Roster.AID and s.AidFollow.idle(u,m) and not moving and m.aid_post.is_finite() and m.seat<0:
 		open_ground=m.at.distance_squared_to(m.aid_post)<.36
+	var ready_low=open_ground and u.element.kneeling(s,m)
+	if ready_low:open_ground=false
 	var ground=open_ground or (not on_task and (m.preference==GROUND or (free and s.tick<m.dip_until and not moving)))
 	# Stay on the elbows across a sight gap or a short shuffle. Measure
 	# from the last actual stop so sustained travel can still stand up.
@@ -88,7 +90,7 @@ static func sample(s,u,m,i):
 	if free and m.seat<0 and m.motion.y>.52 and m.lift>.77 and m.action.keep_line(s,u,m):
 		if m.at.distance_squared_to(m.action.prone_from)<.81:ground=true
 	var low=not on_task and (m.preference==LOW or leaning or (free and not moving and m.settled and (u.shock>s.tick or m.strain>.2)))
-	if free and m.spread_until>s.tick:low=true
+	if ready_low or (free and m.spread_until>s.tick):low=true
 	if free and m.pressure.value>=s.Suppression.ALERT:
 		low=true
 		if m.pressure.pinned and not moving and m.seat<0:ground=true

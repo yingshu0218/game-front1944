@@ -742,6 +742,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 	return selected
 
 func choose(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false,intent=NORMAL):
+	if u.element.active and not from_point.is_finite() and not u.element.room(s,u,m):return false
 	var offer=Offer.new()
 	find_cover(s,u,m,q,arrival,from_point,spreading,intent,offer)
 	return reserve(s,u,m,offer,from_point,intent)
@@ -752,6 +753,8 @@ func reserve(s,u,m,offer:Offer,from_point:Vector2,intent:int)->bool:
 	var selected=offer.slot
 	if destroyed.has(selected):return false
 	if selected>=0:
+		# Explicit danger at the feet can always send a man into shelter.
+		if u.element.active and not from_point.is_finite() and not u.element.depart(s,u,m,true):return false
 		var focus=from_point if from_point.is_finite() else cover_focus(s,u,m)
 		var deployed=u.spread.deployed(s,u)
 		# Swap a held position only after a viable forward slot is known.

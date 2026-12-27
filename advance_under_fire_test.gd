@@ -72,6 +72,7 @@ func battle(map_id:int):
 			assert(s.valid(c.at))
 	var rush=0
 	var split=0
+	var anchored=0
 	var post_shots=0
 	var seen={}
 	while s.opening:
@@ -84,22 +85,29 @@ func battle(map_id:int):
 	assert(seen.size()>=2)
 	for i in 60:
 		s.step()
-		for u in s.groups[0].slice(0,3):
+		for u in s.groups[0].slice(0,s.squad_count(0)):
 			var crossing=0
+			var able=0
+			var shooting=false
 			var holding=0
 			for m in u.people:
 				if not Sim.Coordination.standing(m):continue
+				able+=1
+				if m.fired==s.tick and m.at.distance_squared_to(m.prev)<.04**2 and Sim.Default.covered(s,m):shooting=true
 				if m.movement.gait==m.movement.RUSH and m.at.distance_squared_to(m.prev)>.34**2:
 					crossing+=1
 					assert(not m.pressure.pinned or m.fired!=s.tick)
 				if m.fired==s.tick or m.motion.y>.74 or Sim.Default.covered(s,m):holding+=1
+			if u.element.active and able>=4:assert(crossing*4<able*3)
+			if crossing and shooting:anchored+=1
 			rush+=crossing
 			if crossing and holding:split+=1
 		for e in s.events:
 			if e[0]=="shot" and s.contact_system.owners[e[9]].station==Fire.HMG:post_shots+=1
 		s.events.clear()
+	if map_id==Sim.COAST:assert(anchored>0)
 	assert(rush>0 and split>0 and post_shots>0)
-	print("Field ",map_id," low approach, spread and flank support ",rush," runs, ",split," mixed samples, ",post_shots," heavy MG shots PASS")
+	print("Field ",map_id," low approach, spread and flank support ",rush," runs, ",split," mixed samples, ",anchored," protected fire + run samples, ",post_shots," heavy MG shots PASS")
 
 func _initialize():
 	ambush()

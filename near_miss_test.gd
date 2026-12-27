@@ -181,7 +181,8 @@ func field(seed_value:int):
 	# The first firing line now has shelter on both approaches. Sample
 	# the following bounds too, keeping the same reaction and recovery
 	# requirements. Never count frozen frames after the match ends.
-	for i in 1200:
+	# Staggered bounds can bring the last close calls later in the fight.
+	for i in ceili(Sim.FIGHT_TIME/Sim.STEP):
 		if s.winner>=0:break
 		advance(s,1)
 		for u in s.units:

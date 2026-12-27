@@ -119,7 +119,7 @@ func _initialize():
 	for u in s.groups[0]:
 		for m in u.people:
 			check(s.valid(m.at),"landing area "+str(m.at))
-	check(s.initial==[38,29] and s.units.size()==8,"roster")
+	check(s.initial==[110,29] and s.units.size()==14,"roster")
 	defense(s)
 	trench_walk(s)
 	for j in 3:climb(j)

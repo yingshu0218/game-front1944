@@ -304,5 +304,5 @@ func observe(s,u):
 	elif u.contact:stage="接敌中"
 	else:stage="接近目标"
 	if secured and not previous and u.team==s.side and s.tick-last_notice>=80:
-		s.dispatch.append(["第 %02d 班  ·  已控制%s，转入守卫"%[u.id+1,title],s.age])
+		s.dispatch.append([s.Roster.title(u)+"  ·  已控制%s，转入守卫"%title,s.age])
 		last_notice=s.tick

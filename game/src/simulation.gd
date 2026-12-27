@@ -405,11 +405,13 @@ class Trooper:
 		return evade>=Reflex.DUCK
 
 class Unit:
+	var platoon:=0
 	var orders=Orders.new()
 	var link=Coordination.Link.new()
 	var mission=null
 	var relay=Relay.new()
 	var spread=Spread.new()
+	var element=preload("res://src/covering_element.gd").new()
 	var style=Default.ACTIVE
 	var id := 0
 	var team := 0
@@ -524,7 +526,7 @@ func _init(map_id:int=VILLAGE,battlefield=null):
 	roadside=land.get("roadside",[])
 	LOCATIONS=[site.TITLE]
 	KEYS=[site.TARGET]
-	HOMES=[site.ATTACK[3],Vector2(80,0)]
+	HOMES=[site.ATTACK[-1],Vector2(80,0)]
 	grid.region = Rect2i(0,0,145,109)
 	grid.cell_size = Vector2(2,2)
 	grid.offset = -HALF
@@ -594,14 +596,24 @@ func nearest(p):
 		if best.is_finite(): return best
 	return Vector2.ZERO
 
+# Roster indices are stable even if the player detaches or reforms a party.
+# The last deployment point on the attacking side belongs to the aid team.
+func squad_count(team:int)->int:
+	return site.ATTACK.size()-1 if team==Roster.US else site.SECTORS.size()
+
+func medics(team:int):
+	return groups[team][squad_count(team)]
+
 # Callers studying an engagement can still deploy directly on the line.
 func start(seed_value:int=194407,approach_metres:float=.0,reinforced=false):
 	assert(units.is_empty())
 	rng.seed=seed_value
 	for team in 2:
-		for slot in 4:
-			var pos=site.ATTACK[slot] if team==Roster.US else (site.REAR if slot==3 else site.SECTORS[slot])
-			var u=spawn(team,Roster.AID if slot==3 else Roster.INF,pos,slot)
+		var count=squad_count(team)
+		for slot in count+1:
+			var pos=site.ATTACK[slot] if team==Roster.US else (site.REAR if slot==count else site.SECTORS[slot])
+			var u=spawn(team,Roster.AID if slot==count else Roster.INF,pos,slot)
+			if slot<count:u.platoon=slot/3
 			groups[team].append(u)
 			initial[team]+=u.people.size()
 	if reinforced:
@@ -611,11 +623,11 @@ func start(seed_value:int=194407,approach_metres:float=.0,reinforced=false):
 	owner[0]=1
 	control[0]=-1.
 	if approach_metres<=.0:set_objective(groups[0],POSTS[0],0)
-	for lane in 3:Works.deploy(self,groups[1][lane])
+	for lane in squad_count(1):Works.deploy(self,groups[1][lane])
 	if approach_metres>.0:
 		opening=Opening.new()
 		opening.deploy(self,approach_metres)
-	for team in 2:groups[team][3].decision=0
+	for team in 2:medics(team).decision=0
 	contact_system.prepare(self)
 	count_heads(0)
 	events.clear()
@@ -649,7 +661,7 @@ func spawn(team,kind,p,lane,amount=0):
 	# the weapons soldiers actually carry, including after regrouping.
 	var loadout=lane
 	if team==Roster.US and kind==Roster.INF:
-		loadout=2 if lane==land.get("attached_gun",2) else 0
+		loadout=2 if lane%3==land.get("attached_gun",2) else 0
 	for i in amount:
 		var m = Trooper.new()
 		m.home=lane
@@ -728,6 +740,7 @@ func route(u,p,order,force=false):
 	behavior.reset_unit(u,tick,u.auto and order not in ["撤回","重整"])
 
 func clear_objective(u):
+	u.element.reset()
 	u.orders.clear(u)
 	if u.mission==null:return
 	u.mission=null
@@ -826,7 +839,14 @@ func set_objective(group,p:Vector2,issuer:int=0,point_order=false,defending=fals
 			if Assault.applies(self,ally) and ally.mission.center==changed[0].mission.center:peers.append(ally)
 		for u in changed:
 			if not peers.has(u) and Assault.applies(self,u):peers.append(u)
-		Assault.Command.arrange(self,peers)
+		var platoons=Coordination.platoons(peers)
+		if platoons.size()>1:
+			var origin=Vector2.ZERO
+			for peer in peers:origin+=peer.pos
+			var forward=(origin/peers.size()).direction_to(changed[0].mission.center)
+			for peer in peers:
+				if peer in changed:peer.mission.command.front_axis=forward
+		for platoon in platoons:Assault.Command.arrange(self,platoon)
 	for u in changed:
 		u.mission.plan(self,u)
 		if defending:u.mission.observe(self,u)
@@ -838,6 +858,7 @@ func march(u):
 		u.last=u.pos
 		return
 	if u.auto and u.kind==Roster.AID and u.decision<=tick:AidFollow.plan(self,u)
+	u.element.prepare(self,u)
 	var paused=reflex.prepare(self,u)
 	u.last = u.pos
 	u.retreat=maxf(0.,u.retreat-STEP)
@@ -906,7 +927,7 @@ func march(u):
 		u.retreat=7.
 		u.crisis_since=-1
 		u.retreat_after=tick+270
-		if u.team==side:dispatch.append(["第 %02d 班士气低落，暂时重整"%(u.id+1),age])
+		if u.team==side:dispatch.append([Roster.title(u)+"士气低落，暂时重整",age])
 	if u.retreat>0:u.state="重整队伍"
 
 var occupied={}
@@ -1019,7 +1040,7 @@ func follow(u,m,index):
 		q=m.at if tick<m.spread_at else m.spread_goal
 	elif m.relay_role!=Relay.FREE:
 		q=Relay.point(self,m)
-	elif hold_step:
+	elif hold_step or u.element.posted(self,u,m):
 		q=m.at
 		m.on_route=false
 		m.tracking_step=false
@@ -1106,6 +1127,13 @@ func follow(u,m,index):
 	# A brief reaction from one nearby walker, with no break in a player order.
 	if m.check_until>tick and tick>=m.look_at_tick and u.auto and m.hand==0 and not u.waiting and not m.yielding and u.retreat<=0. and u.order not in ["撤回","重整"] and m.at.distance_squared_to(u.pos)<49.:
 		speed*=.41+.59*smoothstep(.0,4.,tick-m.look_at_tick)
+	# A formation correction is not permission to start another bound.
+	# Guards keep a firing stance while the existing runners finish.
+	if u.element.active and not evading and not m.edge and not m.bypass and m.turn.post<0 and not m.tracking_step and m.seat<0 and not m.cast and not stressed and not attending and m.at.distance_squared_to(q)>1.:
+		if not u.element.depart(self,u,m,false):
+			q=m.at
+			m.on_route=false
+			m.detour.clear()
 	var personal_route=not evading and u.mission!=null and not carrying and not attending and not m.helping and not m.yielding and u.retreat<=0.
 	if personal_route and q!=m.at:
 		var goal=q

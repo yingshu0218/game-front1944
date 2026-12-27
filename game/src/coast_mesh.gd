@@ -330,7 +330,7 @@ func populate(parent,s):
 		var row=Beach.WRECKS[i]
 		craft(Vector3(row[0],0,row[1]),row[2],row[3],-Beach.YAW[i],true)
 	for i in 3:
-		var z=Beach.ATTACK[i].y
+		var z=Beach.BOAT_LANES[i]
 		craft(Vector3(-131.5-i*.41+Beach.inlet(z),0,z),12.9,4.25,[.09,-.12,.16][i],false)
 	for row in Beach.CRATERS:
 		var c=Vector2(row.x,row.y)

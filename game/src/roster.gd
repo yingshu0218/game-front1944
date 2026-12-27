@@ -47,7 +47,10 @@ static func outfit(team:int,kind:int,i:int,lane:int=0)->int:
 static func title(u)->String:
 	if u.detachment>0:
 		return ("单兵" if u.people.size()==1 else "临编")+" %02d"%u.detachment
-	return ["一班","二班","三班","医疗组"][u.lane]
+	return "医疗组" if u.kind==AID else squad_name(u.lane)
+
+static func squad_name(lane:int)->String:
+	return "一二三四五六七八九"[lane]+"班" if lane>=0 and lane<9 else "%d 班"%(lane+1)
 
 static func call_sign(m)->String:
 	return "%d-%02d"%[m.home+1,m.number+1]

@@ -480,6 +480,15 @@ func schedule(s,peers):
 		if c.hold:c.role="接应友班"
 		elif peers.size()>1:c.role="交替跟进" if ready or moving>1 else "先行接近"
 
+# Share a destination across the force, but assign covering and moving
+# elements inside each platoon. Path costs and cover claims stay global.
+static func platoons(units:Array)->Array:
+	var groups={}
+	for u in units:
+		if not groups.has(u.platoon):groups[u.platoon]=[]
+		groups[u.platoon].append(u)
+	return groups.values()
+
 func decide(s,side):
 	var orders={}
 	var active=false
@@ -507,15 +516,18 @@ func decide(s,side):
 			c.advanced=s.tick
 			c.remaining=c.center.distance_to(chosen.dest)
 			c.entrants+=1
-	for peers in orders.values():
-		if not peers[0].mission.direct and not peers[0].mission.defending:
-			s.Assault.Command.coordinate(s,peers)
-			if s.tick%6==side:Support.review(s,peers)
-		if s.tick%6==side:Plan.review(s,peers)
-		schedule(s,peers)
-		support(s,peers)
-		if s.tick%6==side and not peers[0].mission.direct and not peers[0].mission.defending:
-			for u in peers:u.mission.support.assign_fire(s,u)
+	for assigned in orders.values():
+		for peers in platoons(assigned):coordinate_platoon(s,side,peers)
+
+func coordinate_platoon(s,side,peers):
+	if not peers[0].mission.direct and not peers[0].mission.defending:
+		s.Assault.Command.coordinate(s,peers)
+		if s.tick%6==side:Support.review(s,peers)
+	if s.tick%6==side:Plan.review(s,peers)
+	schedule(s,peers)
+	support(s,peers)
+	if s.tick%6==side and not peers[0].mission.direct and not peers[0].mission.defending:
+		for u in peers:u.mission.support.assign_fire(s,u)
 
 # Limit only motion that would eat into the gap. Sideways movement, yielding,
 # carrying and leaving the area keep their own animation and path.

@@ -18,7 +18,6 @@ const PALE=Color("ffdc91")
 const CYAN=Color("85d8fc")
 const SIDES=[Color("64c5f6"),Color("fa8970")]
 const NAMES=["美军","德军"]
-const TITLES=["一班","二班","三班","医疗组"]
 const LENSES=["全身","上身","低机位"]
 const HOT=Color("2d4142f5")
 const DEEP=Color("0b1517ed")
@@ -185,7 +184,9 @@ func start_screen():
 	for i in 2:
 		var a=x+220*i
 		draw_circle(Vector2(a+5,y+109),5,SIDES[i],true,-1.,true)
-		tx("%s  %d 人"%[("美军进攻" if i==0 else "德军防守"),app.s.initial[i]],a+20,y+109,18,SIDES[i],BOLD)
+		var caption="美军进攻" if i==0 else "德军防守"
+		if app.s.squad_count(i)>3:caption+="  %d 班"%app.s.squad_count(i)
+		tx("%s  %d 人"%[caption,app.s.initial[i]],a+20,y+109,17,SIDES[i],BOLD)
 	var arms="火力支援   开     ·     重机枪   迫击炮   坦克" if app.reinforced else "火力支援   关     ·     步兵战"
 	tab("reinforce",arms+"     L",Rect2(x,y+138,434,42),app.reinforced,false,16)
 	var r=Rect2(x,y+193,434,68)
@@ -441,16 +442,26 @@ func roster():
 	var y=h-108
 	draw_texture_rect(low_fade,Rect2(0,h-180,w,180),false)
 	tab("team",NAMES[app.team]+"  ↔",Rect2(left,y,96,68))
-	for i in 4:
+	var count=app.s.squad_count(app.team)
+	var page=app.active_platoon()
+	if count>3:
+		for k in ceili(count/3.):
+			var first=k*3
+			var slot=mini(first+app.unit().lane%3,count-1)
+			var caption="%s排    %d–%d 班"%["一二三"[k],first+1,mini(first+3,count)]
+			tab("slot"+str(slot),caption,Rect2(left+102+k*154,y-38,149,33),k==page,false,15)
+	for card in 4:
+		var i=count if card==3 else page*3+card
+		if card<3 and i>=count:continue
 		var u=app.s.groups[app.team][i]
-		var x=left+102+i*154
+		var x=left+102+card*154
 		var r=Rect2(x,y,149,68)
 		var hot=hit("slot"+str(i),r)
 		var col=SIDES[app.team]
 		var current=app.squad==i
 		box(r,HOT if hot or current else DEEP,GOLD if current else LINE,2 if current else 1)
-		badge(Vector2(x+17,y+21),col,i==3,.8)
-		tx(TITLES[i],x+34,y+21,16,IV,BOLD)
+		badge(Vector2(x+17,y+21),col,u.kind==Org.AID,.8)
+		tx(Org.title(u),x+34,y+21,16,IV,BOLD)
 		right("%d/%d"%[u.alive,u.people.size()],x+135,y+21,16,col,BOLD)
 		tx(state(u),x+13,y+47,15,WEAK)
 		if u.hurt:right("伤 %d"%u.hurt,x+135,y+47,14,GOLD)
@@ -468,7 +479,8 @@ func roster():
 		mid(labels[i],rect.get_center().x,y+22,17,PALE if selected else IV)
 		mid(hints[i],rect.get_center().x,y+46,14,WEAK,REG)
 	var help="1–4 选队    Tab 换阵营    右键指定目标    Shift + 右键防守    N 取消目标    B 返回"+app.s.site.TARGET+"    Z 看射姿    C 看战术    T 变速"
-	if app.individual and app.squad!=3:help="[   ] 切换队员      右键单独派出      Shift + 右键防守      N 取消目标      Z 看射姿      C 看战术      回车切换镜头      空格暂停"
+	if count>3:help=help.replace("1–4 选队","1–9 选班    0 医疗组")
+	if app.individual and app.unit().kind!=Org.AID:help="[   ] 切换队员      右键单独派出      Shift + 右键防守      N 取消目标      Z 看射姿      C 看战术      回车切换镜头      空格暂停"
 	if app.panel.opened:help="点选士兵或勾选名单     右键派出所选人员     Shift + 右键防守     N 取消目标     Home 全景     空格暂停     Esc 取消选择"
 	mid(help,w*.5,h-20,15,IV,REG)
 
@@ -545,7 +557,7 @@ func readout():
 				text+="     还需移动 %.1f"%(j.drag.length-j.drag.walked)
 		else:
 			head=NAMES[app.team]+"   /   医疗组"
-			text=state(s.groups[app.team][3]) if s.groups[app.team][3].alive else "暂无救护人员"
+			text=state(s.medics(app.team)) if s.medics(app.team).alive else "暂无救护人员"
 	elif u.kind==Org.AID:
 		text="待救护 %d     已救回 %d     转运 %d"%[s.injuries[u.team],s.rescued[u.team],s.relief.deliveries[u.team]+s.relief.secured[u.team]]
 		if not u.care and u.alive and is_finite(u.link.aid_gap):text+="     距步兵 %.0f"%u.link.aid_gap
@@ -575,7 +587,7 @@ func readout():
 	var armed=app.individual and f.actor.kit!=Org.BAG
 	var person=f.actor if app.individual else null
 	var squad=u
-	if app.view==app.CARE:squad=app.current_job.squad if app.current_job else s.groups[app.team][3]
+	if app.view==app.CARE:squad=app.current_job.squad if app.current_job else s.medics(app.team)
 	var report=Pressure.group(squad) if not person else null
 	var show_pressure=Pressure.active(person) if person else report.count>0
 	var thought=person.mind.explanation(s,u,person) if person else ""
@@ -630,8 +642,9 @@ func readout():
 		tx("个人达到 35% 时压低姿势，75% 时暂停射击。",39,at+43,15,GOLD)
 		tx("降至 45% 可重新接敌。按 F 查看步兵个人压制。",39,at+69,15,WEAK)
 	if app.notice_time>0.:
-		box(Rect2(w*.5-205,h-165,410,39),DEEP,LINE)
-		mid(app.notice,w*.5,h-146,17,PALE)
+		var notice_y=h-(203 if app.s.squad_count(app.team)>3 else 165)
+		box(Rect2(w*.5-205,notice_y,410,39),DEEP,LINE)
+		mid(app.notice,w*.5,notice_y+19,17,PALE)
 
 func dialog():
 	regions.clear()

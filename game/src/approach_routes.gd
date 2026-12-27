@@ -103,6 +103,20 @@ static func offer(s,u,points:PackedVector2Array,side:int,focus:Vector2)->Offer:
 			via.append(shoulder)
 			score+=2.
 		if via.size()==1 and distance>4.*STRIDE:continue
+		# A locally attractive turn can cross another platoon's whole
+		# approach or take a wing well behind the line of departure.
+		if not frame.front_axis.is_zero_approx():
+			var across=frame.front_axis.orthogonal()
+			var start_side=(u.pos-order.center).dot(across)
+			var reverse=false
+			for p in via:
+				if (p-u.pos).dot(frame.front_axis)<-order.radius*.45:
+					reverse=true
+					break
+				if absf(start_side)>order.radius and (p-order.center).dot(across)*signf(start_side)<-order.radius*.6:
+					reverse=true
+					break
+			if reverse:continue
 		var route=join(s,u.pos,via,s.nearest(order.center))
 		if route.is_empty() or route.size()*s.grid.cell_size.x>budget*2.22+STRIDE:continue
 		score-=maxf(.0,route.size()*s.grid.cell_size.x-budget)*.12

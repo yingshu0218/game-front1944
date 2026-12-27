@@ -121,6 +121,7 @@ func select_movers(s,u,group:Array,swap:bool)->Array:
 			anchor=m
 		if swap and m.relay_role!=SUPPORT:continue
 		if s.Assault.posted(s,u,m):continue
+		if u.element.active and (u.element.guards.has(m.identity) or not u.element.room(s,u,m)):continue
 		if not m.cast and not m.refill_left and not in_burst(s,m):candidates.append(m)
 	var size=mini(3,ceili(group.size()*.32))
 	if group.size()<=3:size=1
@@ -305,6 +306,9 @@ func start_step(s,u,swap:bool):
 		var m=u.people[i]
 		if m.relay_side<0:continue
 		if m.seat<0 or m.settled:m.detour.clear()
+		if m.relay_side==moving_side and u.element.active:
+			var landing=s.Default.seeking(m) or m.movement.proposal.is_finite()
+			if not u.element.depart(s,u,m,landing):m.relay_side=1-moving_side
 		if m.relay_side!=moving_side:
 			if m.movement.proposal.is_finite():m.movement.cancel()
 			# Preserve a finished foot plant and action across the handoff.
@@ -517,8 +521,9 @@ func link_up(s,u,enter:bool,posted=false):
 			intent=s.behavior.COVER_BOUND
 			goal=m.at+front*7.
 		if not enter and m.movement.can_stage(s,u,m):
+			if not u.element.room(s,u,m):continue
 			var p=s.behavior.preview(s,u,m,goal,true,false,intent)
-			if not p.is_finite():continue
+			if not p.is_finite() or not u.element.depart(s,u,m,true):continue
 			m.movement.stage(s,u,m,goal,p,intent)
 			at=s.behavior.spots[m.seat]
 		elif s.behavior.choose(s,u,m,goal,true,Vector2.INF,false,intent):

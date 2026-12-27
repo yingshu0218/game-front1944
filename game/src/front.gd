@@ -447,7 +447,7 @@ func scroll_zoom(direction:int,factor:float,fine:bool,now:int):
 	# The head and foot lenses start inside the normal near limit. Keep
 	# their framing while nudging the wheel and blend back on the way out.
 	var nearest=.78 if lens and actor else minf(target_zoom,2.75)
-	var furthest=maxf(116.,186./get_viewport().get_visible_rect().size.aspect())
+	var furthest=maxf(146. if model.scenario==Model.COAST else 116.,186./get_viewport().get_visible_rect().size.aspect())
 	var ratio=1.015 if fine else 1.06
 	target_zoom=clampf(target_zoom*pow(ratio,direction*amount),nearest,furthest)
 	if lens and target_zoom>=3.8:lens=0
@@ -577,6 +577,8 @@ func set_view(dt,paused_view=false):
 		zoom=lerpf(zoom,target_zoom,speed)
 		yaw=lerpf(yaw,target_yaw,speed)
 		tilt=lerpf(.72,1.19,clampf((zoom-28.)/152.,0.,1.))
+		# Keep all three platoons above the command bar in beach overview.
+		if model.scenario==Model.COAST:tilt=lerpf(tilt,.84,smoothstep(90.,142.,zoom))
 		if zoom<23.:tilt=lerpf(.225,.72,smoothstep(3.,22.,zoom))
 		if actor and not lens:
 			# Look past nearby silhouettes while following a fallen actor.
@@ -588,7 +590,8 @@ func set_view(dt,paused_view=false):
 			env.fog_depth_begin=lerpf(195.,186.25,cinematic)
 			env.fog_depth_end=lerpf(340.,204.,cinematic)
 		focus+=direct.rotated(-yaw)*dt*zoom*.88
-		focus=focus.clamp(Vector2(-Model.HALF.x+2.,-48),Vector2(100,48))
+		var flank=82. if model.scenario==Model.COAST else 48.
+		focus=focus.clamp(Vector2(-Model.HALF.x+2.,-flank),Vector2(100,flank))
 	if zoom<21. or closeup:
 		closeup=zoom<21. and not (menu and coast.visible)
 		for mat in cutaways:

@@ -1,4 +1,5 @@
 extends SceneTree
+var Patrol=load(get_script().resource_path.get_base_dir().path_join("encounter_fixture.gd"))
 const Sim=preload("res://src/simulation.gd")
 const Bomb=Sim.Grenades
 const Org=Sim.Roster
@@ -131,9 +132,10 @@ func surfaces():
 	assert(s.events.back()[0]=="blast" and s.events.back()[4]==3)
 	print("Wall rebound, clear arc, house block, exposed vs cover, friendly effects PASS")
 
-func encounter(seed_value:int)->bool:
+func encounter(seed_value:int,crossing=false)->bool:
 	var s=Sim.new()
-	s.start(seed_value)
+	if crossing:Patrol.crossing(s,seed_value)
+	else:s.start(seed_value)
 	var stock={}
 	for u in s.units:
 		for m in u.people:
@@ -165,8 +167,13 @@ func encounter(seed_value:int)->bool:
 				if m.cast:assert(m.fired!=s.tick and m.grenades>0 and not m.refilling)
 		s.events.clear()
 		if s.winner>=0 or (landed>=7 and s.grenades.thrown.min()>0):break
-	assert(saw_warning and landed>=2)
 	assert(landed+s.grenades.live.size()==s.grenades.thrown[0]+s.grenades.thrown[1])
+	# A defended approach can end in elimination before anyone throws.
+	# Still require a real exchange for this seed in a meeting engagement.
+	if not crossing and landed==0 and released.is_empty() and s.winner>=0:
+		print("Defended approach ",seed_value," ended before a throw. Checking the same seed with both sides advancing.")
+		return encounter(seed_value,true)
+	assert(saw_warning and landed>=2)
 	print("Unscripted encounter ",seed_value," throws ",s.grenades.thrown," bursts ",landed," PASS")
 	return s.grenades.thrown.min()>0
 

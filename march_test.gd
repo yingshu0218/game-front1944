@@ -39,7 +39,7 @@ func opening(scenario:int,seed_value:int):
 			distance[m.identity]=.0
 	for u in defenders:
 		for m in u.people:start[m.identity]=m.at
-	assert(start.size()==67)
+	assert(start.size()==(139 if scenario==Sim.COAST else 67))
 	print(s.site.TITLE," deployment, rear group and original defenders PASS")
 	var remaining=28.
 	var shortest_gap=INF
@@ -61,7 +61,9 @@ func opening(scenario:int,seed_value:int):
 				distance[m.identity]+=m.at.distance_to(m.prev)
 				for peer in u.people:
 					if peer.identity<m.identity:shortest_gap=minf(shortest_gap,m.at.distance_to(peer.at))
-			if u.kind==Org.INF:assert(u.pos.x-attackers[3].pos.x>=8.)
+			if u.kind==Org.INF:
+				assert(u.pos.x>s.medics(0).pos.x and u.pos.distance_to(s.medics(0).pos)>=8.)
+				if scenario!=Sim.COAST:assert(u.pos.x-s.medics(0).pos.x>=8.)
 		for u in defenders:
 			for m in u.people:
 				assert(m.at==start[m.identity])
@@ -124,5 +126,6 @@ func _initialize():
 	assert(Sim.Gear.REACH==[168.,176.,124.,104.,160.,204.,100.,196.,0.])
 	opening(Sim.VILLAGE,194407)
 	opening(Sim.RIDGE,194410)
+	opening(Sim.COAST,194407)
 	interrupt()
 	quit()
