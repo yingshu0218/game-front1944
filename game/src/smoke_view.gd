@@ -7,10 +7,12 @@ const PALE=[Color("b39b7c"),Color("dcc08f"),Color("d3deea"),Color("bcbab5"),
 	Color("b7946b"),Color("d8edf1"),Color("57504a"),Color("c9c4ba")]
 const DEEP=[Color("48392e"),Color("806444"),Color("6d7780"),Color("696560"),
 	Color("503728"),Color("b7cdd1"),Color("1e1c1a"),Color("88847d")]
-const LIMIT=720
+const LIMIT=Air.MAX_PLUMES*22+Air.MAX_TRAILS
+const COOL=[.36,0.,.57,.8,1.72]
+const RESIDUE=Color("393637")
 var mist=MultiMesh.new()
 var material=ShaderMaterial.new()
-var thin=false
+var reduction=.0
 
 func _ready():
 	material.shader=preload("res://src/blast_smoke.gdshader")
@@ -30,6 +32,15 @@ func _ready():
 	batch.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(batch)
 
+# A fresh flash also lights any older drifting smoke in its vicinity.
+# Only observed flashes reach this pass, including on a paused frame.
+func illuminate(lamp:OmniLight3D):
+	var pulse=Vector4.ZERO
+	if lamp:
+		var p=lamp.position
+		pulse=Vector4(p.x,p.y,p.z,lamp.light_energy)
+	material.set_shader_parameter("pulse",pulse)
+
 func seen(view,s,c)->bool:
 	if view.vision.visible_at(s,c.at):return true
 	# A dense bank can hide its own center. Only reveal an observed edge.
@@ -38,9 +49,7 @@ func seen(view,s,c)->bool:
 		if s.Mind.in_view(eye[0],eye[1],near,eye[2]) and s.sight.observed(eye[1],near):return true
 	return false
 
-func draw(view,part:Air.Puff,clock:float,alpha:float):
-	var n=mist.visible_instance_count
-	if n>=LIMIT:return
+func draw(view,part:Air.Puff,clock:float,alpha:float,cloud=null,fold=false,weight=1.):
 	var t=(clock-part.born)/part.life
 	if t<.0 or t>=1.:return
 	var at=part.previous.lerp(part.at,alpha)
@@ -56,18 +65,24 @@ func draw(view,part:Air.Puff,clock:float,alpha:float):
 	var s=part.seed0
 	var seed0=fract_seed(s)
 	var swell=1.-exp(-age*3.18)
-	var opacity=part.opacity*(1.-smoothstep(.37,.99,t))*(1.-.34*stir)
-	var w=part.radius*(.19+.81*swell+.47*t)
+	var opacity=part.opacity*(1.-smoothstep(.34,1.,t))*(1.-.28*stir)*weight
+	var w=part.radius*(.21+.89*swell+.57*t)
 	var h=w*(.87+.19*cos(4.*s))
 	var fade=smoothstep(.07,.92,t)
-	var tone=DEEP[kind].lerp(PALE[kind],.12+.74*fade)
+	var tone=DEEP[kind].lerp(PALE[kind],.08+.66*fade)
 	var mode=.0
+	var heat=.0
+	if cloud and kind!=Surface.SURF:
+		heat=(1.-smoothstep(.07,COOL[cloud.kind],age))*(.73+.24*cos(s*17.))
 	if low:
-		w*=1.16+.31*stir
-		h=w*(.69+.17*sin(s*5.))
-		tone=PALE[kind].darkened(.13 if dust else .06)
+		# The skirt rolls up at the advancing edge, then settles.
+		w*=1.26+.27*stir
+		h=w*(.48+.09*sin(s*5.)+.18*stir-.16*t)
+		tone=DEEP[kind].lerp(PALE[kind],.41+.38*fade)
+		at.y+=h*(.11+.1*stir)
 		mode=-1.
-		opacity*=smoothstep(.02,.34 if dust else .44,age)
+		heat*=.29
+		opacity*=smoothstep(.02,.34 if dust else .38,age)
 	elif stack:
 		w=part.radius*(.37+1.39*sqrt(t))
 		h=w*1.16
@@ -81,8 +96,9 @@ func draw(view,part:Air.Puff,clock:float,alpha:float):
 	else:
 		opacity*=smoothstep(.04,.41 if peak else .31,age)
 		if peak:
-			h=w*(1.4+.19*sin(s*9.)-.46*t)
+			h=w*(1.24+.23*sin(s*9.)-.41*t)
 			mode=1.
+			heat*=.54
 		else:
 			tone=tone.lerp(PALE[kind],.16)
 		match kind:
@@ -100,18 +116,41 @@ func draw(view,part:Air.Puff,clock:float,alpha:float):
 			Surface.FUEL:
 				mode=2.
 				h*=1.28
+		# Burnt residue and lifted substrate travel together but don't
+		# become the same colour, even against bright snow or dry sand.
+		if kind!=Surface.SURF and kind!=Surface.FUEL:
+			var soot=(.79 if peak else .39)*(.88+.12*sin(s*11.))
+			tone=tone.lerp(RESIDUE,soot*(1.-smoothstep(.08,.68,t)))
+			if peak:
+				opacity*=1.15
+				h*=1.16
 	if view.skies.weights.y>.0 and not view.season.winter and kind in [Surface.SAND,Surface.LOAM]:
 		tone=tone.darkened(.21*view.skies.weights.y)
 		opacity*=1.-view.skies.weights.y*.38*t
 	if opacity<.012:return
-	# Basis columns carry width and roll, height, and the current in world XZ.
-	# Don't rotate the wind with the player when orbiting the battlefield.
 	var stretch=part.last_stretch.lerp(part.stretch,alpha)
-	var axes=Basis(Vector3(w,spin,0.),Vector3(0.,h,0.),Vector3(stretch.x,stir,stretch.y))
 	var tile=3 if low or mode==3. else int(absf(s*4.23))%3
+	# Connect the foot to the moving body, following actual displacement by
+	# wind, shocks and tracks. A wake tears this thinner mantle open first.
+	if fold and stir<.83:
+		var root=Vector3(cloud.at.x,cloud.height,cloud.at.y)
+		var mid=at.lerp(root,.48)
+		var depth=maxf(h,absf(at.y-root.y)+.49*h)
+		var drift=Vector2(at.x-root.x,at.z-root.z).limit_length(3.)*.33
+		var veil=opacity*.76*(1.-smoothstep(.06,.83,stir))*(1.-smoothstep(.32,.79,t))
+		stamp(view,mid,w*1.34,depth,-spin,stretch*.52+drift,stir,tone.darkened(.09),veil,3.-seed0,age,t,mode,heat)
+	stamp(view,at,w,h,spin,stretch,stir,tone,opacity,tile+seed0,age,t,mode,heat)
+
+func stamp(view,at:Vector3,w:float,h:float,spin:float,stretch:Vector2,stir:float,tone:Color,opacity:float,id:float,age:float,t:float,mode:float,heat:float):
+	var n=mist.visible_instance_count
+	if n>=LIMIT or opacity<.012:return
+	var clearance=at.y-view.model.site.ground(Vector2(at.x,at.z))
+	# The current stays in world XZ when the camera turns. Extra entries
+	# carry the local ground height and the short-lived interior glow.
+	var axes=Basis(Vector3(w,spin,clearance),Vector3(heat,h,0.),Vector3(stretch.x,stir,stretch.y))
 	mist.set_instance_transform(n,Transform3D(axes,at))
-	mist.set_instance_color(n,Color(tone,minf(1.,opacity*(1.15 if thin else 1.))))
-	mist.set_instance_custom_data(n,Color(tile+seed0,age,t,mode))
+	mist.set_instance_color(n,Color(tone,minf(1.,opacity)))
+	mist.set_instance_custom_data(n,Color(id,age,t,mode))
 	mist.visible_instance_count=n+1
 
 func fract_seed(a:float)->float:
@@ -119,22 +158,35 @@ func fract_seed(a:float)->float:
 
 func sync(view,s,alpha:float):
 	mist.visible_instance_count=0
-	thin=view.zoom>58. or view.lite
+	# Fade alternating lobes away over a zoom interval, preserving the
+	# same particles and their wind history in both quality tiers.
+	var range_end=44. if view.lite else 63.
+	reduction=smoothstep(range_end-10.,range_end,view.zoom)
 	var clock=s.tick+alpha+s.aftermath
 	var limit=pow(view.last_radius+15.,2)
 	for c in s.air.plumes:
 		if c.at.distance_squared_to(view.focus)>limit or not seen(view,s,c):continue
 		var t=(clock-c.born)/c.linger
 		var fade=smoothstep(.06,.6,(clock-c.born)*s.STEP)*(1.-smoothstep(.32,.93,t))
-		var center=c.at+s.air.wind*c.strength*.53
+		var center=c.at+s.air.wind*c.strength*.39*smoothstep(.0,2.,t*10.)
 		if c.material!=Surface.SURF:
-			view.blasts.shadow(s,view.point(center),c.strength*(2.76+.59*t),fade*.44)
-		for i in range(0,c.parts.size(),2 if thin else 1):
-			draw(view,c.parts[i],clock,alpha)
+			view.blasts.shadow(s,view.point(center),c.strength*(3.12+.91*t),fade*.51)
+		var bodies=0
+		for i in c.parts.size():
+			var part=c.parts[i]
+			var fold=false
+			if part.layer==Layer.BODY:
+				fold=bodies%2==0 and c.material!=Surface.SURF
+				bodies+=1
+			var weight=1.-reduction if i%2 else 1.+.25*reduction
+			if weight>.01:draw(view,part,clock,alpha,c,fold,weight)
 	for i in s.air.trails.size():
 		var part=s.air.trails[i]
-		if thin and (part.born+int(part.seed0*3.))%2:continue
+		var weight=1.
+		if (part.born+int(part.seed0*3.))%2:
+			if view.lite or reduction>=1.:continue
+			weight=1.-reduction
 		var p=Vector2(part.at.x,part.at.z)
 		if p.distance_squared_to(view.focus)>limit:continue
 		if part.owner!=view.vision.team and not view.vision.visible_at(s,p):continue
-		draw(view,part,clock,alpha)
+		draw(view,part,clock,alpha,null,false,weight)

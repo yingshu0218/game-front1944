@@ -6,6 +6,7 @@ uniform sampler2D billow : filter_linear_mipmap, repeat_disable;
 uniform sampler2D flecks : filter_linear_mipmap, repeat_enable;
 varying vec4 tint;
 varying vec4 cue;
+varying float above;
 
 void vertex() {
 	tint = COLOR;
@@ -31,6 +32,7 @@ void vertex() {
 		p += INV_VIEW_MATRIX[0].xyz * VERTEX.x * length(span);
 		p += INV_VIEW_MATRIX[1].xyz * VERTEX.y * height;
 	}
+	above = (p.y - MODEL_MATRIX[3].y + MODEL_MATRIX[2].x) / max(.08,height);
 	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(p, 1.0);
 }
 
@@ -53,30 +55,34 @@ void fragment() {
 		}
 		vec2 p = mat2(vec2(cos(r),sin(r)),vec2(-sin(r),cos(r))) * q;
 		float fine = texture(flecks, shift.yx + p * .36 + vec2(.02,.072) * age + n * .048).r;
-		vec2 flow = vec2(n-.5, fine-.5) * (.13 + .1 * min(1.,age));
+		float fold = texture(flecks,shift.yx + p*.119 + vec2(-.04,.142)*age+n*.086).r-.5;
+		vec2 flow = vec2(n-.5,fold) * (.32 + .29*min(1.,age));
+		flow += vec2(-p.y,p.x)*(fold+.42*(fine-.5))*.62;
 		vec2 uv = (p + flow)*.5+.5;
 		vec2 tile = vec2(mod(floor(cue.x),2.),floor(cue.x*.5));
 		vec4 cloud = texture(billow,(tile+clamp(uv,.003,.997))*.5);
-		float fleck = (fine-.5)*.46 + (n-.5)*.48 + (cloud.g-.5)*.58;
-		float d = clamp(cloud.r + fleck*.25,0.,1.);
+		float fleck = (fine-.5)*.33 + (n-.5)*.36 + (cloud.g-.5)*.41 + fold*.64;
+		float d = clamp(.14+cloud.r*.69 + fleck*.23-.14*q.y,0.,1.);
 		float rim = d*d;
 		float depth = cloud.b + fleck*.54;
 		// Face away from the sun with a cool, dense underside. Let the
 		// initial glow light only the folds still near the hot interior.
-		vec3 soot = tint.rgb*(.58 + .74*d + fleck*.29) + vec3(.31,.274,.228)*rim;
-		float fire = cue.z * (.90 + .88 * (depth-.46) + fleck * .97);
-		if(jet) fire *= 1.34 - UV.x*.72;
-		vec3 flame = mix(vec3(.29,.084,.021),vec3(1.,.36,.082),smoothstep(.29,.73,fire));
-		flame = mix(flame,vec3(1.,.81,.46),smoothstep(.7,.96,fire));
-		flame = mix(flame,vec3(1.,.99,.87),smoothstep(.92,1.16,fire));
-		ALBEDO = mix(soot,flame,smoothstep(.29,.64,fire));
-		EMISSION = vec3(.38,.156,.05)*max(0.,fire-.34);
-		float mask = 1.-smoothstep(.79,1.,max(abs(q.x),abs(q.y)));
-		float opacity = cloud.a * mask * clamp(1.06 + fleck*.8, .32, 1.);
+		vec3 soot = tint.rgb*(.49 + .78*d + fleck*.26) + vec3(.21,.189,.162)*rim;
+		float fire = cue.z * (.68 + .71*(depth-.48) + fleck*.83 + .38*fold);
+		if(jet) fire *= 1.28 - UV.x*.83;
+		if(skirt) fire *= .63;
+		vec3 flame = mix(vec3(.41,.072,.014),vec3(1.,.32,.024),smoothstep(.27,.64,fire));
+		flame = mix(flame,vec3(1.,.84,.39),smoothstep(.64,.98,fire));
+		flame = mix(flame,vec3(1.,.99,.88),smoothstep(.98,1.36,fire));
+		ALBEDO = mix(soot,flame,smoothstep(.19,.56,fire));
+		EMISSION = vec3(.38,.132,.036)*max(0.,fire-.21);
+		float mask = 1.-smoothstep(.57,.99,max(abs(q.x),abs(q.y)));
+		float opacity = cloud.a * mask * clamp(.83 + fleck*.9, .27, 1.);
 		if (jet) {
 			float grit = texture(flecks, shift+UV*vec2(.88,.24)+vec2(-.29,.042)*age).r;
 			opacity *= smoothstep(.11,.64,.46 + fleck + grit*.77 - UV.x*.56);
 		}
+		if (!jet) opacity *= smoothstep(-.015,skirt ? .072 : .19,above+.057*fleck);
 		if (skirt) opacity *= .84 * (1.-smoothstep(.17,1.,dot(q,q)+fleck*.28));
 		ALPHA = tint.a * opacity;
 	}

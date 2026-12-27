@@ -549,3 +549,9 @@ done
 - 白崖滩美军为两个排，每排三个班，六个班共 72 名步兵。保留两名医疗兵。启用火力支援时，加上重机枪班和迫击炮班共 80 人。`covering_element_test.gd` 检查第六班的拆编、归建和身份。`march_test.gd` 验证两侧行军时的净空和间距。
 - 单独运行 `python ambience.py --hearth-only` 可以生成圣弥村的火场音轨。生成器使用固定种子、分频噪声和稀疏的木柴燃裂声。近景增益跟随火源距离和镜头高度，暂停或离开后淡出停播。`field_audio.gd` 根据建筑实际轮廓选择回声。网页近景已有两次短延时，另降低了建筑反射的音量。
 - 在仓库根目录运行 `godot --headless --path game --script "$PWD/village_audio_test.gd"`，检查镜头切换、暂停和跨地图播放。`mix_output_test.gd` 检查多声部峰值。装有 `node-web-audio-api` 时还可运行 `node web_audio_test.cjs` 检查网页音频调度。
+
+## 0.111.0　爆炸照明与烟尘
+
+- `blast_view.gd` 从已观察到的爆炸计算照明。最多复用三盏无阴影点光源，网页和远景最多两盏。`blast_light.gdshader` 和 `billow.gdshader` 在接近地面时柔化光晕与火焰的边缘。新爆炸也会照到附近尚未散尽的烟。
+- `smoke_view.gd` 使用已有烟团的位置和高度补足烟柱底部。气流、冲击和履带扰动仍由 `smoke_field.gd` 计算。近景绘制全部烟团，拉远时交错淡出部分烟团。`blast_smoke.gdshader` 按烟团年龄和扰动程度计算卷动、透光与消散。视觉层不改视线遮挡、命中和随机数。
+- 运行 `godot --headless --single-threaded-scene --path game --script "$PWD/blast_visual_test.gd"` 检查闪光、重叠上限、缩放、视角切换与暂停。另用 `smoke_field_test.gd` 回归风、爆炸和载具对烟团的影响。

@@ -6,7 +6,8 @@ const Arms=preload("res://src/battle_support.gd")
 const GRENADE=0
 const LIMIT=16
 const SCALE=[.48,0.,.83,1.,1.34]
-const BURN=[.22,0.,.34,.46,1.1]
+const BURN=[.23,0.,.35,.53,1.17]
+const FLASH_LIMIT=3
 const DARK=Color("37302b")
 const SmokeView=preload("res://src/smoke_view.gd")
 const SMOKE=preload("res://src/billow.gdshader")
@@ -16,6 +17,8 @@ var clouds:MultiMesh
 var lights:MultiMesh
 var grit:MultiMesh
 var impulses=[]
+var flashes:Array[OmniLight3D]=[]
+var lit=0
 var thin=false
 var earth:Color
 
@@ -73,9 +76,34 @@ func _ready():
 	clouds=layer(SMOKE,512,1)
 	lights=layer(LIGHT,416,3)
 	grit=layer(preload("res://src/blast_grit.gdshader"),96,2)
+	for i in FLASH_LIMIT:
+		var lamp=OmniLight3D.new()
+		lamp.visible=false
+		lamp.shadow_enabled=false
+		lamp.light_specular=.31
+		lamp.omni_attenuation=1.26
+		add_child(lamp)
+		flashes.append(lamp)
+
+# Give nearby helmets, vehicle sides and walls the same short reflected
+# pulse. Cap simultaneous lights independently of the number of explosions.
+func bounce(b:Burst,t:float,k:float):
+	if lit>=(2 if thin else FLASH_LIMIT):return
+	var length=.16+.23*k if b.kind!=Arms.WRECK else .69
+	if t>=length:return
+	var lamp=flashes[lit]
+	lit+=1
+	var white=1.-smoothstep(.012,.128,t)
+	lamp.position=b.source+Vector3.UP*k*(1.37+t*1.52)
+	lamp.light_color=Color("ff6221").lerp(Color("ffda98"),white)
+	lamp.omni_range=2.13+7.9*k
+	lamp.light_energy=(2.54+3.84*white)*(1.-smoothstep(.018,length,t))*k
+	lamp.visible=true
 
 func reset():
 	impulses.clear()
+	lit=0
+	for lamp in flashes:lamp.visible=false
 	low.visible_instance_count=0
 	clouds.visible_instance_count=0
 	lights.visible_instance_count=0
@@ -98,7 +126,7 @@ func erupt(view,p:Vector2,y:float,tick:int,kind:int,material=-1):
 	b.born=(tick-1)*view.model.STEP
 	if impulses.size()>=LIMIT:impulses.pop_front()
 	impulses.append(b)
-	view.skies.flash(p,.94*SCALE[kind])
+	view.skies.flash(p,.48*SCALE[kind])
 
 func put(batch:MultiMesh,at:Vector3,axes:Basis,col:Color,data:Color):
 	var n=batch.visible_instance_count
@@ -108,9 +136,10 @@ func put(batch:MultiMesh,at:Vector3,axes:Basis,col:Color,data:Color):
 	batch.set_instance_custom_data(n,data)
 	batch.visible_instance_count=n+1
 
-func roll(batch:MultiMesh,p:Vector3,w:float,h:float,tone:Color,alpha:float,id:float,age:float,heat=.0,turn=.0):
+func roll(batch:MultiMesh,p:Vector3,w:float,h:float,tone:Color,alpha:float,id:float,age:float,heat=.0,turn=.0,floor_y=-80.):
 	if alpha<.014 or w<.035:return
 	var axes=Basis.IDENTITY.scaled(Vector3(w,h,1.))
+	axes.z.x=p.y-floor_y
 	put(batch,p,axes,Color(tone,minf(1.,alpha)),Color(id,age,heat,(4. if batch==low else 1.)+turn))
 
 func jet(a:Vector3,b:Vector3,w:float,id:float,t:float,opacity:float,heat:float):
@@ -119,9 +148,9 @@ func jet(a:Vector3,b:Vector3,w:float,id:float,t:float,opacity:float,heat:float):
 	var axes=Basis(span,Vector3.UP*w,Vector3.BACK)
 	put(clouds,(a+b)*.5,axes,Color(DARK,opacity),Color(id,t,heat,-1.))
 
-func glow(p:Vector3,size:float,alpha:float,white:float):
+func glow(p:Vector3,size:float,alpha:float,white:float,clearance=1.):
 	if alpha<.009:return
-	put(lights,p,Basis.IDENTITY.scaled(Vector3.ONE*size),Color.WHITE,Color(alpha,white*2.,0.,white))
+	put(lights,p,Basis.IDENTITY.scaled(Vector3(size,clearance,1.)),Color.WHITE,Color(alpha,white*2.,0.,white))
 
 func spark(a:Vector3,b:Vector3,w:float,alpha:float,white:float):
 	if alpha<.015:return
@@ -150,7 +179,7 @@ func spray(b:Burst,t:float,k:float):
 	# The flash is brief on water. Bright, narrow jets collapse under
 	# gravity while the lower veil keeps drifting in the smoke field.
 	var flash=1.-smoothstep(.018,.14,t)
-	glow(b.source,7.2*k,flash,.87)
+	glow(b.source+Vector3.UP*.36*k,7.2*k,flash,.87,b.source.y-b.ground+.36*k)
 	if t>1.21:return
 	var fade=1.-smoothstep(.26,1.21,t)
 	var rise=1.-exp(-7.*t)
@@ -175,7 +204,7 @@ func eject(s,b:Burst,t:float,k:float):
 	var center=b.source
 	var up=Vector3.UP
 	var rise=1.-exp(-t*7.7)
-	var debris=1.-smoothstep(.22,.74,t)
+	var debris=1.-smoothstep(.17,.63,t)
 	var ground_scale=1.-smoothstep(.65,2.5,b.source.y-b.ground)
 	# A shallow, broken wave of displaced soil. Each sector stalls separately.
 	for i in (6 if thin else 12):
@@ -185,8 +214,8 @@ func eject(s,b:Burst,t:float,k:float):
 		var p=center+d*reach
 		p.y=s.site.ground(Vector2(p.x,p.z))+.31+k*t*.5
 		var w=k*(1.36+3.06*rise+1.05*sin(12.*a))
-		var density=ground_scale*.68*(1.-smoothstep(.16,1.28,t))
-		roll(low,p,w,w*(.76+.22*rise),earth.darkened(.17),density,3.49+.46*sin(a),t,.41*hot,-.27*cos(a+t*3.))
+		var density=ground_scale*.69*(1.-smoothstep(.15,.94,t))
+		roll(low,p,w,w*(.76+.22*rise),earth.darkened(.38),density,3.49+.46*sin(a),t,.51*hot,-.27*cos(a+t*3.),p.y-.31-k*t*.5)
 	if debris>.01:
 		# Soil fingers, carried by the impulse, separate from the smoke head.
 		for i in (7 if thin else 12):
@@ -215,32 +244,37 @@ func eject(s,b:Burst,t:float,k:float):
 				var u=.54+.158*j+.07*cos(a*8.+j)
 				var pos=foot.lerp(tip,u)+side*thick*.22*sin(a*11.+j*4.6)
 				var w=thick*(.86-.17*j+.15*sin(j*3.+5.*a))
-				roll(clouds,pos,w,w*(1.08+.35*cos(7.*a)),DARK,debris*.96,seed0,t,heat*(1.-u*.42),.53*sin(a*3.+t*2.))
+				roll(clouds,pos,w,w*(1.08+.35*cos(7.*a)),DARK,debris*.96,seed0,t,heat*(1.-u*.42),.53*sin(a*3.+t*2.),b.ground)
 			if t<.32:
-				spark(center.lerp(tip,.12),tip,thick*.51,.94*hot*(1.-smoothstep(.075,.32,t)),.62)
+				spark(center.lerp(tip,.21),tip,thick*.37,.51*hot*(1.-smoothstep(.052,.24,t)),.27)
 			if not thin:
 				var r=side*k*(.33+.21*sin(a*6.))*(1.+t)
 				jet(center,tip+r,thick*.35,3.99-seed0,t,debris*.47,heat*.66)
 				jet(center,tip-r,thick*.21,3.99-seed0,t,debris*.55,heat*.92)
 	# Expanding luminous pockets curl upward and cool from the outside in.
 	var life=BURN[b.kind]
-	for i in (5 if thin else 9):
+	for i in (7 if thin else 11):
 		var a=i*2.4+b.phase*3.1
 		var d=Vector3(cos(a),.0,sin(a))
 		var u=(.72+.37*cos(a*5.))
-		var w=k*(.64+(1.49+.62*sin(a*11.))*rise+1.47*t)
-		var p=center+k*(d*rise*1.78*u+up*(rise*u*1.27+t*1.81))
-		var fire=1.-smoothstep(life*.17,life*(.84+.31*u),t)
-		if b.kind==Arms.MORTAR:fire*=.8
-		var opacity=1.-smoothstep(life*.56,life+.54,t)
-		roll(clouds,p,w,w*(.91+.41*u),DARK,opacity,i%3+.49+.48*sin(a),t,fire*(.99+.37*sin(a*4.)),.57*sin(a+t*2.6))
+		var w=k*(.57+(1.32+.51*sin(a*11.))*rise+1.77*t)
+		var reach=rise*(1.02+1.79*u)
+		var p=center+k*(d*reach+up*(rise*(1.08+.96*cos(a*8.))+t*1.74))
+		var fire=1.-smoothstep(life*.19,life*(.91+.39*u),t)
+		if b.kind==Arms.MORTAR:fire*=.79
+		var opacity=1.-smoothstep(life*.54,life+.48,t)
+		var width=w*(1.16-.36*u)
+		roll(clouds,p,width,w*(.91+.64*u),DARK,opacity,i%3+.49+.48*sin(a),t,fire*(.91+.33*sin(a*4.)),.67*sin(a+t*3.4),s.site.ground(Vector2(p.x,p.z)))
 	if hot>.01:
-		var p=center+up*(rise+t)*k*.92
-		var w=k*(1.16+rise*2.31)
-		roll(clouds,p,w,w*.95,DARK,hot,1.71,t,hot*1.5)
-		var white=1.-smoothstep(.025,.16,t)
-		glow(p,k*(11.9+rise*7.44),hot*(.31+white*.53),white*.53)
-		glow(p,w*1.64,hot*.42,white*.94)
+		var p=center+up*(.31+rise+t)*k
+		var w=k*(.87+rise*1.92)
+		var white=1.-smoothstep(.041,.153,t)
+		# A brief common ignition splits into pockets instead of a bright
+		# round sprite obscuring the cooler soot as it overtakes the flame.
+		roll(clouds,p,w*1.24,w*.84,DARK,hot*(.49+white*.51),1.71,t,hot*(1.03+.24*white),.0,b.ground)
+		var height=p.y-b.ground
+		glow(p,k*(10.2+rise*6.37),hot*(.22+white*.78),white*.64,height)
+		glow(p,w*1.87,hot*(.18+.56*white),white*.94,height)
 
 func fragments(view,b:Burst,t:float,k:float):
 	var chips=view.bursts.fire.chips
@@ -261,7 +295,7 @@ func fragments(view,b:Burst,t:float,k:float):
 			var travel=velocity*(1.-exp(-6.*t))*.79
 			var head=b.source+travel-Vector3.UP*5.6*t*t
 			var tail=head-travel*minf(.85,(.012+.041*grain)/t)
-			spark(tail,head,(.101+.18*fast)*k,alpha,.27+.55*alpha)
+			spark(tail,head,(.083+.15*fast)*k,alpha*.91,.06+.56*alpha)
 		if n>=chips.instance_count:continue
 		var pos=b.source+velocity*t-Vector3.UP*5.8*t*t
 		if pos.y<b.ground and pos.y<view.model.site.ground(Vector2(pos.x,pos.z)):continue
@@ -274,6 +308,7 @@ func fragments(view,b:Burst,t:float,k:float):
 
 func sync(view):
 	var s=view.model
+	lit=0
 	for i in range(impulses.size()-1,-1,-1):
 		var b:Burst=impulses[i]
 		# Frame skips can deliver several events together. Guarantee a
@@ -293,6 +328,9 @@ func sync(view):
 		if b.surface==s.air.Surface.SURF:
 			spray(b,t+.033,k)
 			continue
+		bounce(b,t,k)
 		# Give the first displayed frame some radius even on an exact tick.
 		if t<maxf(1.28,BURN[b.kind]+.54):eject(s,b,t+.033,k)
 		if t<2.24:fragments(view,b,t+.033,k)
+	for i in range(lit,flashes.size()):flashes[i].visible=false
+	view.haze.illuminate(flashes[0] if lit else null)
