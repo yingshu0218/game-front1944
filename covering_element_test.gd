@@ -69,13 +69,13 @@ func section(team:int):
 func roster():
 	var s=S.new(S.COAST)
 	s.start(194407,S.Opening.DISTANCE,true)
-	assert(s.squad_count(0)==9 and s.squad_count(1)==3 and s.initial==[116,35])
+	assert(s.squad_count(0)==6 and s.squad_count(1)==3 and s.initial==[80,35])
 	assert(s.medics(0).kind==S.Roster.AID and s.medics(0).people.size()==2)
 	assert(s.medics(1).kind==S.Roster.AID and s.medics(1).people.size()==2)
 	var ids={}
-	var units=s.groups[0].slice(0,9)
+	var units=s.groups[0].slice(0,6)
 	var platoons=S.Coordination.platoons(units)
-	assert(platoons.size()==3)
+	assert(platoons.size()==2)
 	for group in platoons:
 		assert(group.size()==3)
 		var weapons=[0,0]
@@ -87,14 +87,14 @@ func roster():
 				if m.kit==S.Roster.AUTO:weapons[1]+=1
 				ids[m.identity]=true
 		assert(weapons==[1,2])
-	assert(ids.size()==108)
-	var ninth=units[8]
-	var soldier=ninth.people[2]
+	assert(ids.size()==72)
+	var sixth=units[5]
+	var soldier=sixth.people[2]
 	var party=S.Formation.apply(s,0,[soldier.identity],S.Formation.SEPARATE)
-	assert(party.size()==1 and party[0].platoon==2 and soldier.home==8)
-	assert(S.Formation.apply(s,0,[soldier.identity],S.Formation.RETURN)==[ninth])
-	assert(ninth.people.size()==12 and ninth.people[2]==soldier and s.medics(0).people.size()==2)
-	print("Nine independent squads, three platoons, distinct soldiers, detach and return PASS")
+	assert(party.size()==1 and party[0].platoon==1 and soldier.home==5)
+	assert(S.Formation.apply(s,0,[soldier.identity],S.Formation.RETURN)==[sixth])
+	assert(sixth.people.size()==12 and sixth.people[2]==soldier and s.medics(0).people.size()==2)
+	print("Six independent squads, two platoons, distinct soldiers, detach and return PASS")
 
 func _initialize():
 	for team in 2:section(team)

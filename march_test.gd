@@ -39,7 +39,7 @@ func opening(scenario:int,seed_value:int):
 			distance[m.identity]=.0
 	for u in defenders:
 		for m in u.people:start[m.identity]=m.at
-	assert(start.size()==(139 if scenario==Sim.COAST else 67))
+	assert(start.size()==(103 if scenario==Sim.COAST else 67))
 	print(s.site.TITLE," deployment, rear group and original defenders PASS")
 	var remaining=28.
 	var shortest_gap=INF

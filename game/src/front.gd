@@ -577,7 +577,7 @@ func set_view(dt,paused_view=false):
 		zoom=lerpf(zoom,target_zoom,speed)
 		yaw=lerpf(yaw,target_yaw,speed)
 		tilt=lerpf(.72,1.19,clampf((zoom-28.)/152.,0.,1.))
-		# Keep all three platoons above the command bar in beach overview.
+		# Keep all platoons above the command bar in beach overview.
 		if model.scenario==Model.COAST:tilt=lerpf(tilt,.84,smoothstep(90.,142.,zoom))
 		if zoom<23.:tilt=lerpf(.225,.72,smoothstep(3.,22.,zoom))
 		if actor and not lens:

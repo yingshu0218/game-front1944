@@ -15,12 +15,11 @@ const LANES=[-34.,0.,34.]
 const WIDTH=2.8
 # Preserve the three boat positions independently of squad deployment.
 const BOAT_LANES=[-32.,1.,36.]
-# Three platoons abreast, then the existing aid section. Offsets leave
+# Two platoons straddle the central route, then the aid section. Offsets leave
 # room for the files to open out before they reach the wrecks and inlet.
 const ATTACK=[
-	Vector2(-83,-59),Vector2(-77,-46),Vector2(-92,-32),
-	Vector2(-82,-17),Vector2(-83,-2),Vector2(-85,11),
-	Vector2(-49,36),Vector2(-50,49),Vector2(-52,62),
+	Vector2(-81,-46),Vector2(-92,-32),Vector2(-82,-17),
+	Vector2(-85,11),Vector2(-49,36),Vector2(-50,49),
 	Vector2(-94,-6)]
 const SECTORS=[Vector2(-6,-24),Vector2(-6,0),Vector2(-6,24)]
 const REAR=Vector2(10,1)

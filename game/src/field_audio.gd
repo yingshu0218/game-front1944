@@ -64,6 +64,7 @@ var heard_cycles=0
 var heard_falls=0
 var last_front=null
 var last_pulse=-1
+var facades=[]
 var variations={}
 var far_voice={}
 # Per-shot trims compensate for the different transient densities.
@@ -164,8 +165,22 @@ func setup(parent):
 		parent.add_child(voice)
 		channels.append(voice)
 
+# Evaluate only the few reports that can make an audible return.
+# Use each house's rotated footprint, also for the ends of the street.
+func set_site(s):
+	facades=s.sight.hulls if s.scenario==s.VILLAGE else []
+
+func near_wall(point:Vector2)->bool:
+	for house in facades:
+		if point.distance_squared_to(house.center)>(house.radius+8.)**2:continue
+		var half=Vector2(house.local.size.x,house.local.size.z)*.5
+		var outside=(point-house.center).rotated(-house.angle).abs()-half
+		if outside.max(Vector2.ZERO).length_squared()<64.:return true
+	return false
+
 func stop():
 	if web!=null:web.reset()
+	facades=[]
 	presentation_clock=.0
 	onset=.0
 	for voice in channels:voice.stop()
@@ -457,9 +472,12 @@ func play_report(event,gap,pan,front,level):
 		emit(false,PRESSURE,vol-(25. if small else 19.)-gap*.24,pitch*(1.24 if small else .95),pan*.68)
 		last_weight=event[6]
 	if opening and gap<42. and event[6]-last_tail>=3:
-		var village=absf(event[1].x)<38. and absf(event[1].y)<27.
+		# Web Audio already sends the close report into two short delays.
+		# Adding a second hard slap there sounded like an extra round.
+		var stone=near_wall(event[1])
+		var trim=(20. if web!=null else 16.) if stone else 11.
 		var return_pan=clampf(-.75*pan+(.42 if tag&1 else -.42),-1.,1.)
-		emit(false,TAILS[int(village)],vol-11.-gap*.085,pitch+.024*(tag%5-2),return_pan,true)
+		emit(false,TAILS[int(stone)],vol-trim-gap*.085,pitch+.024*(tag%5-2),return_pan,true)
 		last_tail=event[6]
 	# Select one perspective per shot. Blending two phase-related cracks
 	# used to double the voice cost and comb-filter the middle distance.

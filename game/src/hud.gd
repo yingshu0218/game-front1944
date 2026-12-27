@@ -479,7 +479,7 @@ func roster():
 		mid(labels[i],rect.get_center().x,y+22,17,PALE if selected else IV)
 		mid(hints[i],rect.get_center().x,y+46,14,WEAK,REG)
 	var help="1–4 选队    Tab 换阵营    右键指定目标    Shift + 右键防守    N 取消目标    B 返回"+app.s.site.TARGET+"    Z 看射姿    C 看战术    T 变速"
-	if count>3:help=help.replace("1–4 选队","1–9 选班    0 医疗组")
+	if count>3:help=help.replace("1–4 选队","1–%d 选班    0 医疗组"%count)
 	if app.individual and app.unit().kind!=Org.AID:help="[   ] 切换队员      右键单独派出      Shift + 右键防守      N 取消目标      Z 看射姿      C 看战术      回车切换镜头      空格暂停"
 	if app.panel.opened:help="点选士兵或勾选名单     右键派出所选人员     Shift + 右键防守     N 取消目标     Home 全景     空格暂停     Esc 取消选择"
 	mid(help,w*.5,h-20,15,IV,REG)

@@ -83,9 +83,9 @@ func _ready():
 	add_child(hearth)
 	rain_bed.stream=preload("res://assets/shower.ogg")
 	hearth.stream=preload("res://assets/hearth.ogg")
-	for bed in [rain_bed,hearth]:
-		bed.volume_db=-65.
-		bed.play()
+	rain_bed.volume_db=-65.
+	rain_bed.play()
+	hearth.volume_db=-80.
 	for i in 12:
 		var audio=AudioStreamPlayer.new()
 		if OS.has_feature("web"):audio.playback_type=AudioServer.PLAYBACK_TYPE_SAMPLE
@@ -163,11 +163,20 @@ func footfalls(alpha):
 func mix_scene(dt):
 	var sky=f.skies.weights
 	var overhead=smoothstep(12.,112.,f.zoom)
-	var nearby=1.-smoothstep(3.,34.,f.aftermath.near_fire)
 	var gain=.52 if menu else (.64 if confirm!="" else 1.)
-	var fire=gain*nearby*(1.-.79*overhead)*(1.-.55*sky.y)
 	wind.volume_db=(-10.+4.7*sky.y-2.*sky.z) if f.season.winter else -9.-7.*sky.y-3.5*sky.z
-	hearth.volume_db=move_toward(hearth.volume_db,linear_to_db(.002+.61*fire),dt*61.)
+	var fire=.0
+	if sound and not menu and not paused and confirm=="" and s.scenario==Match.VILLAGE:
+		fire=.285*(1.-smoothstep(2.,22.,f.aftermath.near_fire))*(1.-smoothstep(9.,64.,f.zoom))*(1.-.55*sky.y)
+	# Follow the camera in linear gain. A cut to a distant view must
+	# release the fire smoothly, then free the looping sample entirely.
+	if hearth.playing:
+		var level=lerpf(hearth.volume_linear,fire,1.-exp(-minf(dt,.06)*11.))
+		if level<.00015 and fire<.00015:hearth.stop()
+		else:hearth.volume_linear=level
+	elif fire>.0003:
+		hearth.volume_db=-80.
+		hearth.play()
 	rain_bed.volume_db=linear_to_db(.001+gain*(.61-.23*overhead)*sky.y*(.0 if f.season.winter else 1.))
 
 func menu_music(enabled:bool):
@@ -239,6 +248,7 @@ func prepare():
 	current_job=null
 	last_job_at=-100
 	s=Match.new(scenario)
+	field_audio.set_site(s)
 	squad=s.squad_count(team)/2
 	platoon_page=[squad/3,0]
 	following=null
@@ -918,16 +928,17 @@ func check_install():
 	ok=ok and menu and s.scenario==Match.COAST and f.coast.visible and not f.ridge.visible and not f.village.visible
 	handle("play")
 	for i in 56:_process(.1)
-	ok=ok and s.opening!=null and s.tick==56 and s.initial==[116,35] and s.support.armor.size()==1
-	handle(keyboard(KEY_9))
-	ok=ok and unit().lane==8 and unit().kind==Match.Roster.INF and active_platoon()==2
+	ok=ok and s.opening!=null and s.tick==56 and s.initial==[80,35] and s.support.armor.size()==1
+	ok=ok and keyboard(KEY_7)=="" and keyboard(KEY_9)==""
+	handle(keyboard(KEY_6))
+	ok=ok and unit().lane==5 and unit().kind==Match.Roster.INF and active_platoon()==1
 	handle(keyboard(KEY_F))
-	ok=ok and panel.page==8 and panel.rows(self).size()==12
+	ok=ok and panel.page==5 and panel.rows(self).size()==12
 	handle(keyboard(KEY_F))
 	handle(keyboard(KEY_TAB))
 	ok=ok and team==1 and squad==2
 	handle(keyboard(KEY_TAB))
-	ok=ok and team==0 and squad==8
+	ok=ok and team==0 and squad==5
 	handle(keyboard(KEY_0))
 	ok=ok and unit()==s.medics(team)
 	handle(keyboard(KEY_4))
@@ -936,7 +947,7 @@ func check_install():
 	ok=ok and following==s.support.posts[0]
 	handle("restart")
 	handle("yes")
-	ok=ok and s.scenario==Match.COAST and s.tick==0 and s.units.size()==18 and not following
+	ok=ok and s.scenario==Match.COAST and s.tick==0 and s.units.size()==15 and not following
 	handle("home")
 	handle("yes")
 	handle(keyboard(KEY_1))
