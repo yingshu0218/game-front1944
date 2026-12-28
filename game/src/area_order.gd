@@ -28,6 +28,7 @@ var last_notice=-100
 var catch_up=false
 var wing=0
 var needs_route=false
+var approach=null
 var command=preload("res://src/platoon_command.gd").new()
 var support=preload("res://src/assault_support.gd").new()
 var plan_state=preload("res://src/assault_plan.gd").new()

@@ -88,8 +88,6 @@ class Decision:
 			choose(Action.WAIT,s.tick)
 		elif u.retreat>0. or u.order in ["撤回","重整"]:
 			choose(Action.FALL_BACK,s.tick)
-		elif s.opening:
-			choose(Action.MOVE if u.team==s.Roster.US else Action.OBSERVE,s.tick)
 		elif u.kind==s.Roster.AID:
 			if m.aid_call>=0:choose(Action.RESPOND,s.tick)
 			elif m.aid_post.is_finite() and m.at.distance_squared_to(m.aid_post)>.36:choose(Action.SEEK,s.tick)

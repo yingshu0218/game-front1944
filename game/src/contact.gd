@@ -125,7 +125,7 @@ func masked(s,m,tag:int)->bool:
 	return false
 
 # Opponents refer to stable roster indices, never to owning references.
-func find_infantry(s,team:int,at:Vector2,reach:float,salt:int,observer=null,bearing=Vector2.ZERO,shooter=null,optics=Callable())->int:
+func find_infantry(s,team:int,at:Vector2,reach:float,salt:int,observer=null,bearing=Vector2.ZERO,shooter=null,optics=Callable(),line_only=false)->int:
 	# Rank exposed people. Neither the position of a squad marker nor a
 	# concealed member can change which visible person wins this scan.
 	var best=INF
@@ -135,6 +135,7 @@ func find_infantry(s,team:int,at:Vector2,reach:float,salt:int,observer=null,bear
 	var line=bearing!=Vector2.ZERO
 	for u in s.units:
 		if u.team==team or u.alive<=0 or u.aboard:continue
+		if line_only and (u.kind!=Roster.INF or u.station):continue
 		for i in range(u.front,u.people.size()):
 			var target=u.people[i]
 			if target.lost or target.wounded>0.:continue

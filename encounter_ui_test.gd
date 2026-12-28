@@ -31,7 +31,6 @@ func mouse_down(where,button,shift=false):
 
 func formation_controls():
 	press(KEY_SPACE)
-	game.s.launch_attack()
 	var s=game.s
 	var state=s.rng.state
 	var order=game.unit().mission
@@ -68,7 +67,10 @@ func formation_controls():
 	await click("list_pick16")
 	await process_frame
 	await process_frame
-	var point=Vector2(-40.,18.)
+	# Choose unoccluded ground on the left of the roster. The old fixed
+	# coordinate projects beneath a soldier row at the wider deployment.
+	var point=s.nearest(person.at+Vector2(20.,14.))
+	assert(game.ui.pick(game.f.project(point,.0))=="")
 	mouse_down(game.f.project(point,.0),MOUSE_BUTTON_RIGHT)
 	assert(game.unit().people==[person] and game.unit().mission.direct)
 	assert(s.groups[0][1].mission==order and game.unit().mission.center.distance_to(s.nearest(point))<.2)
@@ -110,7 +112,6 @@ func formation_controls():
 
 func guard_controls():
 	press(KEY_SPACE)
-	game.s.launch_attack()
 	var s=game.s
 	var team=game.team
 	var original=game.unit()
@@ -161,6 +162,37 @@ func guard_controls():
 	press(KEY_ENTER)
 	print("Guard click, Shift target, normal orders, split and injury camera PASS")
 
+# An early long-range defeat may never include a grenade. Check the
+# action camera against an actual grenade reaction on a separate restart.
+func escape_camera():
+	var s=game.s
+	var u=s.groups[0][1]
+	var p=u.people[0].at
+	var g=s.Grenades.Flight.new()
+	g.team=1
+	g.actor=s.groups[1][0].people[0].identity
+	g.born=s.tick-18
+	g.due=s.tick+9
+	g.position=Vector3(p.x+1.,.09,p.y)
+	g.previous=g.position
+	g.resting=true
+	s.grenades.live.append(g)
+	game.step_once()
+	assert(u.people.any(func(m):return m.escape and not m.escape.sheltered))
+	var orders=s.groups[0].map(func(other):return other.mission)
+	var now=s.tick
+	var state=s.rng.state
+	press(KEY_C)
+	assert(game.individual and game.f.actor.escape and game.team==0)
+	assert(game.f.actor==game.unit().people[game.person])
+	press(KEY_HOME)
+	assert(game.view==game.WIDE and s.tick==now and s.rng.state==state)
+	assert(orders==s.groups[0].map(func(other):return other.mission))
+	press(KEY_R)
+	press(KEY_ENTER)
+	assert(game.s.tick==0 and not game.paused and game.s.grenades.live.is_empty())
+	print("Escape camera and clean restart PASS")
+
 func run():
 	game=load("res://main.tscn").instantiate()
 	root.add_child(game)
@@ -178,6 +210,7 @@ func run():
 		assert(game.ui.regions.any(func(entry):return entry[1]==action))
 	await formation_controls()
 	await guard_controls()
+	escape_camera()
 	for i in 47:game._process(.1)
 	assert(game.s.tick==47)
 	press(KEY_SPACE)
@@ -205,8 +238,6 @@ func run():
 	game.assign(Vector2(31,22))
 	assert(game.unit().mission==null)
 	press(KEY_1)
-	# An explicit order ends the approach for both sides. Isolate order routing afterwards.
-	game.s.launch_attack()
 	var untouched=game.s.groups[0][0].mission
 	game.assign(Vector2(31,22))
 	assert(game.unit().mission.center==Vector2(31,22))
@@ -229,8 +260,7 @@ func run():
 	assert(not game.clean)
 	var checked=false
 	var found=false
-	var tracked_escape=false
-	for i in 2400:
+	for i in ceili(game.s.FIGHT_TIME/game.s.STEP)+1:
 		game.s.step()
 		var shooters=0
 		if not checked and not game.s.opening:
@@ -270,20 +300,9 @@ func run():
 			assert(game.view==game.WIDE and game.s.tick==current and game.s.rng.state==state)
 			assert(game.s.groups[0].map(func(u):return u.mission)==orders)
 			found=true
-		if not tracked_escape and game.s.groups[0].any(func(u):return u.people.any(func(m):return m.escape!=null and not m.escape.sheltered)):
-			var orders=game.s.groups[0].map(func(u):return u.mission)
-			var now=game.s.tick
-			var state=game.s.rng.state
-			press(KEY_C)
-			assert(game.individual and game.f.actor.escape!=null and game.team==0)
-			assert(game.f.actor==game.unit().people[game.person])
-			press(KEY_HOME)
-			assert(game.view==game.WIDE and game.s.tick==now and game.s.rng.state==state)
-			assert(orders==game.s.groups[0].map(func(u):return u.mission))
-			tracked_escape=true
 		game.s.events.clear()
 		if game.s.winner>=0:break
-	assert(game.s.winner>=0 and found and checked and tracked_escape)
+	assert(game.s.winner>=0 and found and checked)
 	await click("new")
 	assert(game.runner==game.SEED+1 and game.s.tick==0 and game.s.units.size()==8)
 	await click("home")

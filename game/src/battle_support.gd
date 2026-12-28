@@ -361,6 +361,28 @@ func gun_lane(s,c,m,actor,at:Vector2)->bool:
 	var h=s.contact_system.target_height(actor.identity)
 	return s.Assault.Command.clear_lane(s,c.unit,m,c.at,s.site.ground(c.at)+1.22,at,h)
 
+# Only a direct sighting can start the exchange. An old report or an
+# indirect-fire radius does not grant observation through a hill.
+func defended_approach(s)->bool:
+	for c in posts:
+		if c.team==s.Roster.US or c.kind!=HMG or c.unit.waiting:continue
+		var m=c.unit.people[c.gunner]
+		if not s.Coordination.standing(m) or m.pressure.pinned or not m.ammo:continue
+		var lane=func(actor,p):return gun_lane(s,c,m,actor,p)
+		if s.contact_system.find_infantry(s,c.team,c.at,Gear.REACH[m.kit],c.unit.id,m,Vector2.ZERO,m,lane,true)>=0:return true
+	for v in armor:
+		if v.team==s.Roster.US or v.hp<=.0:continue
+		var eye=p3(s,v.at,3.18)
+		for u in s.units:
+			if u.team==v.team or u.kind!=s.Roster.INF or u.aboard or u.station:continue
+			for m in u.people:
+				if not s.Coordination.standing(m):continue
+				var p=s.behavior.Corner.origin(s,m)
+				var gap=v.at.distance_to(p)
+				if not (v.reserve>0 and gap>16. and gap<=Steel.MAIN_SPAN or v.mg>0 and gap>=1. and gap<=Steel.SECOND_SPAN):continue
+				if not s.behavior.Corner.screened(s,m,v.at) and visible(s,eye,exposed(s,m,p)):return true
+	return false
+
 func operate(s,c):
 	c.prev=c.heading
 	var u=c.unit

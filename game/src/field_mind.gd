@@ -255,5 +255,4 @@ func explanation(s,u,m)->String:
 	if u.kind==s.Roster.AID:return "接到伤员求助" if m.aid_call>=0 else "跟随步兵，留在后方"
 	if u.link.hold and m.settled:return "保持间距，观察前方"
 	if intent==PRESS_ON:return "按进攻命令寻找下一处掩体"
-	if s.opening:return "行军中，留意行进方向"
 	return "警戒，搜索可疑动静"

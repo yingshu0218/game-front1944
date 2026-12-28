@@ -627,17 +627,12 @@ func start(seed_value:int=194407,approach_metres:float=.0,reinforced=false):
 	if approach_metres>.0:
 		opening=Opening.new()
 		opening.deploy(self,approach_metres)
+		set_objective(groups[Roster.US],POSTS[0],Roster.US)
+		opening.assign(self)
 	for team in 2:medics(team).decision=0
 	contact_system.prepare(self)
 	count_heads(0)
 	events.clear()
-
-func launch_attack():
-	if not opening:return
-	opening.finish(self)
-	opening=null
-	attack_tick=tick
-	set_objective(groups[Roster.US],POSTS[0],Roster.US)
 
 func spawn(team,kind,p,lane,amount=0):
 	if amount<=0:amount=Roster.size_of(team,kind)
@@ -760,7 +755,6 @@ func clear_objective(u):
 # shelter, reflex animation or current care assignment.
 func stand_by(u,issuer:int)->bool:
 	if not units.has(u) or u.team!=issuer or u.kind!=Roster.INF or u.aboard or u.alive<=0:return false
-	if opening:launch_attack()
 	clear_objective(u)
 	u.relay.reset(u,tick)
 	u.auto=true
@@ -796,8 +790,6 @@ func set_objective(group,p:Vector2,issuer:int=0,point_order=false,defending=fals
 	for u in group:
 		if u.team!=issuer or u.aboard or u.alive<=0 or not units.has(u):continue
 		if u.kind==Roster.AID:continue
-		# Give a manual order the last word, even during the march.
-		if opening:launch_attack()
 		var task=AreaOrder.new()
 		task.setup(self,p)
 		if defending:task.guard(self,p)
@@ -1028,8 +1020,7 @@ func follow(u,m,index):
 		# Keep the clear patch chosen during the scatter. Do not immediately
 		# undo that spacing by returning to the old marching formation.
 		q=m.at
-	if opening:q=opening.point(u,m)
-	elif evading:q=Reflex.destination(self,m)
+	if evading:q=Reflex.destination(self,m)
 	elif m.turn.post>=0:
 		q=behavior.spots[m.seat]
 		m.tracking_step=false
@@ -1176,12 +1167,11 @@ func follow(u,m,index):
 	# A normal stride can finish 16 cm short. The shoulder only clears
 	# the facade with a much smaller error on the last sidestep.
 	var stop_sq=.0025 if m.edge==behavior.Corner.OUT else m.arrival_sq(.027)
-	if to_goal<(.0001 if opening else stop_sq) and not carrying and (evading or not m.slot.is_zero_approx()):
+	if to_goal<stop_sq and not carrying and (evading or not m.slot.is_zero_approx()):
 		q=m.at
 		m.speed=0.
 	else:
 		var desired=minf(speed,1.8+to_goal*3.)
-		if opening:desired=minf(2.28*m.stamina,maxf(desired,Opening.PACE))
 		if not carrying and not attending and not m.helping and not m.yielding:
 			var corner=absf(angle_difference(m.heading,(q-m.at).angle()))
 			if m.tracking_step:
@@ -1221,7 +1211,7 @@ func follow(u,m,index):
 		m.face=(-behavior.normals[m.seat]).angle()
 	if m.parapet.sliding and m.seat>=0:m.face=(-behavior.normals[m.seat]).angle()
 	var moving=m.at.distance_squared_to(m.prev)>.001
-	if not opening:m.energy=clampf(m.energy+(.009 if not moving else -.0029/m.stamina),.17,1.)
+	m.energy=clampf(m.energy+(.009 if not moving else -.0029/m.stamina),.17,1.)
 	var kneel=attending or stressed or evading or m.settled or u.dug or u.entrench>0. or (u.shock>tick and m.nerve<1.1) or (m.mind.aware(m,tick) and (m.nerve<1.02 or m.cover or m.seek_after>=0))
 	var working=attending or u.entrench>0.
 	if working:m.work_kind=1 if attending else 2
@@ -1240,7 +1230,7 @@ func follow(u,m,index):
 		else:m.face=Response.observe(u,m,index,tick)
 	# Search from a stable post. A sweep must not turn a runner, break a
 	# burst or interrupt the last few frames of a shouldered follow-through.
-	if not opening and not moving and not working and not evading and not carrying and not planted and not m.tracking_step and not m.parapet.sliding and not m.aim_at.is_finite() and tick>=m.shoulder_until:
+	if not moving and not working and not evading and not carrying and not planted and not m.tracking_step and not m.parapet.sliding and not m.aim_at.is_finite() and tick>=m.shoulder_until:
 		var check_sector=m.sense.sweep(self,u,m)
 		if is_finite(check_sector):m.face=check_sector
 	# A correction to the feet does not redirect the gun or the gaze to
@@ -1470,19 +1460,13 @@ func capture():
 		# pauses the hold, losing the flag resets it.
 		if owner[n]!=0 or head[0]==0:score[0]=.0
 		elif gap>0:score[0]+=STEP
-		if owner[n]==1:score[1]+=STEP
+		if owner[n]==1 and not opening:score[1]+=STEP
 
 func step():
 	if winner>=0:return
 	tick+=1
 	occupied.clear()
-	if opening:
-		opening.advance(self)
-		move_people()
-		contact_system.prepare(self)
-		if opening.remaining<=.001:launch_attack()
-		return
-	age=(tick-attack_tick)*STEP
+	age=.0 if opening else (tick-attack_tick)*STEP
 	for u in units:
 		for m in u.people:m.pressure.recover(self,u,m)
 	grenades.advance(self)
@@ -1508,12 +1492,17 @@ func step():
 	move_people()
 	relief.finish(self)
 	contact_system.prepare(self)
+	# Orders, movement, perception and cover are live from deployment.
+	# Crossing a defended field of fire only releases weapons and the clock.
+	if opening and opening.detected(self,true):
+		attack_tick=tick
+		opening=null
 	var first_event=events.size()
 	for u in units:
 		if not u.station and u.total()>0 and not u.aboard:
-			contact_system.advance(self,u)
+			if not opening:contact_system.advance(self,u)
 			behavior.finish(self,u)
-	if support:support.step(self)
+	if support and not opening:support.step(self)
 	for u in units:
 		if u.kind!=Roster.INF or u.aboard:continue
 		for j in u.people.size():
@@ -1548,9 +1537,7 @@ func move_people():
 		if u.aboard:continue
 		for j in u.people.size():
 			var member=u.people[j]
-			if opening and Coordination.standing(member):member.mind.think(self,u,member)
 			member.decision.assess(self,u,member)
-			if opening and u.team!=Roster.US:continue
 			follow(u,member,j)
 			traffic.admit(self,u,member)
 	traffic.solve(self)
@@ -1563,8 +1550,7 @@ func move_people():
 			var member=u.people[j]
 			if not member.lost or member.fall>tick:
 				Pose.sample(self,u,member,j)
-				if opening and u.kind==Roster.INF:member.action.sample(self,u,member,j)
-		if not opening and u.total()>0:recover(u)
+		if u.total()>0:recover(u)
 
 func finish_if_ready():
 	var remaining=[0,0]

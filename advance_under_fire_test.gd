@@ -60,7 +60,7 @@ func battle(map_id:int):
 		var rear=INF
 		for u in s.groups[team]:
 			if u.kind!=Sim.Roster.INF:continue
-			var p=u.dest if s.opening and team==0 else u.pos
+			var p=s.site.ATTACK[u.lane] if team==0 else u.pos
 			left=minf(left,p.dot(axis.orthogonal()))
 			right=maxf(right,p.dot(axis.orthogonal()))
 			rear=minf(rear,p.dot(axis))
@@ -75,16 +75,12 @@ func battle(map_id:int):
 	var anchored=0
 	var post_shots=0
 	var seen={}
-	while s.opening:
+	# Cover seeking, independent carries and flank support now overlap.
+	for i in 85:
 		s.step()
-		if s.tick==70:
-			for m in s.groups[0][1].people:
-				assert(m.motion.z>.7 and m.motion.x>.2 and m.motion.y<.04)
-				seen[m.carry_choice]=true
-		s.events.clear()
-	assert(seen.size()>=2)
-	for i in 60:
-		s.step()
+		assert(not s.opening)
+		for m in s.groups[0][1].people:
+			if Sim.Coordination.standing(m):seen[m.carry_choice]=true
 		for u in s.groups[0].slice(0,s.squad_count(0)):
 			var crossing=0
 			var able=0
@@ -105,9 +101,10 @@ func battle(map_id:int):
 		for e in s.events:
 			if e[0]=="shot" and s.contact_system.owners[e[9]].station==Fire.HMG:post_shots+=1
 		s.events.clear()
+	assert(seen.size()>=2)
 	if map_id==Sim.COAST:assert(anchored>0)
 	assert(rush>0 and split>0 and post_shots>0)
-	print("Field ",map_id," low approach, spread and flank support ",rush," runs, ",split," mixed samples, ",anchored," protected fire + run samples, ",post_shots," heavy MG shots PASS")
+	print("Field ",map_id," live approach, spread and flank support ",rush," runs, ",split," mixed samples, ",anchored," protected fire + run samples, ",post_shots," heavy MG shots PASS")
 
 func _initialize():
 	ambush()

@@ -342,7 +342,7 @@ func allow_space(s,u):
 	u.contact_hold=not axis.is_zero_approx()
 	return u.contact_hold
 
-enum { NORMAL, OVERWATCH, REJOIN, MARCH, COVER_BOUND, FOLLOW, ANGLE, REFUGE, DODGE }
+enum { NORMAL, OVERWATCH, REJOIN, MARCH, COVER_BOUND, FOLLOW, ANGLE, REFUGE, DODGE, APPROACH }
 const CoverPath=preload("res://src/cover_path.gd")
 const REFUGE_REACH=22.
 const MARCH_REACH=13.
@@ -378,7 +378,9 @@ static func can_cross(s,u,m,focus:Vector2,from_cover=false)->bool:
 # A soldier can get to the next wall before the squad centre does. A
 # wider release radius keeps the assigned place during the last steps.
 static func reach_limit(s,u,m=null)->float:
-	if m and m.movement.long_dash and s.Default.attacking(u):return (CROSSING_REACH+1.)**2
+	if m and m.movement.long_dash and s.Default.attacking(u):
+		if u.mission.approach and u.mission.approach.claimed(m):return (u.mission.approach.FRONT+1.)**2
+		return (CROSSING_REACH+1.)**2
 	if u.spread.deployed(s,u):return KEEP_COVER*KEEP_COVER
 	return 15.*15. if s.Default.attacking(u) else 91.
 
@@ -389,7 +391,8 @@ func preview(s,u,m,q:Vector2,arrival=false,spreading=false,intent=NORMAL)->Vecto
 	return offer.point
 
 func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=false,intent=NORMAL,offer=null,emergency=null):
-	var refuge=intent==REFUGE
+	var inbound=intent==APPROACH
+	var refuge=intent==REFUGE or inbound
 	var changing=refuge and m.settled and m.seat>=0
 	var relief=intent==REJOIN
 	var joining=intent==FOLLOW
@@ -413,6 +416,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 	if refuge:radius=KEEP_COVER-.5
 	var best=INF
 	var focus=from_point if from_point.is_finite() else cover_focus(s,u,m)
+	if inbound and not focus.is_finite():focus=u.mission.center
 	if refuge and not focus.is_finite():return -1
 	# Before contact use the route ahead, never a hidden opponent. This
 	# direction only tests geometry, it does not create a contact report.
@@ -443,7 +447,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 	if intent==ANGLE:anchor=m.at
 	var limited=u.mission and u.mission.restrict_position(u,m) and not joining and intent!=ANGLE
 	var separate=organized and not limited and not from_point.is_finite() and not (u.mission and (u.mission.defending or u.mission.direct))
-	var bound=deployed and s.Default.attacking(u) and not from_point.is_finite()
+	var bound=(deployed or inbound) and s.Default.attacking(u) and not from_point.is_finite()
 	var objective=m.at.direction_to(u.mission.center) if bound else Vector2.ZERO
 	# The halt applies to the squad centre. A man ahead of it can
 	# still reach a short, screened leg on his own side of the lane.
@@ -462,10 +466,13 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 	# with a covering shot, check beyond the immediate parapet.
 	var widen=changing and backed and m.parapet.temporary and m.parapet.neighbour>=0 and s.tick-m.parapet.close_since>=30 and m.pressure.value<s.Suppression.ALERT
 	if widen:reach=COVER_REACH
-	var crossing=(supported or backed) and can_cross(s,u,m,focus,supported) and (backed or m.movement.backed(s,u,m,focus))
+	var forward_pair=inbound and u.mission.approach.vanguard(s,u,m)
+	# An uncovered advance has its own, smaller limit on long runs.
+	# A normal handover still requires a local covering shot.
+	var crossing=inbound or ((supported or backed) and can_cross(s,u,m,focus,supported) and (backed or m.movement.backed(s,u,m,focus)))
 	if crossing:
-		reach=CROSSING_REACH
-		radius=CROSSING_REACH
+		reach=u.mission.approach.OPEN_RUN if forward_pair else CROSSING_REACH
+		radius=u.mission.approach.FRONT if inbound else CROSSING_REACH
 	var extent=Vector2.ONE*(reach+Front.WINDOW)
 	var first=Vector2i(((m.at-extent)/BIN).floor())
 	var last=Vector2i(((m.at+extent)/BIN).floor())
@@ -551,6 +558,10 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 				var d=m.at.distance_squared_to(p)
 				if d>reach*reach or p.distance_squared_to(anchor)>radius*radius:continue
 				var outside=personal and p.distance_squared_to(anchor)>ordinary**2
+				if inbound:
+					if d>16. and (p-m.at).dot(objective)<.0:continue
+					if p.distance_squared_to(u.pos)>CROSSING_REACH**2 and not (forward_pair or backed):continue
+					if not u.mission.approach.clear_trees(m.at,p):continue
 				if outside and not crossing and not rescue:
 					if d>COVER_REACH**2 or (p-m.at).dot(objective)<.0:continue
 					if d>8.**2:
@@ -640,7 +651,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 					var room=s.spacing.room(u.team,m.identity,p,separate,body_radius,Front.POST_GAP**2-.001 if disperse else .0)
 					if room<.0:continue
 					score+=maxf(.0,2.85-sqrt(room))*(2.5+.6*m.decision.spacing)
-				elif deployed or marching or joining:
+				elif deployed or marching or joining or inbound:
 					var room=s.spacing.room(u.team,m.identity,p,separate)
 					if room<4.:continue
 					score+=maxf(.0,12.-room)*(.03+.045*m.decision.spacing)
@@ -907,6 +918,9 @@ func reconsider(s,u):
 			choose(s,u,m,m.relay_point,advancing)
 			if m.seat>=0:m.relay_point=spots[m.seat]
 
+static func assault_post(s,u,m,p:Vector2)->bool:
+	return s.Default.attacking(u) and u.mission.approach and u.mission.approach.claimed(m) and p.distance_squared_to(u.pos)<=reach_limit(s,u,m) and (p-u.pos).dot(u.pos.direction_to(u.mission.center))>.0
+
 func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 	m.strain=maxf(0.,m.strain-(.032 if m.cover else .021))
 	if u.kind==s.Roster.AID and s.AidFollow.available(u,m):
@@ -992,6 +1006,7 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 		# Loss of screening, actual blockage and new orders still take priority.
 		var running=not m.settled and not stale and s.Default.attacking(u) and not u.mission.catch_up and p.distance_squared_to(u.pos)<=(CROSSING_REACH+1.)**2
 		var keep=running or (leading and (p-u.pos).dot(u.pos.direction_to(u.mission.center))>0.)
+		if not keep and not stale and assault_post(s,u,m,p):keep=true
 		var behind_lane=not keep and not s.Assault.corridor(u,p) and (p-u.pos).length_squared()>100. and not m.movement.inside_edge
 		var lagging=not keep and waiting and m.settled and (u.pos-p).dot(s.Assault.direction(u))>7.5 and not s.Assault.posted(s,u,m)
 		# A reservation timeout is for a failed approach. A posted shooter

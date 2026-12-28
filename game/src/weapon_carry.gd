@@ -44,13 +44,6 @@ static func choose(s,u,m,pace:float)->int:
 	# Protect the muzzle while squeezing through a gap or changing cover.
 	# Once there is room, approach the last steps with the weapon forward.
 	if tight or danger:return RUSH
-	if s.opening and u.kind==Roster.INF and m.movement.gait==m.movement.LOW_STEP:
-		# The leading file scouts ahead. The others bring the muzzle down
-		# into a ready carry at different points as the files fan out.
-		if m.decision.gun:return PORT
-		if m.decision.scout or m.number==u.lead:return READY
-		if s.opening.remaining<4.+8.*m.decision.initiative:return READY
-		return PORT if trail_runner(m) else RUSH
 	if entering or ((alert or crossing) and (approaching(s,m,pace) or (m.impulse.y>.45 and pace<2.1))):return READY
 	if crossing and pace>2.65:return RUSH
 	if target or m.relay_role==Relay.SUPPORT:return READY

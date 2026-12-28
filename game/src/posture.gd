@@ -152,7 +152,7 @@ static func sample(s,u,m,i):
 		low=true
 		sit=.13
 	if free and not reacting and not m.edge and not m.barrier and not m.vault:
-		if m.movement.gait==m.movement.LOW_STEP and (moving or s.opening):
+		if m.movement.gait==m.movement.LOW_STEP and moving:
 			low=true
 			sit=maxf(sit,.224+.174*m.decision.spacing+.034*sin(m.gait*.23+.6*m.identity))
 		elif m.movement.gait==m.movement.RUSH and moving:

@@ -21,7 +21,12 @@ func pair(kit:int,distance:float):
 			m.prev=m.at
 			m.slot=Vector2.ZERO
 			m.next_scan=0
-	Gear.equip(s.units[0].people[0],kit)
+	# Measure weapon reach from a steady prone position. The roster's
+	# original squad leader was configured for a short gun at spawn.
+	var shooter=s.units[0].people[0]
+	Gear.equip(shooter,kit)
+	shooter.decision.character(shooter,Org)
+	s.units[0].stance=Sim.Pose.GROUND
 	s.refresh_numbers()
 	s.contact_system.prepare(s)
 	return s
@@ -32,6 +37,7 @@ func limits(kit):
 	var m=s.units[0].people[0]
 	var enemy=s.units[1].people[0]
 	for i in 20:s.step()
+	assert(Sim.Mind.radius(m)>=r)
 	assert(m.mark<0 and m.exchanges==0 and m.ammo==Gear.CAPACITY[kit])
 	enemy.at.x-=.5
 	s.units[1].pos=enemy.at
@@ -111,6 +117,7 @@ func approach_line(map_id:int):
 	var ranges=[.0,.0]
 	var count=[0,0]
 	var arrivals=[false,false,false]
+	var guards=[{},{},{}]
 	for tick in 200:
 		s.step()
 		for event in s.events:
@@ -121,14 +128,24 @@ func approach_line(map_id:int):
 			ranges[event[3]]+=d
 			count[event[3]]+=1
 		s.events.clear()
+		var advancing=[]
 		for u in s.groups[0].slice(0,3):
 			for m in u.people:
+				if Sim.Default.seeking(m) and m.at.distance_squared_to(m.prev)>.04:advancing.append(u.lane)
 				if Sim.Default.covered(s,m) and m.at.x>s.site.ATTACK[u.lane].x+3.:
 					arrivals[u.lane]=true
+		for u in s.groups[0].slice(0,3):
+			if not u.link.hold or not advancing.any(func(other):return other!=u.lane):continue
+			for m in u.people:
+				if m.fired==s.tick and m.at.distance_squared_to(m.prev)<.04:guards[u.lane][m.identity]=true
 	assert(count.min()>0)
 	var mean=(ranges[0]+ranges[1])/(count[0]+count[1])
 	print("Approach ",map_id," nearest start ",distance," opening mean ",mean," sheltered advance ",arrivals)
-	assert(mean>70. and not arrivals.has(false))
+	# Both moving elements must gain real cover. A stationary element
+	# must supply actual supporting shots while another runs to cover.
+	assert(mean>70. and arrivals.count(true)>=2)
+	for lane in 3:
+		if not arrivals[lane]:assert(guards[lane].size()>=2)
 
 func _initialize():
 	for kit in Org.BAG:limits(kit)

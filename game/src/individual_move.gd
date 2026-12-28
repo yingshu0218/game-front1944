@@ -14,9 +14,6 @@ func pace(s,u,m,goal:Vector2,committed:bool,speed:float)->float:
 	if u.kind!=s.Roster.INF or not u.auto or u.stance!=s.Pose.FREE or m.preference!=s.Pose.FREE:return speed
 	if u.waiting or u.dug or u.entrench>0. or u.retreat>0. or u.order in ["撤回","重整"]:return speed
 	if m.job or m.hand or m.helping or m.escape or m.cast or m.yielding or m.vault:return speed
-	if s.opening:
-		if u.team==s.Roster.US:gait=LOW_STEP
-		return speed
 	if m.edge or m.turn.post>=0 or m.settled or m.tracking_step or m.parapet.sliding:return speed
 	if m.avoiding() and m.evade!=s.Reflex.SEEK:return speed
 	var attacking=s.Default.attacking(u)

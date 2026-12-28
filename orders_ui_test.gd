@@ -26,17 +26,13 @@ func run():
 	game.set_process(false)
 	game.sound=false
 	press(KEY_ENTER)
-	# The approach now precedes the first spoken attack order. Individual
-	# actions must already be active without a bubble during the march.
+	# A live mission from deployment. First contact must not suppress
+	# the independent decisions or commander calls on the first step.
+	assert(game.s.opening and game.unit().mission!=null)
 	game.step_once()
-	assert(game.s.opening)
+	assert(not game.s.opening and game.s.attack_tick==1)
 	for u in game.s.units:
-		assert(not u.orders.visible(game.s,u))
 		for m in u.people:assert(m.decision.action!=game.s.Orders.Action.FREE)
-	for n in 200:
-		if not game.s.opening:break
-		game.step_once()
-	assert(not game.s.opening)
 	for n in 11:game._process(.1)
 	var state=game.s.rng.state
 	var start=game.s.tick

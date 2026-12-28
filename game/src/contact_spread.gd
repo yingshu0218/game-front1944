@@ -260,7 +260,12 @@ static func break_route(s,u,m,impact=false)->Vector2:
 static func rush(s,u,m,p:Vector2,delay:int):
 	m.spread_goal=p
 	m.spread_at=s.tick+delay
-	m.spread_until=m.spread_at+clampi(ceili(m.at.distance_to(p)*3.4)+5,10,64 if m.seat>=0 else 38)
+	# Expiry guards against a stuck foot. Reaching the actual destination,
+	# a threat or a new order can end the bound much sooner.
+	var limit=64 if m.seat>=0 else 38
+	if u.mission and u.mission.approach:
+		limit=154 if m.seat>=0 and m.movement.long_dash else 64
+	m.spread_until=m.spread_at+clampi(ceili(m.at.distance_to(p)*3.4)+5,10,limit)
 	if m.seat<0:m.detour.clear()
 	m.shift_goal=Vector2.INF
 	s.contact_system.release(m,s.tick+1)
@@ -333,6 +338,7 @@ func follow_fire(s,u):
 
 
 func begin(s,u):
+	if u.mission and u.mission.approach:u.mission.approach.dispatch(s,u)
 	if not deployed(s,u):
 		until=-1
 		return
@@ -388,7 +394,8 @@ func moving(s,u,m):
 	if m.spread_until<=s.tick:
 		m.spread_until=-1
 		return false
-	if not deployed(s,u) or (m.pressure.pinned and m.seat<0) or m.job or m.hand or m.avoiding() or m.down>.01 or m.yielding or m.hesitate>s.tick or m.stagger_until>s.tick:
+	var advancing=u.mission and u.mission.approach and s.Default.attacking(u)
+	if (not deployed(s,u) and not advancing) or (m.pressure.pinned and m.seat<0) or m.job or m.hand or m.avoiding() or m.down>.01 or m.yielding or m.hesitate>s.tick or m.stagger_until>s.tick:
 		m.spread_until=-1
 		return false
 	if m.at.distance_squared_to(m.spread_goal)<m.arrival_sq(.18):

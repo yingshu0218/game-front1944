@@ -340,7 +340,7 @@ done
 - 临时避弹位连续拥挤至少 3 秒、压制值低于 35 且有同伴向当前威胁方向开火掩护时，换位搜索可从 9 米扩大到 17 米。常规范围内的直路受阻时，可以沿可通行路径绕开障碍。绕行总路程最多 18 米，比直线最多多走 5.2 米。
 - 在工程根目录执行 `godot --headless --quit-after 1 --single-threaded-scene --path game --script "$PWD/alternative_cover_test.gd"`，检查输出中有 40 项 PASS 且无脚本报错。两军各新增停步避弹、转弯时的邻班边界、实际距离和通路、掩护接替与出发取消、保留最后一个空位、临时避弹后的掩护绕行六组检查。`spacing_retreat_test.gd` 另验证同一面墙上两侧均有邻兵时的横移。
 
-## 0.89.0　攻方接敌前行军
+## 0.89.0　攻方接敌前行军（旧规则，0.113.0 已替换）
 
 - 游戏入口调用 `start(runner, Match.Opening.DISTANCE)`。原有 `ATTACK` 数组表示各班展开线。地图、目标和德军阵地保持原位。只研究交火的测试可以使用 `start(seed)` 直接在展开线部署。
 - `opening_march.gd` 生成两列行军队形，在距展开线 15 米以内逐步展开。每名士兵的落脚点继承原有行走、碰撞和姿势系统。行军时按已有树篱限制横向宽度，灰岭的林木由绘制时记录的树干位置提供。该记录不改变场景和随机数序列。
@@ -530,7 +530,7 @@ done
 - `locomotion.gdshaderinc` 解码枪口与瞄准方向。`handling.gdshaderinc` 按枪托长度反推右肩的抵肩点，在求解腿部前同步移动骨盆和胸廓。左手在前臂可及范围内沿护木滑动，受墙面约束。近景和远景都从同一套数据求解。`rest_pose.gdshaderinc` 控制后脚支点与膝盖高度。
 - 运行 `godot --headless --path game --script "$PWD/firing_pose_test.gd"` 检查两军八种枪械的姿势过渡、射线遮挡、开火时的实际枪口与画面位置。再运行 `muzzle_test.gd` 检查两档武器模型。实机中可以暂停后用单步检查射击和拉栓过程。
 
-## 0.108.0 低姿接近与遇袭机动
+## 0.108.0 低姿接近与遇袭机动（开场流程已在 0.113.0 更新）
 
 - `opening_march.gd` 为纵队预留前后间距。正常开局的 28 米接近阶段约 20 秒。接敌后由 `individual_move.gd` 依据个人观察、掩体与路线选择步速，`posture.gd` 和 `weapon_carry.gd` 负责重心与持枪动作。
 - `contact_spread.gd`、`near_miss.gd`、`default_behavior.gd` 和 `squad_relay.gd` 分别处理遇敌分散、近弹反应、行动选择和掩护。优先转移到可用掩体。没有合适掩体时，进攻队员可分批短冲。严重压制、贴身落弹和手动卧倒仍有优先权。
@@ -562,3 +562,10 @@ done
 - `locomotion.gdshaderinc` 的 `walking_ankle` 让远近两套网格使用相同的支撑点和靴底转动。`gait_drive` 在迈过支撑脚时伸膝，`stride_stop` 在急停转入跨步射击时分开两脚的落地时机。`shot_pose.gd` 记住承重脚，配合姿势数据第 28 列的符号传给两套网格。
 - `Footing.walking_lane` 控制显示时的步宽。倒地碰撞沿用原有的 `Footing.lane` 和 `Footing.track`，避免靴底翻转和步宽调整改变伤员在地图上的落点。
 - 在仓库根目录运行 `godot --headless --single-threaded-scene --path game --script "$PWD/running_test.gd"` 检查转向、侧移瞄准、支撑和脚尖离地。再运行 `motion_projection_test.gd` 验证远近景的脚部位置与朝向数据一致。`footing_test.gd`、`braking_test.gd` 和 `weapon_carry_test.gd` 分别检查落脚、刹停和持枪切换。
+
+## 0.113.0　开场分组冲刺与射程判定
+
+- `opening_march.gd` 保留后方 28 米的部署偏移。`simulation.gd` 从部署时就发出进攻任务，持续执行感知、掩体预约、移动和救护。`opening` 只表示仍在等待守军首次发现射程内的进攻步兵。可见的后方医疗组、支援班和编组操作都不能单独启动交战。
+- `contact.gd` 以射手和进攻队员的实际位置检查射程、视野、建筑和烟幕。`battle_support.gd` 检查重机枪射界和坦克高位视线。首次接敌释放开火限制并记录 `attack_tick`。士兵各自索敌与瞄准，首个观察员的目标不会自动分发给全队。
+- `open_advance.gd` 按班组任务和地形选择方向，`behavior.gd` 复用现有掩体占位、正面遮挡、通路和间距检查。没有可预约的掩体时，先行组分段穿过开阔地，近处的火力和危险仍会中断冲刺。上一段的落脚点不计作掩体。玩家改为防守或撤销命令后，原进攻任务的推进计划随之结束。
+- 在项目根目录运行 `godot --headless --single-threaded-scene --path game --script "$PWD/march_test.gd"`。测试短射程和长射程、不同等待时间、遮挡、重武器、命令覆盖和三张地图的实际开局。`advance_under_fire_test.gd` 检查分组运动与支援射击。`orders_ui_test.gd` 和 `encounter_ui_test.gd` 检查界面和重开。

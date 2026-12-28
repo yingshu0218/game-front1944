@@ -878,7 +878,7 @@ func check_install():
 	handle("play")
 	var start_x=unit().pos.x
 	for i in 50:_process(.1)
-	ok=ok and s.opening!=null and unit().pos.x>start_x+6. and s.age==.0 and s.contact_system.rounds==[0,0]
+	ok=ok and not s.opening and s.age>0. and s.contact_system.rounds[1]>0 and unit().mission!=null
 	handle("squad")
 	_process(.1)
 	ok=ok and view==SQUAD and f.track_unit==unit() and s.tick==51 and f.focus.x< -100.
@@ -893,7 +893,7 @@ func check_install():
 	handle("pause")
 	handle("wide")
 	for i in 170:_process(.1)
-	ok=ok and not s.opening and s.reflex.landings>0 and s.age>0. and s.age<10.
+	ok=ok and not s.opening and s.reflex.landings>0 and is_equal_approx(s.age,(s.tick-s.attack_tick)*Match.STEP)
 	handle("restart")
 	handle("yes")
 	ok=ok and s.tick==0 and not menu and s.units.size()==8 and s.opening!=null and unit().pos.x==start_x
@@ -913,14 +913,14 @@ func check_install():
 	ok=ok and menu and s.scenario==Match.RIDGE and f.ridge.visible and s.tick==0
 	handle(keyboard(KEY_ENTER))
 	for i in 64:_process(.1)
-	ok=ok and not menu and s.tick==64 and s.opening!=null and s.reflex.landings==0
+	ok=ok and not menu and s.tick==64 and not s.opening and s.contact_system.rounds[1]>0
 	for i in 160:_process(.1)
 	ok=ok and not s.opening and s.reflex.landings>0
 	handle("restart")
 	handle("yes")
 	ok=ok and s.scenario==Match.RIDGE and s.tick==0 and s.units.size()==8
 	handle("guard")
-	ok=ok and not s.opening and unit().mission!=null and unit().mission.defending
+	ok=ok and s.opening!=null and unit().mission!=null and unit().mission.defending
 	handle("home")
 	handle("yes")
 	handle(keyboard(KEY_L))
@@ -928,7 +928,7 @@ func check_install():
 	ok=ok and menu and s.scenario==Match.COAST and f.coast.visible and not f.ridge.visible and not f.village.visible
 	handle("play")
 	for i in 56:_process(.1)
-	ok=ok and s.opening!=null and s.tick==56 and s.initial==[80,35] and s.support.armor.size()==1
+	ok=ok and not s.opening and s.tick==56 and s.initial==[80,35] and s.support.armor.size()==1
 	ok=ok and keyboard(KEY_7)=="" and keyboard(KEY_9)==""
 	handle(keyboard(KEY_6))
 	ok=ok and unit().lane==5 and unit().kind==Match.Roster.INF and active_platoon()==1
