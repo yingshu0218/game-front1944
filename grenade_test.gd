@@ -168,10 +168,12 @@ func encounter(seed_value:int,crossing=false)->bool:
 		s.events.clear()
 		if s.winner>=0 or (landed>=7 and s.grenades.thrown.min()>0):break
 	assert(landed+s.grenades.live.size()==s.grenades.thrown[0]+s.grenades.thrown[1])
-	# A defended approach can end in elimination before anyone throws.
-	# Still require a real exchange for this seed in a meeting engagement.
-	if not crossing and landed==0 and released.is_empty() and s.winner>=0:
-		print("Defended approach ",seed_value," ended before a throw. Checking the same seed with both sides advancing.")
+	# Rifle fire can keep the two lines outside throwing range for most
+	# of the battle. Verify even a lone blast, then exercise the same
+	# seed with both sides moving until we have a sustained exchange.
+	if not crossing and s.winner>=0 and landed<2 and s.grenades.live.is_empty():
+		if landed==1:assert(saw_warning)
+		print("Defended approach ",seed_value," ended with ",landed," blasts. Checking the same seed with both sides advancing.")
 		return encounter(seed_value,true)
 	assert(saw_warning and landed>=2)
 	print("Unscripted encounter ",seed_value," throws ",s.grenades.thrown," bursts ",landed," PASS")

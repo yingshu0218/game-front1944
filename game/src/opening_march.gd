@@ -63,7 +63,7 @@ func detected(s,alert_observer=false)->bool:
 		for m in u.people:
 			if not s.Coordination.standing(m) or not m.ammo or m.pressure.pinned:continue
 			var eye=s.behavior.Corner.origin(s,m)
-			var reach=s.Gear.REACH[m.kit]
+			var reach=s.Gear.effective_reach(m)
 			if scan.find_infantry(s,u.team,eye,reach,m.identity,null,Vector2.ZERO,m,Callable(),true)>=0:
 				if alert_observer:m.next_scan=mini(m.next_scan,s.tick)
 				return true

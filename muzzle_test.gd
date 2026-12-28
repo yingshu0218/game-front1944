@@ -56,7 +56,12 @@ func screening():
 		var v=tank(x,0,a,.0)
 		var b=tank(x,1,a+Vector2(214.,.0),PI)
 		match kind:
-			0:b.at.x=a.x+Steel.MAIN_SPAN+1.
+			0:
+				assert(Steel.OPTICS==320. and Steel.MAIN_SPAN==288.)
+				b.at.x=a.x+Steel.OPTICS+1.
+				assert(not v.orders.observe(s,x,v).is_finite() and not v.orders.main_point.is_finite())
+				b.at.x=a.x+Steel.MAIN_SPAN+1.
+				assert(v.orders.observe(s,x,v).is_finite() and not v.orders.main_point.is_finite())
 			1:s.grenades.add(Rect2(-30.,-92.,1.,4.),4.3,s.Grenades.HOUSE)
 			# A gun can be masked even if the optic looks over the cap.
 			2:s.grenades.add(Rect2(a.x+1.5,a.y-3.,.4,6.),2.93,s.Grenades.STONE)
@@ -90,12 +95,42 @@ func rooftop():
 		x.drive(s,v)
 		if x.fire_count[0]:break
 	assert(x.fire_count[0]==1 and v.mg==419 and x.rounds.is_empty())
+	assert(v.at.distance_to(target.at)<=Steel.SECOND_SPAN)
 	var e=s.events.back()
 	var ring=Steel.turret(v,s.site.ground(v.at),.0)
 	var tip=ring*Steel.mount_frame(v.mount-v.head,v.mg_pitch)*Steel.MG_TIP
 	assert(e[7]=="mount" and tip.distance_to(Vector3(e[8].x,e[9],e[8].y))<.001)
 	assert(absf(v.mount-v.head)>.0001 and v.travel>.0)
-	print("Independent moving pintle, 141 m, sloping trajectory PASS")
+	print("Independent moving pintle entered range at ",v.at.distance_to(target.at)," m, sloping trajectory PASS")
+
+func mortar_report():
+	var s=Sim.new(Sim.RIDGE)
+	var x=Arms.new()
+	var c=Arms.Crew.new()
+	c.kind=Arms.MORTAR
+	c.at=Vector2(-100.,-90.)
+	c.unit=s.spawn(0,Sim.Roster.ENG,c.at,1,3)
+	c.unit.station=c.kind
+	for m in c.unit.people:
+		m.at=c.at
+		m.heading=.0
+	c.unit.people.back().decision.scout=true
+	c.reserve=3
+	s.tick=20
+	c.received=s.tick
+	c.report=c.at+Vector2(Arms.MORTAR_REACH+1.,0.)
+	x.operate(s,c)
+	assert(c.reserve==3 and x.rounds.is_empty())
+	c.report=c.at+Vector2(140.,0.)
+	var observer=c.unit.people.back()
+	observer.pressure.value=58.
+	assert(Sim.Mind.radius(observer)>140. and Gear.effective_reach(observer,Arms.MORTAR_REACH)<140.)
+	x.operate(s,c)
+	assert(c.reserve==3 and x.rounds.is_empty())
+	observer.pressure.value=.0
+	x.operate(s,c)
+	assert(c.reserve==2 and x.rounds.size()==1)
+	print("Fresh mortar reports respect observer and tube limits PASS")
 
 func people():
 	var s=Sim.new(Sim.RIDGE)
@@ -138,5 +173,6 @@ func _initialize():
 	reach()
 	screening()
 	rooftop()
+	mortar_report()
 	people()
 	quit()

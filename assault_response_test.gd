@@ -54,7 +54,7 @@ func field(team):
 # real sight picture in his own field of view before reporting a shot.
 func confirm(s,guard,gun,area):
 	gun.heading=gun.at.angle_to_point(area)
-	var tag=s.contact_system.search_patch(s,guard,gun,gun.at,S.Gear.REACH[gun.kit],area,10.)
+	var tag=s.contact_system.search_patch(s,guard,gun,gun.at,S.Gear.effective_reach(gun),area,10.)
 	assert(tag>=0)
 	return tag
 

@@ -1,14 +1,18 @@
 extends RefCounted
 const Roster=preload("res://src/roster.gd")
+const Mind=preload("res://src/field_mind.gd")
 ## Game-only timing. Each event in the simulation costs one counter.
 ## All durations use the match clock, including while the camera is offscreen.
-# Effective in-game firing limits in roster order. A weapon retains its
-# reach when its owner changes squads or operates independently.
 # Local X of the muzzle face from the grip. Shared with the mesh baker
 # and both pose shaders. A change of kit changes its socket immediately.
 const BARREL=[.952,1.064,.758,.611,1.023,1.155,.688,1.116]
 const FIELD=96.
-const REACH=[168.,176.,124.,104.,160.,204.,100.,196.,0.]
+# A clear view can extend past the weapon's limit. Movement and pressure
+# shorten the engagement envelope without changing observation or accuracy.
+const SIGHT_RATIO=.90
+const REACH=[150.,158.,112.,94.,144.,183.,90.,176.,0.]
+# Independent calibration distances for the long-range hit curve.
+const ACCURACY_SCALE=[168.,176.,124.,104.,160.,204.,100.,196.,0.]
 const TRAIN=[1,1,1,8,5,16,7,10,0]
 const CYCLE=[6,17,5,16,14,19,13,21,0]
 const JITTER=[1,2,1,1,1,1,1,1,0]
@@ -19,6 +23,10 @@ const REFILL=[21,31,18,28,33,47,26,57,0]
 # Starting the MG half a step in leaves the opening shot interruptible.
 const PERIOD=[0,0,0,36,45,15,30,40,0]
 const TICK=30
+
+static func effective_reach(m,weapon_limit:float=-1.)->float:
+	var limit=REACH[m.kit] if weapon_limit<.0 else weapon_limit
+	return minf(limit,Mind.radius(m)*SIGHT_RATIO)
 
 static func build_id(m)->int:
 	return ((m.identity/Roster.BLOCK)*29+m.number*17+11)%97

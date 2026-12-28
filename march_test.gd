@@ -9,6 +9,7 @@ const Gear=Sim.Gear
 func pair(kit:int,range_m:float):
 	var s=Sim.new()
 	s.rng.seed=707
+	s.behavior.bins.clear() # Keep the guard on the measuring line during this isolated check.
 	for side in 2:
 		var u=s.spawn(side,Org.INF,Vector2(-106.+side*range_m,-96.),0)
 		u.auto=false
@@ -57,8 +58,26 @@ func boundary(kit:int,delay:int):
 	assert(is_equal_approx(s.age,(s.tick-s.attack_tick)*s.STEP))
 	print(Org.KIT[kit]," at ",reach," m, contact ",s.attack_tick," first round ",s.tick," PASS")
 
+func sight_margin():
+	var s=pair(Org.LONG,150.)
+	var guard=s.units[1].people[0]
+	var runner=s.units[0].people[0]
+	guard.decision.scout=false
+	assert(Sim.Mind.in_view(guard,guard.at,runner.at))
+	assert(Sim.Mind.radius(guard)==158. and Gear.REACH[guard.kit]>150.)
+	assert(is_equal_approx(Gear.effective_reach(guard),142.2))
+	assert(not s.opening.detected(s))
+	guard.settled=true
+	assert(s.opening.detected(s))
+	guard.stride=1.
+	assert(not s.opening.detected(s))
+	guard.stride=.0
+	guard.pressure.value=65.
+	assert(Sim.Mind.in_view(guard,guard.at,runner.at) and not s.opening.detected(s))
+	print("Personal sight, stance, movement and pressure constrain first contact PASS")
+
 func sight():
-	var s=pair(Org.COMPACT,98.)
+	var s=pair(Org.COMPACT,Gear.REACH[Org.COMPACT]-6.)
 	s.sight.add(Rect2(-62.,-97.,1.,2.))
 	for i in 38:s.step()
 	assert(s.opening and s.age==.0 and s.score[1]==.0 and s.contact_system.rounds==[0,0])
@@ -199,10 +218,11 @@ func interrupt():
 	print("New orders, detach and cancel preserve positions without starting combat PASS")
 
 func _initialize():
-	assert(Gear.REACH==[168.,176.,124.,104.,160.,204.,100.,196.,0.])
+	assert(Gear.REACH==[150.,158.,112.,94.,144.,183.,90.,176.,0.])
 	boundary(Org.COMPACT,0)
 	boundary(Org.COMPACT,230)
 	boundary(Org.LONG,2)
+	sight_margin()
 	sight()
 	heavy_contact()
 	interrupt()

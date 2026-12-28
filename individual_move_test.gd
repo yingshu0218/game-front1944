@@ -166,7 +166,7 @@ func relief(team):
 	peer.ammo=0
 	m.motion.y=1.
 	other.motion.y=1.
-	var reach=S.Gear.REACH[m.kit]
+	var reach=S.Gear.effective_reach(m)
 	# The previous shooter's stored actor number grants no knowledge.
 	assert(system.relieve(s,u,m,m.at,reach)==-1)
 	assert(S.Mind.in_view(m,m.at,foe.at) and s.sight.clear(m.at,foe.at))

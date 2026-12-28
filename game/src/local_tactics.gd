@@ -277,7 +277,7 @@ static func pair(s,u,requests,taken):
 		if requests.is_empty() or m.sense.next_watch>s.tick or not can_guard(s,u,m):continue
 		if m.sense.buddy>=0 and s.tick>=m.sense.until:continue
 		var watch=m.aim_at if m.aim_at.is_finite() else m.sense.focus(s.tick)
-		if not watch.is_finite() or m.at.distance_squared_to(watch)>s.Gear.REACH[m.kit]**2:continue
+		if not watch.is_finite() or m.at.distance_squared_to(watch)>s.Gear.effective_reach(m)**2:continue
 		if m.seat>=0 and not s.behavior.faces(m,watch):continue
 		if not s.sight.clear(m.at,watch):continue
 		var prepared=readiness(s,m)

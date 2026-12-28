@@ -94,7 +94,7 @@ func survey(s,x,v):
 
 # Both weapons use the crew's own optics. A firing slit has to be
 # identified by an exposed occupant before being ranked as a bunker.
-func observe(s,x,v):
+func observe(s,x,v)->Vector3:
 	var eye=x.p3(s,v.at,3.18)
 	var prior=main_id
 	var old_mg=mg_id
@@ -104,13 +104,18 @@ func observe(s,x,v):
 	mg_id=-1
 	var best=INF
 	var best_mg=INF
+	# An optical sighting beyond gun range can guide a move, never a shot.
+	var distant=Vector3.INF
 	if v.reserve>0:
 		for enemy in x.armor:
 			if enemy.team==v.team or enemy.hp<=0.:continue
 			var gap=v.at.distance_to(enemy.at)
-			if gap>Steel.MAIN_SPAN or gap>=best:continue
+			if gap>Steel.OPTICS or gap>=best:continue
 			var turret=x.p3(s,enemy.at,2.04)
 			if not x.visible(s,eye,turret) or not safe_area(s,x,v,enemy.at):continue
+			if gap>Steel.MAIN_SPAN:
+				distant=turret
+				continue
 			main_point=turret
 			main_kind=ARMOR
 			best=gap
@@ -121,7 +126,12 @@ func observe(s,x,v):
 			if not s.Coordination.standing(m):continue
 			var p=s.behavior.Corner.origin(s,m)
 			var gap=v.at.distance_to(p)
-			if gap>Steel.MAIN_SPAN or gap<1.:continue
+			if gap>Steel.OPTICS or gap<1.:continue
+			if gap>Steel.MAIN_SPAN:
+				if not distant.is_finite() and main_kind==NONE and not s.behavior.Corner.screened(s,m,v.at):
+					var candidate=x.exposed(s,m,p)
+					if x.visible(s,eye,candidate):distant=candidate
+				continue
 			var wall=s.walls.by_slot.get(m.seat)
 			var bay=wall!=null and x.bays.has(wall) and m.settled
 			var automatic=m.kit in [s.Roster.SUPPORT,s.Roster.US_SUPPORT,s.Roster.AUTO]
@@ -147,7 +157,7 @@ func observe(s,x,v):
 			if bay:
 				mark=Vector3(wall.at.x,wall.base+wall.height(wall.at)+.36,wall.at.y)
 				if not x.visible(s,eye,mark):mark=body
-			if not safe_area(s,x,v,x.flat(mark)):continue
+			if v.at.distance_to(x.flat(mark))>Steel.MAIN_SPAN or not safe_area(s,x,v,x.flat(mark)):continue
 			main_point=mark
 			main_id=m.identity
 			main_kind=kind
@@ -156,6 +166,7 @@ func observe(s,x,v):
 	if mg_id<0 and (not v.burst or s.tick-mg_seen>3 or not x.visible(s,eye,mg_point)):
 		mg_point=Vector3.INF
 		v.burst=0
+	return distant
 
 func safe_area(s,x,v,p:Vector2)->bool:
 	return v.at.distance_squared_to(p)>16.*16. and not x.friends_near(s,v.team,p,SPLASH+1.,true)
@@ -278,7 +289,7 @@ func halt(s):
 
 func decide(s,x,v):
 	if axis==Vector2.ZERO or (s.tick+v.team)%6==0:survey(s,x,v)
-	observe(s,x,v)
+	var distant=observe(s,x,v)
 	if v.reserve<=0 and v.mg<=0:
 		halt(s)
 		state="弹药耗尽"
@@ -298,7 +309,7 @@ func decide(s,x,v):
 			contact=mg_point
 			contact_kind=INFANTRY
 			last_seen=s.tick
-	var focus=contact
+	var focus=contact if contact.is_finite() else distant
 	if not focus.is_finite():focus=report if report.is_finite() else sector
 	var obstructed=focus.is_finite() and (lost or v.masked>=6 or not open(s,x,v,v.at,v.angle,focus))
 	if obstructed:

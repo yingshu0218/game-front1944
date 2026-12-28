@@ -5,6 +5,7 @@ const HMG=1
 const MORTAR=2
 const GUN=3
 const WRECK=4
+const MORTAR_REACH=148.
 const MORTAR_FOOT=Vector3(.53,.092,0.)
 const MORTAR_LIP=Vector3(1.24,1.44,0.)
 const MORTAR_AXIS=MORTAR_LIP-MORTAR_FOOT
@@ -330,8 +331,9 @@ func observe(s,c):
 		for m in u.people:
 			if not s.Coordination.standing(m) or m.mark<0 or s.tick-m.fired>8:continue
 			if not m.fired_at.is_finite() or not s.sight.observed(m.at,m.fired_at):continue
-			if c.at.distance_to(m.fired_at)>168.:continue
-			c.pending=m.fired_at.snapped(Vector2(4.,4.))
+			var report=m.fired_at.snapped(Vector2(4.,4.))
+			if c.at.distance_to(report)>MORTAR_REACH:continue
+			c.pending=report
 			c.due=s.tick+12
 			return
 
@@ -369,7 +371,7 @@ func defended_approach(s)->bool:
 		var m=c.unit.people[c.gunner]
 		if not s.Coordination.standing(m) or m.pressure.pinned or not m.ammo:continue
 		var lane=func(actor,p):return gun_lane(s,c,m,actor,p)
-		if s.contact_system.find_infantry(s,c.team,c.at,Gear.REACH[m.kit],c.unit.id,m,Vector2.ZERO,m,lane,true)>=0:return true
+		if s.contact_system.find_infantry(s,c.team,c.at,Gear.effective_reach(m),c.unit.id,m,Vector2.ZERO,m,lane,true)>=0:return true
 	for v in armor:
 		if v.team==s.Roster.US or v.hp<=.0:continue
 		var eye=p3(s,v.at,3.18)
@@ -422,7 +424,7 @@ func operate(s,c):
 	if c.kind==MORTAR:observe(s,c)
 	var pinned=m.pressure.pinned or m.stagger_until>s.tick
 	var observer=u.people[live[-1]] if c.kind==MORTAR else m
-	var reach=Gear.REACH[m.kit] if c.kind==HMG else 165.
+	var reach=Gear.effective_reach(m) if c.kind==HMG else Gear.effective_reach(observer,MORTAR_REACH)
 	var lane=Callable()
 	if c.kind==HMG:
 		lane=func(actor,p):return gun_lane(s,c,m,actor,p)
@@ -430,6 +432,10 @@ func operate(s,c):
 	var aim=Vector2.INF
 	if target>=0:aim=s.behavior.Corner.origin(s,s.contact_system.actors[target])
 	elif c.kind==MORTAR and s.tick-c.received<47:aim=c.report
+	# Recheck spot reports at the tube, not just at the observer.
+	if aim.is_finite() and (c.at.distance_to(aim)>reach or observer.at.distance_to(aim)>reach):
+		aim=Vector2.INF
+		target=-1
 	if aim.is_finite():c.heading=rotate_toward(c.heading,c.at.angle_to_point(aim),.116)
 	for i in live:
 		var other=u.people[i]
@@ -454,7 +460,7 @@ func operate(s,c):
 			u.state="弹药用尽"
 			return
 		if absf(angle_difference(c.heading,c.at.angle_to_point(aim)))>.002:return
-		if d<25. or d>171. or friends_near(s,c.team,aim,12.):return
+		if d<25. or friends_near(s,c.team,aim,12.):return
 		var spot=aim+Vector2.from_angle(s.rng.randf()*TAU)*s.rng.randf_range(1.1,3.2+d*.024)
 		if friends_near(s,c.team,spot,10.):return
 		var mouth=mortar_tip(s,c)
@@ -473,7 +479,7 @@ func operate(s,c):
 		u.state="等待射界"
 		return
 	if m.sequence_left<=0:m.sequence_left=mini(Gear.TRAIN[m.kit],m.ammo)
-	s.contact_system.fire_round(s,u,m,c.at,1.,tip,d,reach,height,height)
+	s.contact_system.fire_round(s,u,m,c.at,1.,tip,d,height,height)
 	fire_count[HMG]+=1
 	m.shoulder_until=s.tick+9
 	c.last=s.tick

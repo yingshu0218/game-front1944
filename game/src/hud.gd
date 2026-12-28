@@ -542,7 +542,7 @@ func readout():
 		var bleeding=Model.Injury.blood_status(m)
 		if bleeding!="":text+="     "+bleeding
 		if m.kit!=Org.BAG and not m.lost and m.wounded<=0.:
-			text+="     射程 %.0f"%Model.Gear.REACH[m.kit]
+			text+="     视距 %.0f   射程 %.0f"%[Model.Mind.radius(m),Model.Gear.effective_reach(m)]
 			if s.tick-m.fired<24 and m.last_span>.0:
 				text+="     开火距离 %.0f"%m.last_span
 	elif app.view==app.CARE:

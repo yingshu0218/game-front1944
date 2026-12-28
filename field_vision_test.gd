@@ -114,6 +114,8 @@ func profile():
 		var v=V.new()
 		var elapsed=0
 		var budget=0
+		v.update(s,0)
+		assert(v.eyes.size()==38 and v.sides[1].views.size()==29)
 		for i in 28:
 			s.step()
 			var state=s.rng.state
@@ -124,11 +126,21 @@ func profile():
 				elapsed+=Time.get_ticks_usec()-start
 				budget+=1
 			assert(state==s.rng.state)
+			# A hit may remove an observer on any tick. Check the actual
+			# roster and confirm the fog uses full sight, even after firing.
+			var expected=[0,0]
+			for u in s.units:
+				for m in u.people:
+					var active=S.Coordination.standing(m) and not u.aboard and not m.dragged
+					assert(v.sides[u.team].views.has(m.identity)==active)
+					if active:expected[u.team]+=1
+			assert(v.eyes.size()==expected[0] and v.sides[1].views.size()==expected[1])
+			for eye in v.eyes:
+				assert(eye[2]==S.Mind.radius(eye[0]) and eye[2]>S.Gear.effective_reach(eye[0]))
 			for u in s.groups[1]:
 				for m in u.people:
 					if v.sees(1,m):assert(v.visible_at(s,m.at,m))
-		assert(v.eyes.size()==38 and v.sides[1].views.size()==29)
-		print("Map ",map," 67 observers, no RNG use, mean update ",snappedf(float(elapsed)/budget/1000.,.01)," ms PASS")
+		print("Map ",map," 67 initial observers, live sight verified, no RNG use, mean update ",snappedf(float(elapsed)/budget/1000.,.01)," ms PASS")
 
 func _initialize():
 	test_range()

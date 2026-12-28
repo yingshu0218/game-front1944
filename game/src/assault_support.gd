@@ -60,7 +60,7 @@ func assign_fire(s,u):
 		if m.at.distance_squared_to(u.pos)>14.*14. or not s.behavior.faces(m,point):continue
 		var origin=s.behavior.Corner.origin(s,m)
 		var distance=origin.distance_to(point)
-		if distance<16. or not s.contact_system.legal(s,origin,point,s.Gear.REACH[m.kit]):continue
+		if distance<16. or not s.contact_system.legal(s,origin,point,s.Gear.effective_reach(m)):continue
 		if not s.Assault.Command.channel(s,origin,point,m.seat):continue
 		var score=(9. if in_sector(s,u,m,point) else .0)+(3. if m.identity==gunner or m.identity==deputy else .0)-distance*.03
 		if s.Assault.gun(s,m):
@@ -173,7 +173,7 @@ static func bid(s,guard,u)->float:
 		if m.at.distance_squared_to(m.prev)>.003 or m.at.distance_squared_to(m.rival_pos)<17.*17.:continue
 		if not m.settled and m.motion.y<.75:continue
 		if m.seat>=0 and not s.behavior.faces(m,task.focus):continue
-		if not s.contact_system.legal(s,m.at,task.focus,s.Gear.REACH[m.kit]):continue
+		if not s.contact_system.legal(s,m.at,task.focus,s.Gear.effective_reach(m)):continue
 		if not s.Assault.Command.channel(s,m.at,task.focus,m.seat):continue
 		var score=(12. if s.Assault.gun(s,m) else 2.)+(9. if in_sector(s,guard,m,task.focus) else .0)
 		best=maxf(score,best)

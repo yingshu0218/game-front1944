@@ -569,3 +569,9 @@ done
 - `contact.gd` 以射手和进攻队员的实际位置检查射程、视野、建筑和烟幕。`battle_support.gd` 检查重机枪射界和坦克高位视线。首次接敌释放开火限制并记录 `attack_tick`。士兵各自索敌与瞄准，首个观察员的目标不会自动分发给全队。
 - `open_advance.gd` 按班组任务和地形选择方向，`behavior.gd` 复用现有掩体占位、正面遮挡、通路和间距检查。没有可预约的掩体时，先行组分段穿过开阔地，近处的火力和危险仍会中断冲刺。上一段的落脚点不计作掩体。玩家改为防守或撤销命令后，原进攻任务的推进计划随之结束。
 - 在项目根目录运行 `godot --headless --single-threaded-scene --path game --script "$PWD/march_test.gd"`。测试短射程和长射程、不同等待时间、遮挡、重武器、命令覆盖和三张地图的实际开局。`advance_under_fire_test.gd` 检查分组运动与支援射击。`orders_ui_test.gd` 和 `encounter_ui_test.gd` 检查界面和重开。
+
+## 0.114.0　视距和开火距离
+
+- `field_mind.gd` 仍计算个人视距。`local_tactics.gd` 和战争迷雾继续使用完整视距。`gear.gd` 的 `effective_reach` 在武器上限和个人视距的 90% 之间取较小值。`ACCURACY_SCALE` 只供命中衰减计算，避免改变同一距离下的精度。
+- 守军首次接敌、单兵索敌和续射、同伴掩护和重机枪应用相同的距离限制。`battle_support.gd` 在迫击炮开火前复核报告坐标、观察员视距和炮位距离。`tank_command.gd` 将光学观察范围与主炮、车载机枪的射程分开。超出射程的目击可以帮助换位。
+- `march_test.gd` 检查静态射程、姿势、移动和压制对接敌时机的影响。`range_test.gd` 检查八种枪械在射程外仍可观察、临界距离开火、离开射程和受到压制时中断连射。`muzzle_test.gd` 检查坦克与车载机枪的射程，以及迫击炮接收报告后的复核。

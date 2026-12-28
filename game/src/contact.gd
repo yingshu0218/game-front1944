@@ -172,11 +172,11 @@ func falloff(d:float,reach:float)->float:
 	var f=clampf(d/reach,0.,1.)
 	return 1.-.49*f*f
 
-static func infantry_quality(d:float,reach:float)->float:
+static func infantry_quality(d:float,scale:float)->float:
 	# Keep the existing near and middle bands. Extend them with a
 	# lower accuracy tail so a longer sightline is not a flat damage buff.
 	var f=clampf(d/Gear.FIELD,0.,1.)
-	var edge=smoothstep(Gear.FIELD,maxf(Gear.FIELD+24.,reach),d)
+	var edge=smoothstep(Gear.FIELD,maxf(Gear.FIELD+24.,scale),d)
 	return (1.-.49*f*f)*(1.-.54*edge)
 
 func release(m,t:int):
@@ -291,10 +291,11 @@ func cover_throw(s,u,caster):
 		if m.at.distance_squared_to(caster.at)>225.:continue
 		var tag=m.mark if m.mark!=NONE else m.watching
 		var active=tag!=NONE
-		if not active:tag=search_patch(s,u,m,Corner.origin(s,m),Gear.REACH[m.kit],s.Tactics.patch(order.aim),12.)
 		var from=Corner.origin(s,m)
+		var reach=Gear.effective_reach(m)
+		if not active:tag=search_patch(s,u,m,from,reach,s.Tactics.patch(order.aim),12.)
 		var p=point(s,u.team,tag,from)
-		if not s.Mind.in_view(m,from,p) or not legal(s,from,p,Gear.REACH[m.kit]) or p.distance_squared_to(order.aim)>169.:continue
+		if not s.Mind.in_view(m,from,p) or not legal(s,from,p,reach) or p.distance_squared_to(order.aim)>169.:continue
 		if m.seat>=0 and not s.behavior.faces(m,p):continue
 		var angle=absf(angle_difference(m.heading,m.at.angle_to_point(p)))
 		if angle>1.17:continue
@@ -427,7 +428,7 @@ func advance(s,u):
 	for i in u.people.size():
 		var m=u.people[i]
 		var origin=Corner.origin(s,m)
-		var reach=Gear.REACH[m.kit]
+		var reach=Gear.effective_reach(m)
 		var mobile=not u.path.is_empty() and not u.link.hold and not m.settled
 		if m.cast!=null or m.threw+s.Grenades.RECOVER>s.tick:
 			m.lift=move_toward(m.lift,.0,.28)
@@ -577,6 +578,7 @@ func advance(s,u):
 		else:m.sight_ticks=0
 		if m.mark==NONE or s.tick<m.ready or m.sequence_left<=0 or m.bolt>=0:continue
 		if turn>.16 or (m.stride>.14 and not m.tracking_step) or m.lift<.95:continue
+		if dist>Gear.effective_reach(m):continue
 		# The final post-collision displacement is authoritative. A member
 		# hurrying to join the group cannot fire while still in transit.
 		var velocity=m.at.distance_squared_to(m.prev)
@@ -635,11 +637,11 @@ func advance(s,u):
 		# Recovery is assigned after the pose update. Include it even if
 		# the target disappears on the very next simulation tick.
 		m.shoulder_until=maxi(m.shoulder_until,m.rest+3)
-		fire_round(s,u,m,origin,pose,tip,dist,reach,height,level)
+		fire_round(s,u,m,origin,pose,tip,dist,height,level)
 		# At most two rounds fit a step. Never bill the second round or
 		# apply its impact if the first one already removed the target.
 		if m.ready==s.tick and m.sequence_left>0 and (m.pressing or point(s,u.team,m.mark,origin).is_finite()):
-			fire_round(s,u,m,origin,pose,tip,dist,reach,height,level)
+			fire_round(s,u,m,origin,pose,tip,dist,height,level)
 	if u.aiming>0 and u.entrench<=0 and not u.waiting:
 		u.state="交火中" if u.last_shot+5>=s.tick else "瞄准中"
 
@@ -654,7 +656,7 @@ static func accuracy_factor(m,rest:float)->float:
 			factor*=lerpf(.81,1.18,planted)
 	return factor
 
-func fire_round(s,u,m,origin,pose,tip,dist,reach,height,level):
+func fire_round(s,u,m,origin,pose,tip,dist,height,level):
 	m.sequence_left-=1
 	m.series_step=TRAIN[m.kit]-m.sequence_left
 	m.last_span=dist
@@ -685,7 +687,7 @@ func fire_round(s,u,m,origin,pose,tip,dist,reach,height,level):
 		strike=Vector4(flight.end.x,flight.end.y,flight.end.z,flight.surface)
 		s.events.append(["shot",origin,m.aim_at,u.team,pose,false,s.tick,m.kit,m.series_step,m.identity,NONE,strike,flight,m.ammo==0])
 		return
-	var quality=infantry_quality(dist,reach)
+	var quality=infantry_quality(dist,Gear.ACCURACY_SCALE[m.kit])
 	var bias=(.56+.0044*u.morale)*quality
 	var score=hit_score(m.kit,bias,dist)
 	var close=proximity(dist)

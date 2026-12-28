@@ -111,7 +111,7 @@ func adjust(s,u,m,focus:Vector2)->bool:
 	if obstructed:
 		focus=m.sense.obstruction
 	elif not opening and (not checking or m.rise>.26 or s.tick>=pause_until or not u.path.is_empty() or committed(s,m)):return false
-	if m.at.distance_squared_to(focus)>s.Gear.REACH[m.kit]**2 or not b.screens(m.seat,m.at,focus):return false
+	if m.at.distance_squared_to(focus)>s.Gear.effective_reach(m)**2 or not b.screens(m.seat,m.at,focus):return false
 	checking=false
 	next_move=s.tick+(5 if temporary and opening else 13)
 	if not opening and not obstructed and lane(s,m.at,focus,m.seat):return false

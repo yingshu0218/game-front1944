@@ -37,7 +37,8 @@ func limits(kit):
 	var m=s.units[0].people[0]
 	var enemy=s.units[1].people[0]
 	for i in 20:s.step()
-	assert(Sim.Mind.radius(m)>=r)
+	assert(is_equal_approx(Gear.effective_reach(m),r) and r<=Sim.Mind.radius(m)*.9)
+	assert(m.sense.private_track==enemy.identity)
 	assert(m.mark<0 and m.exchanges==0 and m.ammo==Gear.CAPACITY[kit])
 	enemy.at.x-=.5
 	s.units[1].pos=enemy.at
@@ -46,12 +47,28 @@ func limits(kit):
 		if m.exchanges:break
 	assert(m.exchanges==1 and is_equal_approx(m.last_span,r))
 	assert(m.ammo==Gear.CAPACITY[kit]-1)
-	# Losing the sight line must also cancel the remaining burst.
+	# Stepping beyond weapon reach cancels the burst even in clear sight.
 	enemy.at.x+=.6
 	s.units[1].pos=enemy.at
 	for i in 10:s.step()
 	assert(m.exchanges==1 and m.sequence_left==0 and m.mark<0 and m.watching<0)
-	assert(Sim.Contact.infantry_quality(80.,r)>Sim.Contact.infantry_quality(r,r))
+	var scale=Gear.ACCURACY_SCALE[kit]
+	assert(Sim.Contact.infantry_quality(80.,scale)>Sim.Contact.infantry_quality(r,scale))
+
+func interrupted_burst():
+	var s=pair(Org.SUPPORT,180.)
+	var m=s.units[0].people[0]
+	var target=s.units[1].people[0]
+	for step in 40:
+		s.step()
+		if m.exchanges:break
+	assert(m.exchanges>0 and m.sequence_left>0 and s.Coordination.standing(target))
+	var ammo=m.ammo
+	m.pressure.value=30.
+	s.step()
+	assert(Sim.Mind.in_view(m,m.at,target.at) and Gear.effective_reach(m)<180.)
+	assert(m.mark<0 and m.ammo==ammo and m.sequence_left==0)
+	print("Visible target, pressure narrows reach and stops an active burst PASS")
 
 func blocked():
 	var s=pair(Org.SUPPORT,158.)
@@ -149,6 +166,7 @@ func approach_line(map_id:int):
 
 func _initialize():
 	for kit in Org.BAG:limits(kit)
+	interrupted_burst()
 	assert(Gear.REACH[Org.BAG]==0.)
 	assert(Gear.REACH[Org.SUPPORT]>Gear.REACH[Org.LONG] and Gear.REACH[Org.LONG]>Gear.REACH[Org.COMPACT])
 	assert(Gear.REACH[Org.US_SUPPORT]>Gear.REACH[Org.SEMI] and Gear.REACH[Org.SEMI]>Gear.REACH[Org.US_COMPACT])

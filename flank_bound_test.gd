@@ -158,7 +158,7 @@ func retarget(team,axis):
 	gun.mark=old.identity
 	gun.aim_at=old.at
 	gun.sequence_left=3
-	var reach=S.Gear.REACH[gun.kit]
+	var reach=S.Gear.effective_reach(gun)
 	assert(job.reorient(s,u,gun,gun.at,reach)==-1 and gun.sequence_left==3)
 	gun.sequence_left=0
 	var origin=observer.at

@@ -3,8 +3,12 @@ extends RefCounted
 const KIND=4
 const TITLE=["M4 谢尔曼","四号坦克"]
 const SHORT=["谢尔曼","四号坦克"]
-const MAIN_SPAN=320.
-const SECOND_SPAN=156.
+const OPTICS=320.
+const MAIN_SPAN=OPTICS*preload("res://src/gear.gd").SIGHT_RATIO
+const SECOND_SPAN=140.
+# Preserve the fleet simulation's flight time and hit curves at a given distance.
+const MAIN_SCALE=320.
+const SECOND_SCALE=156.
 const RESET=3.55
 # Mesh-local sockets in vehicles.glb (including the 1 cm cap on Throw).
 const TIP=[3.64,4.19]
@@ -92,7 +96,7 @@ func update(s,v,army):
 	elif v.cool<.01 and absf(angle_difference(v.top,v.aim))<.055:
 		# A scene cue and a deferred board effect. A camera cut, a skipped
 		# frame or muting the game cannot change whether the effect resolves.
-		var flight=2+roundi(3.*v.range_now/MAIN_SPAN)
+		var flight=2+roundi(3.*v.range_now/MAIN_SCALE)
 		v.cool=RESET+s.rng.randf_range(-.24,.24)
 		v.flare=.34
 		army.contests[v.team]+=1
@@ -101,7 +105,7 @@ func update(s,v,army):
 		last_main=t
 		var nose=v.body+Vector2(RING.x,0.).rotated(v.angle)+Vector2.from_angle(v.top)*TIP[v.team]
 		s.events.append(["vehicle_shot",v.body,aim,v.team,KIND,primary<0,t,"main",nose,RIDE+RING.y+TRUNNION.y,flight])
-		pending.append([t+flight,aim,primary,v.body,field.falloff(v.range_now,MAIN_SPAN)])
+		pending.append([t+flight,aim,primary,v.body,field.falloff(v.range_now,MAIN_SCALE)])
 	var turn=(aim2-mounted(v,v.body)).angle() if valid2 else v.top
 	head=rotate_toward(head,turn,.32)
 	if not valid2:
@@ -112,7 +116,7 @@ func update(s,v,army):
 	if left==0:left=s.rng.randi_range(5,8)
 	left-=1
 	next_group=t+(1 if left>0 else s.rng.randi_range(10,17))
-	var quality=field.falloff(secondary_range,SECOND_SPAN)
+	var quality=field.falloff(secondary_range,SECOND_SCALE)
 	var landing=field.Landing.sample(s,v.body,aim2,.26*quality,s.rng.randf(),-100-v.team,field.target_height(secondary))
 	var hit=landing.w==field.Landing.ACTOR
 	var nose2=mounted(v,v.body)+Vector2.from_angle(head)*MG_TIP.x
