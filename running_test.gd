@@ -49,7 +49,7 @@ func sample_cycle(run:float,low:float,style:float):
 			var hx=.012-.012*sin(2.*a+.29)+.035*cos(phase-.15)
 			var hy=.909-.016-(.027+.013*run)*cos(2.*a+.32)-.018-.015*run-.013*land-.014*cos(a)
 			var hz=(.047-.023*run)*cos(a)+.109
-			var foot=Vector3(p.x+rocker.x,p.y+rocker.y,Feet.lane(low,air))
+			var foot=Vector3(p.x+rocker.x,p.y+rocker.y,Feet.walking_lane(low,air))
 			var length0=foot.distance_to(Vector3(hx,hy,hz))
 			assert(length0<.444+.398)
 			upper=maxf(upper,length0)
@@ -85,7 +85,36 @@ func rise_into_run():
 	assert(m.action.pose(m,1.).x==1.)
 	print("Prone to moving crouch, no running on knees PASS")
 
+func turning_stride():
+	var m=Sim.Trooper.new()
+	for side in [-1.,1.]:
+		var yaw=.67
+		var a=Vector2.from_angle(yaw)*.55
+		var b=Vector2.from_angle(yaw+side*1.04)*.55
+		m.prev=Vector2.ZERO
+		m.at=b
+		m.old_travel=Vector4(a.x,a.y,1.1,.0)
+		m.travel_sample=Vector4(b.x,b.y,1.1,.0)
+		for i in 21:
+			var t=i*.05
+			var local=a.lerp(b,t).rotated(-yaw).normalized()
+			var walk=Vector3(1.,1.,local.y)
+			var course=Feet.course(m,t,yaw,walk,local.x,.0)
+			var leg=Vector2(course.x,course.y).rotated(yaw+course.z)
+			var tangent=m.visible_at(t+.001)-m.visible_at(t-.001)
+			assert(absf(tangent.angle_to(leg))<.001)
+			assert(course.z*side>=-.0001 and absf(course.z)<.8)
+			if i==20:assert(absf(course.z)>.52)
+			# Sights stay on the target during a moving shot.
+			var aiming=Feet.course(m,t,yaw,walk,local.x,1.)
+			assert(aiming.z==.0)
+			assert(absf(leg.angle_to(Vector2(aiming.x,aiming.y).rotated(yaw)))<.001)
+	m.travel_sample=-m.old_travel
+	assert(Feet.course(m,.5,.0,Vector3.ONE,.0,.0).z==.0)
+	print("Stride follows the displayed path through turns, aiming and reversal PASS")
+
 func _initialize():
+	turning_stride()
 	rise_into_run()
 	for run in [.0,.09,.16,.28,.4,.51,.56,.67,.8,.93,1.]:
 		for low in [.0,1.]:

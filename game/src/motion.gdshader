@@ -333,7 +333,9 @@ void vertex(){
 	// the same foot stays forward while the opposite knee takes the load.
 	float free_base=(1.-work)*(1.-down)*(1.-jump)*(1.-max(haul,trail_body));
 	free_base*=1.-clamp(max(feet.x,resting)+tall+lunge+squat+paired+reverse_knee,0.,1.);
-	vec4 transfer=stance_sample(texelFetch(pose_palette,ivec2(28,row),0),free_base);
+	vec4 stance_data=texelFetch(pose_palette,ivec2(28,row),0);
+	float lead_boot=stance_data.x*255.<126.5?-1.:1.;
+	vec4 transfer=stance_sample(stance_data,free_base);
 	float dive=transfer.y*(1.-transfer.z);
 	float footing=living*(1.-jump)*(1.-max(haul,trail_body))*(1.-max(planted_wall,low_rest));
 	vec4 decel=load_sample(weight_shift,trail,speed,footing);
@@ -368,7 +370,8 @@ void vertex(){
 	float bob=travel*gait_rise(swing_phase,flight,run);
 	bob*=1.-.49*walk_focus;
 	float landing=travel*smoothstep(.08,.97,cos(2.*swing_phase+.17+.32*flight));
-	float compression=(.018+.015*run)*travel+.013*landing+.023*abs(swivel);
+	vec3 drive_step=gait_drive(swing_phase,transfer.w,travel,flight,low,sit,aim,free_base);
+	float compression=(.018+.015*run)*travel+.013*landing*flight+.023*abs(swivel);
 	weight+=.079*shift+.046*tuck+.055*knee_bend*(1.-align_body)*(1.-free_base);
 	weight+=.077*stance_load+.022*transfer.x*sit*(1.-prone);
 	compression+=.047*squeeze_body+.021*abs(shift)+.041*push+.016*trail.w;
@@ -377,7 +380,7 @@ void vertex(){
 	compression+=.044*walk_focus+.039*crossing+.023*back_step;
 	weight+=.033*load*crossing+.023*slide*walk_focus;
 	float hip_y=.909+breathing*.32+(bob-compression)*(1.-.86*sit)-.396*sit-.126*low*(1.-sit)*(1.-.58*running);
-	hip_y+=.182*underfoot+.053*dive*gather-.022*gather_leg;
+	hip_y+=.182*underfoot+.053*dive*gather-.022*gather_leg+drive_step.y;
 	hip_y-=.034*knee_bend+.025*max(change,.0)*(1.-prone);
 	hip_y=mix(hip_y,.192+.036*crawl*sin(2.*phase-.67),smoothstep(.19,.984,prone_input));
 	hip_y+=gather*(.029+.017*dive+.055*transfer.z);
@@ -394,7 +397,7 @@ void vertex(){
 	hip_y+=.025*planting-.054*favour-.016*pant_guard;
 	hip_y-=.047*knee_brake+.026*sitting_load;
 	hip_y+=.034*catch_arm+.019*clutch+.017*effort_lift;
-	float fore=-.044*sit-.043*low-.044*job+.052*push;
+	float fore=-.044*sit-.043*low-.044*job+.052*push+drive_step.x;
 	fore+=dash*(.012-.012*sin(2.*swing_phase+.29));
 	fore-=.158*low_rest;
 	fore+=.047*back_step-.039*walk_focus;
@@ -412,7 +415,7 @@ void vertex(){
 	// The planted feet support different centres of mass. A crouch has
 	// two flat soles. A double kneel loads both knees, never the heels.
 	hip=mix(hip,vec3(.006,.894+.003*pant,.0),.90*tall);
-	hip=mix(hip,vec3(.107,.735+.004*pant,.057),lunge);
+	hip=mix(hip,vec3(.107,.735+.004*pant,.057*lead_boot),lunge);
 	hip=mix(hip,vec3(-.133,.405+.006*pant,.016),squat);
 	hip=mix(hip,vec3(-.076,.489+.004*pant,.006),paired);
 	hip=mix(hip,vec3(-.104,.43+.004*pant,-.055),reverse_knee);
@@ -422,7 +425,7 @@ void vertex(){
 	// Shift onto the other foot. Keep both soles planted through the dip.
 	hip.y-=sag*(.135-.091*sit);
 	hip.z-=hurt_side*.081*sag;
-	float torso_angle=-.052-(.129*run+.065)*travel-.102*push-.048*max(.0,follow.x);
+	float torso_angle=-.052-(.129*run+.065)*travel-.102*push-.048*max(.0,follow.x)+drive_step.z;
 	torso_angle+=.017*landing-.035*effort-.161*sit-.288*low*(1.-.86*sit)*(1.-.60*running)+breathing-.26*flinch;
 	torso_angle-=.103*squeeze_body+.044*reply+.041*abs(shift)+.13*knee_bend;
 	torso_angle+=.025*cycle_lean+.038*accent-.41*job*(.69+.31*labor);
@@ -587,33 +590,14 @@ void vertex(){
 		float span=gait_span(run,layer.z);
 		span*=1.-gathered*(.167+.265*abs(slide)+.096*max(.0,-forward));
 		vec3 gait=gait_step(r,run,span,support,seed);
-		float advance=gait.x;
-		float raise=gait.y*(1.-.39*sore*step(.0,falling_side*side));
-		float settle=smoothstep(.03,.99,speed);
+		gait.y*=1.-.39*sore*step(.0,falling_side*side);
+		gait.y*=1.-.29*walk_focus-.22*crossing;
 		vec4 anchor=texelFetch(pose_palette,ivec2(side>0.?4:5,row),0);
-		vec2 goal=(anchor.xy*255.-vec2(127.))/169.;
-		float lock=anchor.w;
-		// Blend ankle roll and ground contact independently. A supporting
-		// foot remains fixed when the step amplitude drops during braking.
-		float hop=(side>.0?step_data.g:step_data.b)*pivot;
-		settle*=1.-pivot;
 		float narrow=flight*max(.0,forward)*(1.-gathered);
-		float toe_yaw=mix((.096-.052*narrow)*side+slide*.22+swivel*.17,anchor.b*(255./127.)-1.,lock);
-		float foot_tilt=gait.z*settle;
-		raise*=1.-.29*walk_focus-.22*crossing;
-		foot_tilt*=1.-.47*crossing-1.42*back_step;
-		foot_tilt-=.13*hop;
-		vec2 axis=vec2(cos(toe_yaw),sin(toe_yaw));
-		vec2 travel_dir=vec2(forward,slide);
-		travel_dir/=max(1.,length(travel_dir));
-		vec2 place=mix(vec2(-.085*side,side*.138),advance*travel_dir+vec2(-.069*side*side_base,side*(gait_lane(low,narrow)+.074*side_base)),settle);
-		place=mix(place,goal,lock);
-		place=step_clearance(place,side,narrow);
-		// Rotate the sole *around* the contact edge rather than the ankle.
-		vec2 rocker=sole_roll(foot_tilt,r,support);
-		place+=axis*rocker.x;
-		vec3 foot=vec3(place.x,rocker.y+raise*settle+.074*hop,place.y);
-		catch_step(foot,foot_tilt,side,decel,transfer.x,run,lock);
+		float toe_yaw,foot_tilt;
+		vec3 foot=walking_ankle(gait,anchor,step_data,side,speed,r,support,narrow,
+			vec2(forward,slide),low,side_base,swivel,1.-.47*crossing-1.42*back_step,toe_yaw,foot_tilt);
+		catch_step(foot,foot_tilt,side,decel,transfer.x,run,anchor.w);
 		float rear=side<0.?1.:0.;
 		float back=trailing_boot(side,transfer);
 		float free_foot=1.-smoothstep(.0,.49,feet.x)*living;
@@ -621,7 +605,7 @@ void vertex(){
 		// Separate endpoint pairs for each stance before solving the knee.
 		// The two crouching heels stay flat, unlike the rear foot of a kneel.
 		foot=mix(foot,vec3(-.15*side,.108,.195*side),tall);
-		foot=mix(foot,vec3(.419*side+.056,.108,.227*side),lunge);
+		stride_stop(foot,foot_tilt,side,lead_boot,lunge);
 		foot=mix(foot,vec3(.078-.067*side,.108,.31*side),squat);
 		foot=mix(foot,vec3(-.422,.223,.212*side),paired);
 		foot=mix(foot,vec3(mix(-.467,.383,rear),mix(.229,.108,rear),.215*side),reverse_knee);
@@ -629,7 +613,7 @@ void vertex(){
 		float lift_boot=shuffle_lift(edge_pose.a,sole.y)*planted_wall;
 		foot=mix(foot,cover_foot(side,seed,sole,toe_roll),planted_wall);
 		foot.y+=wall_swing*mix(.044,.094,sole.y)*(1.-.86*speed)+.039*lift_boot;
-		float sole_flat=clamp(tall+lunge+squat+planted_wall,0.,1.);
+		float sole_flat=clamp(tall+squat+planted_wall,0.,1.);
 		// The wall owns both joints once the boot is planted. A two-knee
 		// firing silhouette must not fold a shin under the forward foot.
 		float free_pair=paired*(1.-planted_wall);

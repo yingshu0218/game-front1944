@@ -375,6 +375,14 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 			var lag_sample=m.path_correction(alpha) if preview_time<0. else Vector4.ZERO
 			var p=m.prev.lerp(m.at,alpha)-Vector2(lag_sample.x,lag_sample.y)
 			var angle=lerp_angle(m.old_heading,m.heading,alpha)-lag_sample.w
+			var move=m.previous_walk.lerp(m.walking,alpha)
+			var effort=m.was_load.lerp(m.load_pose,alpha)
+			var lift=lerpf(m.old_lift,m.lift,alpha)
+			if preview_time<0. and move.x>.001 and not still:
+				var course=Footing.course(m,alpha,angle,move,effort.w,lift)
+				angle+=course.z
+				effort.w=clampf(course.x,-1.,1.)
+				move.z=clampf(course.y,-1.,1.)
 			var id=Gear.build_id(m)
 			var j=counts[idx]*20
 			var width=Gear.width(id)
@@ -404,7 +412,6 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 			data[j+15]=1.
 			var stride=lerpf(m.previous_step,m.step_cycle,alpha)-lag_sample.z
 			var phase=fposmod(stride,TAU)
-			var move=m.previous_walk.lerp(m.walking,alpha)
 			var pose=m.action.pose(m,alpha)
 			data[j+16]=phase
 			data[j+17]=id
@@ -427,6 +434,8 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 				var before=m.previous_transfer.x if m.previous_transfer.x!=.0 else m.previous_brake_side
 				var after=m.stance_transfer.x if m.stance_transfer.x!=.0 else m.brake_side
 				shift.x=lerpf(before,after,alpha)
+			if m.action.high.y>.0 or m.action.old_high.y>.0:
+				shift.x=m.action.stride_side*maxf(.01,absf(shift.x))
 			pixels[w+112]=127+roundi(127.*shift.x)
 			pixels[w+113]=roundi(255.*shift.y)
 			pixels[w+114]=roundi(255.*shift.z)
@@ -479,11 +488,14 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 			pixels[w+2]=roundi(pose.w*127.)+127
 			pixels[w+3]=roundi(move.z*127.)+127
 			pixels[w+4]=roundi(pose.x*255.)
-			pixels[w+5]=roundi(pose.y*255.)
+			# The first instant of a sprint stop loads the leg. Let the
+			# hands leave the weapon only if the drop actually continues.
+			var landing=lerpf(m.was_impulse.y,m.impulse.y,alpha)*shift.y
+			var descent=pose.y*(1.-.82*smoothstep(.04,.44,landing)*(1.-smoothstep(.19,.51,pose.y)))
+			pixels[w+5]=roundi(descent*255.)
 			pixels[w+6]=roundi(pose.z*255.)
 			pixels[w+7]=roundi(work*255.)
 			var down=Response.visible_fall(m,lerpf(m.old_pose.w,m.down,alpha))
-			var lift=lerpf(m.old_lift,m.lift,alpha)
 			if m.fall_start>=0 and (m.lost or m.wounded>0.):
 				lift=lerpf(m.old_lift,m.impact_lift,alpha) if sim.tick==m.fall_start else m.impact_lift
 				lift*=1.-smoothstep(.06,.48,down)
@@ -492,7 +504,6 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 			pixels[w+9]=roundi(response_phase(m,sim.tick,alpha)*255.)
 			pixels[w+10]=roundi(down*255.)
 			pixels[w+11]=roundi(lerpf(m.previous_gesture,m.gesture,alpha)*127.)+127
-			var effort=m.was_load.lerp(m.load_pose,alpha)
 			pixels[w+12]=roundi(effort.x*127.)+127
 			pixels[w+13]=roundi(effort.y*255.)
 			pixels[w+14]=roundi(effort.z*255.)
@@ -534,7 +545,7 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 			elif bones[shade*BODY_STRIDE+3]!=.0:
 				bones[shade*BODY_STRIDE+3]=.0
 				body_changed=true
-			if idx>=6 and (move.x>.02 or rest>.0) and pose.y<.34:
+			if (move.x>.02 or rest>.0) and pose.y<.34:
 				var right=Footing.anchor(m.right_plant,stride,1,move.y,p,angle,width)
 				var left=Footing.anchor(m.left_plant,stride,-1,move.y,p,angle,width)
 				if rest>.0:

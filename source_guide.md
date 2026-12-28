@@ -555,3 +555,10 @@ done
 - `blast_view.gd` 从已观察到的爆炸计算照明。最多复用三盏无阴影点光源，网页和远景最多两盏。`blast_light.gdshader` 和 `billow.gdshader` 在接近地面时柔化光晕与火焰的边缘。新爆炸也会照到附近尚未散尽的烟。
 - `smoke_view.gd` 使用已有烟团的位置和高度补足烟柱底部。气流、冲击和履带扰动仍由 `smoke_field.gd` 计算。近景绘制全部烟团，拉远时交错淡出部分烟团。`blast_smoke.gdshader` 按烟团年龄和扰动程度计算卷动、透光与消散。视觉层不改视线遮挡、命中和随机数。
 - 运行 `godot --headless --single-threaded-scene --path game --script "$PWD/blast_visual_test.gd"` 检查闪光、重叠上限、缩放、视角切换与暂停。另用 `smoke_field_test.gd` 回归风、爆炸和载具对烟团的影响。
+
+## 0.112.0　行军、转向和急停
+
+- `Footing.course` 从前后两个已完成的位移样本求显示轨迹的切线。`ranks.gd` 在显示时沿切线调整步向和跑动中的身体朝向。举枪瞄准时保留原有射向。模拟位置、命令、步频和武器属性不变。
+- `locomotion.gdshaderinc` 的 `walking_ankle` 让远近两套网格使用相同的支撑点和靴底转动。`gait_drive` 在迈过支撑脚时伸膝，`stride_stop` 在急停转入跨步射击时分开两脚的落地时机。`shot_pose.gd` 记住承重脚，配合姿势数据第 28 列的符号传给两套网格。
+- `Footing.walking_lane` 控制显示时的步宽。倒地碰撞沿用原有的 `Footing.lane` 和 `Footing.track`，避免靴底翻转和步宽调整改变伤员在地图上的落点。
+- 在仓库根目录运行 `godot --headless --single-threaded-scene --path game --script "$PWD/running_test.gd"` 检查转向、侧移瞄准、支撑和脚尖离地。再运行 `motion_projection_test.gd` 验证远近景的脚部位置与朝向数据一致。`footing_test.gd`、`braking_test.gd` 和 `weapon_carry_test.gd` 分别检查落脚、刹停和持枪切换。

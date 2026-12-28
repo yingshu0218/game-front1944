@@ -30,8 +30,8 @@ void carry_shoulders(inout float bow,inout float turn,inout float bank,
 		vec4 w,float mass,float stride,float phase0,float forward) {
 	float weight=carry_amount(w)*mass;
 	float sweep=cos(phase0-.32)*stride;
-	bow-=.087*w.z+.031*w.y+weight*(.062+.036*stride);
-	turn+=.102*w.y-.097*w.z+.094*w.w*sweep;
+	bow-=.046*w.z+.022*w.y+weight*(.054+.031*stride);
+	turn+=.078*w.y-.048*w.z+.081*w.w*sweep;
 	turn-=weight*(.071*sweep+.048);
 	bank+=.069*weight+.048*w.w-.038*w.z*forward;
 }
@@ -46,26 +46,26 @@ void carry_gun(inout vec3 receiver,inout float yaw0,inout float pitch0,out float
 	// Long rifles share a shallow diagonal and a low, balanced trail.
 	vec3 port=vec3(.279,.284,.154),angle=vec3(-1.01,.213,-.16);
 	vec3 guard=vec3(.30,.484,.154),sights=vec3(-.29,-.252,-.096);
-	vec3 fold=vec3(.235,.344,.151),tuck=vec3(-1.268,.432,-.324);
+	vec3 fold=vec3(.257,.315,.148),tuck=vec3(-.873,.185,-.242);
 	if(family==SHORT_RIFLE) {
 		port=vec3(.222,.422,.106);angle=vec3(-.70,-.31,-.14);
 		guard=vec3(.267,.509,.143);sights=vec3(-.178,-.24,-.077);
-		fold=vec3(.215,.416,.086);tuck=vec3(-1.16,.19,-.37);
+		fold=vec3(.238,.392,.098);tuck=vec3(-.855,.115,-.29);
 	} else if(family==SMG) {
 		// Pin the stock under the arm and keep the elbows tucked.
 		port=vec3(.254,.397,.09);angle=vec3(-1.014,-.207,-.272);
 		guard=vec3(.273,.49,.136);sights=vec3(-.15,-.178,-.105);
-		fold=vec3(.217,.418,.083);tuck=vec3(-1.343,-.123,-.452);
+		fold=vec3(.232,.415,.096);tuck=vec3(-.989,-.106,-.326);
 	} else if(family==LIGHT_MG) {
 		// Both hands support the weapon just above belt height.
 		port=vec3(.247,.255,.164);angle=vec3(-.924,.106,-.184);
 		guard=vec3(.278,.399,.154);sights=vec3(-.426,-.219,-.096);
-		fold=vec3(.217,.303,.167);tuck=vec3(-1.225,.266,-.328);
+		fold=vec3(.229,.296,.167);tuck=vec3(-.938,.145,-.256);
 	} else if(family==HEAVY_MG) {
 		// Cradle the receiver at the hip, lifting the fore-end on a rush.
 		port=vec3(.222,.212,.193);angle=vec3(-1.117,.295,-.196);
 		guard=vec3(.26,.327,.187);sights=vec3(-.59,-.163,-.143);
-		fold=vec3(.207,.275,.166);tuck=vec3(-1.353,.496,-.402);
+		fold=vec3(.219,.263,.174);tuck=vec3(-1.072,.272,-.34);
 	}
 	float sway=cos(phase0-.43-.38*mass);
 	float settle=sin(2.*phase0-.81-.55*mass);
@@ -75,10 +75,12 @@ void carry_gun(inout vec3 receiver,inout float yaw0,inout float pitch0,out float
 	vec3 seat=port*w.x+guard*w.y+fold*w.z;
 	float cling=w.z+.45*w.x;
 	axis+=vec3(.39*turn-.088*decel.w,.097*decel.x-.058*decel.y,.068*decel.z)*(amount-w.w);
-	axis+=vec3(.162*offset,.235*offset+.145*run,.137*offset)*cling;
-	axis+=vec3(-.093*sway,.049*settle-.047*sway,.083*sway)*swing;
-	seat+=vec3(-.035*sway,.021*settle,-.024*sway)*swing;
-	seat+=vec3(.0,.044*offset+.041*run,.023*offset)*cling;
+	axis+=vec3(.125*offset,.146*offset+.054*run,.113*offset)*cling;
+	// Let the elbows absorb the vertical stroke. The supported fore-end
+	// travels less than the trigger hand when crossing a footfall.
+	axis+=vec3(-.055*sway,.023*settle-.029*sway,.053*sway)*swing;
+	seat+=vec3(-.032*sway,.014*settle,-.019*sway)*swing;
+	seat+=vec3(.0,.035*offset+.015*run,.021*offset)*cling;
 	// Trail carry pivots at the balance point. Keep the receiver outside
 	// the moving thigh, and swing it opposite the free arm.
 	float pendulum=-cos(phase0-.13);

@@ -67,11 +67,15 @@ static func sample(s,u,m,pace:float,dead:bool):
 	m.previous_hold=m.weapon_hold
 	var occupied=dead or BY_KIT[m.kit]==Family.UNARMED or m.hand!=0 or m.work_pose>.02 or m.vault!=null
 	occupied=occupied or m.cast!=null or m.threw+s.Grenades.RECOVER>s.tick or m.bolt>=0 or m.refilling
-	occupied=occupied or m.gesture!=.0 or m.cue.y>.0 or m.guard>.01 or m.brace>.04 or m.motion.y>.03
-	if occupied or m.at.distance_squared_to(m.prev)>.49:
+	occupied=occupied or m.gesture!=.0 or m.cue.y>.0 or m.guard>.01 or m.brace>.04
+	if occupied or m.motion.y>.03 or m.at.distance_squared_to(m.prev)>.49:
 		m.carry_choice=-1
 		m.carry_until=-1
-		m.weapon_hold=Vector4.ZERO
+		# During a braking dip keep both grips until the soldier needs
+		# a hand on the ground. Never delay a vault, wound or reload.
+		if not occupied and m.motion.y>.03 and m.motion.y<.34 and m.impulse.y>.28 and m.entry_speed>2.1:
+			m.weapon_hold=m.previous_hold*.74
+		else:m.weapon_hold=Vector4.ZERO
 		return
 	var desired=Vector4.ZERO
 	var braking=m.impulse.y>.22 and (u.contact or m.mark>=0 or m.watching>=0)

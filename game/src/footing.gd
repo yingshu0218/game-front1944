@@ -22,10 +22,41 @@ static func flight(run:float)->float:
 	return smoothstep(.16,.56,run)
 
 static func lane(low:float,narrow:float)->float:
+	# Physical contact width for the articulated fall. It sets the body's
+	# collision pose and can affect the final position of a casualty.
 	return .138+.052*low-(.046+.023*low)*narrow
 
-# Counterpart of gait_step in locomotion.gdshaderinc. Only a fall needs
-# CPU joint samples, including the next sample for the free leg's velocity.
+static func walking_lane(low:float,narrow:float)->float:
+	# Moving boots pass under the hips. A wide, stationary firing base is
+	# handled separately by the stance and cover solvers.
+	return .115+.014*low-(.036+.009*low)*narrow
+
+# The interpolated position follows a quadratic through consecutive
+# displacements. Its tangent, not the destination or the sight line, is
+# the direction in which the unloaded leg must swing. Values are local
+# forward / lateral travel and a visual turn of the running body.
+static func course(m,alpha:float,yaw:float,walk:Vector3,forward:float,lift:float)->Vector3:
+	var filtered=Vector2(forward,walk.z)
+	var v=m.old_travel.lerp(m.travel_sample,alpha)
+	var tangent=Vector2(v.x,v.y)
+	var length=tangent.length()
+	if length<.008 or length>.701 or m.hand!=0 or m.on_bed or m.lost or m.wounded>0.:
+		return Vector3(forward,walk.z,.0)
+	var actual=(tangent/length).rotated(-yaw)
+	# At a hairpin the tangent passes through zero. Let the boot finish
+	# its placement rather than mirroring the step on the spot.
+	var route=filtered.lerp(actual,smoothstep(.008,.135,length))
+	var running=smoothstep(.18,.50,length)*smoothstep(.11,.72,walk.y)
+	var free=(1.-smoothstep(.19,.66,lift))*(1.-smoothstep(.02,.36,lerpf(m.previous_pose.y,m.motion.y,alpha)))
+	free*=1.-smoothstep(.04,.45,lerpf(m.old_pose.z,m.work_pose,alpha))
+	var turn=running*free*smoothstep(-.59,.21,actual.x)*(.49*walk.z+.28*actual.y)
+	if m.vault!=null:turn=.0
+	route=route.rotated(-turn)
+	return Vector3(route.x,route.y,turn)
+
+# Sample the physical ankle and its velocity for a fall. The render rig
+# shares phase and support distance, but adds heel lift and boot flex to
+# the swing. Don't feed those small offsets back into the collision body.
 static func track(r:float,run:float,span:float,style:float)->Vector3:
 	var support=contact_fraction(run)
 	var air=flight(run)
@@ -73,11 +104,13 @@ static func landing(m,side:int,span:float,support:float,heading:float,travel:Vec
 	var spread=gather(m)*absf(m.walking.z)
 	var air=flight(m.walking.y)
 	var narrow=air*maxf(.0,travel.dot(Vector2.from_angle(heading)))*(1.-gather(m))
-	var width=lane(m.motion.z,narrow)+.074*spread
+	var width=walking_lane(m.motion.z,narrow)+.074*spread
 	var step=travel*(span*support*(.5-.167*air))
-	var reach=Vector2(-.069*side*spread,side*width).rotated(yaw)
+	var turn=clampf(angle_difference(yaw,travel.angle()),-1.,1.)
+	var hip_turn=.68*turn*narrow
+	var reach=Vector2(-.069*side*spread,side*width).rotated(yaw+hip_turn)
 	var place=center+(step+reach)*WIDTH
-	var angle=yaw+(.096-.052*narrow)*side+clampf(angle_difference(yaw,travel.angle()),-.25,.25)*.46
+	var angle=yaw+hip_turn+(.096-.052*narrow)*side+clampf(turn-hip_turn,-.25,.25)*.46
 	return Vector4(place.x,place.y,angle,float(key))
 
 static func update(m,pace:float,turn:float,movement:Vector2,span:float,active:bool,alert:bool):
@@ -101,7 +134,7 @@ static func update(m,pace:float,turn:float,movement:Vector2,span:float,active:bo
 		m.left_plant=NONE
 	m.load_pose=Vector4(lerpf(m.load_pose.x,surge,.54 if absf(surge)>.25 else .33),tired,effort,lerpf(m.load_pose.w,forward,.83))
 
-# Convert only visible close-up contacts back into the interpolated local frame.
+# Convert visible contacts back into the interpolated local frame for both rigs.
 # Keep the world anchor through push-off then ease it out during the swing.
 static func anchor(plant:Vector4,phase:float,side:int,run:float,at:Vector2,yaw:float,width:float):
 	if plant.w<0.:return Vector4.ZERO
@@ -112,6 +145,9 @@ static func anchor(plant:Vector4,phase:float,side:int,run:float,at:Vector2,yaw:f
 	var twist=angle_difference(yaw,plant.z)
 	# Don't pull the incoming shin straight before the boot has descended.
 	var w=smoothstep(-.088+.054*flight(run),.0,r)*(1.-smoothstep(support,support+.128-.045*run,r))
+	# A sharp side step can take the hips past the contact. Unload the
+	# inside boot before the knee would be pulled across the other shin.
+	w*=smoothstep(.012,.076,side*toe.y)
 	w*=1.-smoothstep(.48,.65,toe.length())
 	w*=1.-smoothstep(.39,.94,absf(twist))
 	return Vector4(clampf(toe.x,-.74,.74),clampf(toe.y,-.74,.74),clampf(twist,-1.,1.),w)

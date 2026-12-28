@@ -134,7 +134,9 @@ void vertex(){
 	float support_y=(top+.087)/max(.9,length(MODEL_MATRIX[1].xyz));
 	float free_base=(1.-work)*(1.-fall)*(1.-jump)*(1.-max(haul,trail_body));
 	free_base*=1.-clamp(max(feet.x,other.x)+legs.x+legs.y+legs.z+legs.w+other.y,0.,1.);
-	vec4 transfer=stance_sample(texelFetch(pose_palette,ivec2(28,row),0),free_base);
+	vec4 stance_data=texelFetch(pose_palette,ivec2(28,row),0);
+	float lead_boot=stance_data.x*255.<126.5?-1.:1.;
+	vec4 transfer=stance_sample(stance_data,free_base);
 	float dive=transfer.y*(1.-transfer.z);
 	float footing=(1.-work)*(1.-ground)*(1.-fall)*(1.-jump)*(1.-max(haul,trail_body))*(1.-max(plant,low_rest));
 	vec4 decel=load_sample(texelFetch(pose_palette,ivec2(8,row),0),texelFetch(pose_palette,ivec2(9,row),0),step0.x,footing);
@@ -152,16 +154,17 @@ void vertex(){
 	float stance_load=transfer.x*gather_leg*(smoothstep(.21,.64,fold)*2.-1.);
 	float bob=gait_rise(swing_phase,flight,run)*(1.-.49*walk_focus);
 	float landing=pace*smoothstep(.08,.97,cos(2.*swing_phase+.17+.32*flight));
-	float rise=.909-.396*fold-.126*crouch*(1.-.58*run*pace)+((bob-.018-.015*run)*pace-.013*landing)*(1.-.86*fold);
-	rise+=.182*underfoot+.053*dive*gather-.056*gather_leg;
+	vec3 drive_step=gait_drive(swing_phase,transfer.w,pace,flight,posture.z,fold,focus,free_base);
+	float rise=.909-.396*fold-.126*crouch*(1.-.58*run*pace)+((bob-.018-.015*run)*pace-.013*landing*flight)*(1.-.86*fold);
+	rise+=.182*underfoot+.053*dive*gather-.056*gather_leg+drive_step.y;
 	rise=mix(rise,.192,smoothstep(.19,.984,posture.y))+gather*(.029+.017*dive+.055*transfer.z);
 	vec3 hip=vec3(drift-.044*sit,mix(rise,.185,contacts.x),.14*lie);
-	hip.x+=dash*(.012-.012*sin(2.*swing_phase+.29))-.043*crouch;
+	hip.x+=dash*(.012-.012*sin(2.*swing_phase+.29))-.043*crouch+drive_step.x;
 	hip.z+=(.047-.023*run)*pace*cos(swing_phase);
 	hip.x+=gather*(.129+.041*dive-.075*transfer.z)-.058*gather_leg;
 	hip.y-=.021*contacts.z+.043*walk_focus+.033*cross_weight;
 	hip.z+=.052*walk_focus*lateral+.077*stance_load-gather*(.041+.057*palm);
-	hip=mix(hip,vec3(.107,.735,.057),legs.y);
+	hip=mix(hip,vec3(.107,.735,.057*lead_boot),legs.y);
 	hip=mix(hip,vec3(-.133,.405,.016),legs.z);
 	hip=mix(hip,vec3(-.076,.489,.006),legs.w);
 	hip=mix(hip,vec3(-.104,.43,-.055),other.y);
@@ -179,7 +182,7 @@ void vertex(){
 	hip=mix(hip,vec3(-.059,.455+.195*shoulder_up,.0),haul);
 	hip=mix(hip,vec3(.0,.175+.052*shoulder_up,.0),trail_body);
 	light=0.;
-	float bow=-.06-(.129*run+.065)*pace-.179*sit-.288*crouch*(1.-.60*run*pace)-.09*focus-.256*work;
+	float bow=-.06-(.129*run+.065)*pace-.179*sit-.288*crouch*(1.-.60*run*pace)-.09*focus-.256*work+drive_step.z;
 	bow-=.277*gather_leg+.106*underfoot+(.053+.062*style)*sprint;
 	bow-=dash*(.046*(1.-crouch)+.027*cos(2.*swing_phase-.28));
 	bow=mix(bow,-1.322,chest_drop(posture.y,transfer));
@@ -250,25 +253,22 @@ void vertex(){
 	if(part>.5 && part<3.5){
 		float rear=step(side,0.);
 		float wave=side*slide;
-		// The same strike, toe-off and return as the close view. Only
-		// the fine world-space lock is omitted at this distance.
 		float r=fract(phase/6.2831853+.5*rear);
 		float span=gait_span(run,posture.z)*(1.-focus*(.167+.265*abs(lateral)+.096*max(.0,-forward)));
 		vec3 gait=gait_step(r,run,span,support,style);
-		float moving=smoothstep(.03,.99,step0.x);
-		float rocker=gait.z*moving*(1.-.47*cross_weight-1.42*max(.0,-forward)*walk_focus);
-		vec2 roll0=sole_roll(rocker,r,support);
+		gait.y*=1.-.29*walk_focus-.22*cross_weight;
+		vec4 anchor=texelFetch(pose_palette,ivec2(side>0.?4:5,row),0);
+		vec4 pivot=texelFetch(pose_palette,ivec2(7,row),0);
 		float narrow=flight*max(.0,forward)*(1.-focus);
-		float toe_yaw=(.096-.052*narrow)*side+lateral*.22;
-		vec2 route=vec2(forward,lateral);
-		route/=max(1.,length(route));
-		vec2 place=mix(vec2(-.085*side,.138*side),route*gait.x+vec2(-.069*side*cross_weight,side*(gait_lane(crouch,narrow)+.074*cross_weight)),moving);
-		place=step_clearance(place,side,narrow)+roll0.x*vec2(cos(toe_yaw),sin(toe_yaw));
-		vec3 foot=vec3(place.x,roll0.y+gait.y*moving*(1.-.29*walk_focus-.22*cross_weight),place.y);
-		catch_step(foot,rocker,side,decel,transfer.x,run,.0);
+		float toe_yaw,rocker;
+		vec3 foot=walking_ankle(gait,anchor,pivot,side,step0.x,r,support,narrow,
+			vec2(forward,lateral),posture.z,abs(lateral)*focus,(step0.z*255.-127.)/127.,
+			1.-.47*cross_weight-1.42*max(.0,-forward)*walk_focus,toe_yaw,rocker);
+		catch_step(foot,rocker,side,decel,transfer.x,run,anchor.w);
 		float back=trailing_boot(side,transfer);
 		float free_foot=1.-smoothstep(.0,.49,feet.x)*active_base;
 		kneel_step(foot,rocker,side,back,fold,transfer.w,step0.x,ground,free_foot);
+		stride_stop(foot,rocker,side,lead_boot,legs.y);
 		float drag=slide_boot(posture.y,back,transfer);
 		float clear_ground=sin(PI*drag);
 		foot=mix(foot,vec3(-.846,.19,side*.21),drag);
@@ -286,8 +286,6 @@ void vertex(){
 		knee=mix(knee,vec3(-.448,.108,.214*side),smoothstep(.27,.997,drag));
 		knee.y=max(.092,knee.y);
 		foot=mix(foot,vec3(-.15*side,.108,.195*side),legs.x);
-		foot=mix(foot,vec3(.419*side+.056,.108,.227*side),legs.y);
-		knee=mix(knee,vec3(.182+.271*side,.446,.193*side),legs.y);
 		foot=mix(foot,vec3(.078-.067*side,.108,.31*side),legs.z);
 		knee=mix(knee,vec3(.233,.479,.324*side),legs.z);
 		foot=mix(foot,vec3(-.422,.223,.212*side),legs.w);
@@ -322,7 +320,7 @@ void vertex(){
 		if(part<1.5){
 			float tuck=(legs.w+(1.-rear)*other.y)*(1.-plant);
 			rocker*=1.-clamp(legs.x+legs.y+legs.z+legs.w+other.y,0.,1.);
-			mat3 boot=spin(mix(toe_yaw*dash,sole.z+.169*side,plant))*lean(mix(rocker*(1.-plant)*(1.-jump)-1.145*tuck+toe_roll*plant,-1.47*heading,laid));
+			mat3 boot=spin(mix(toe_yaw,sole.z+.169*side,plant))*lean(mix(rocker*(1.-plant)*(1.-jump)-1.145*tuck+toe_roll*plant,-1.47*heading,laid));
 			p=foot+boot*(p-vec3(0.,.107,.111*side));
 			n=boot*n;
 		}else if(part<2.5){

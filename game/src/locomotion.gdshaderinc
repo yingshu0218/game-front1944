@@ -49,12 +49,24 @@ float gait_flight(float run) {
 	return smoothstep(.16,.56,run);
 }
 float gait_lane(float low,float narrow) {
-	return .138+.052*low-(.046+.023*low)*narrow;
+	return .115+.014*low-(.036+.009*low)*narrow;
 }
-// Move the pelvis through its low point just before mid-support. Both
-// feet are clear near the crest. The head and the pack react separately.
+// A walker vaults over the supporting leg. A runner compresses it.
 float gait_rise(float angle,float flight,float run) {
-	return mix(.022*cos(2.*angle+.05),-.016-(.027+.013*run)*cos(2.*angle+.32),flight);
+	return mix(.031*cos(2.*angle+.14),-.016-(.027+.013*run)*cos(2.*angle+.32),flight);
+}
+// A patrolling soldier lowers the shoulders without sitting on both
+// heels. Move over the weight-bearing boot and extend that knee. The
+// push fades before a kneel, a dive or a planted firing stance.
+vec3 gait_drive(float angle,float mobile,float pace,float flight,float low,
+		float fold,float sight,float free) {
+	float contact = free*pace*(1.-.78*sight)*(1.-smoothstep(.30,.83,fold));
+	float walk = (1.-flight)*mobile;
+	float rise = low*(.038+.053*walk)+.059*fold*walk;
+	float pass = sin(2.*angle+.24);
+	float lift = cos(2.*angle+.14);
+	return contact*vec3(low*(.031+.011*walk)-.014*pass,
+		rise+.007*walk*lift, .062*flight+.044*low+.03*walk*lift);
 }
 
 // x = fore-aft ankle position, y = sole clearance, z = boot pitch.
@@ -72,7 +84,7 @@ vec3 gait_step(float r,float run,float span,float support,float style) {
 	float lift=16.*arc*arc;
 	// Shorten the free leg early, then carry it under the thigh. The
 	// heel is already descending when the knee is furthest forward.
-	float walk_up=(.057+.134*run)*(1.+.84*(1.-2.*s))*(.96+.07*style);
+	float walk_up=(.072+.106*run)*(1.+.89*(1.-2.*s))*(.95+.10*style);
 	float heel_up=(.114+.184*run)*(.90+.20*style)*2.85*v*v+.023;
 	float up=lift*mix(walk_up,heel_up,flight);
 	// Keep the shin folded through the passing pose. A little clearance
@@ -81,8 +93,8 @@ vec3 gait_step(float r,float run,float span,float support,float style) {
 	reach-=flight*(.040+.060*run)*lift*smoothstep(.16,.76,s);
 	float heel=1.-smoothstep(.0,.095,r)+smoothstep(.74,.93,s);
 	float toe=smoothstep(support*mix(.70,.49,flight),support,r);
-	float release=smoothstep(.0,.38,s);
-	float roll_walk=.167*heel-.455*toe*(1.-release)-.24*lift*(1.-smoothstep(.18,.76,s));
+	float release=smoothstep(.035,.46,s);
+	float roll_walk=.184*heel-.535*toe*(1.-release)-.175*lift*(1.-smoothstep(.18,.73,s));
 	float push=(.72+.18*run)*toe*(1.-smoothstep(.10,.74,s));
 	float roll_run=(.077-.044*run)*heel-push-.17*lift*(1.-smoothstep(.24,.68,s));
 	float rocker=mix(roll_walk,roll_run,flight);
@@ -122,9 +134,11 @@ vec3 weight_shift_at(vec4 load0,float side,float sit,float dip) {
 void catch_step(inout vec3 foot,inout float tilt,float side,vec4 load0,
 		float lead,float pace,float lock) {
 	float forward=step(.0,side*lead);
-	float catch0=abs(lead)*load0.x*(1.-smoothstep(.15,.83,pace))*(1.-lock);
-	float take=catch0*mix(.58,1.,forward);
+	float grab=smoothstep(.05,.8,load0.x+.41*load0.y);
+	float follow=smoothstep(.04,.71,load0.y)*(1.-smoothstep(.12,.68,pace));
+	float take=abs(lead)*mix(.71*follow,grab,forward)*(1.-lock);
 	foot=mix(foot,vec3(mix(-.19,.239,forward),.108,.171*side),take);
+	foot.y+=.042*load0.x*follow*(1.-forward)*(1.-lock);
 	tilt*=1.-take;
 }
 // Let the chest continue over the hips after the lead foot has braked.
@@ -146,9 +160,43 @@ float kneel_reach(float sit,float back) {
 // the inside step as it closes and stagger the boots fore and aft, so
 // neither foot passes through the other shin as the walk takes over.
 vec2 step_clearance(vec2 place,float side,float narrow) {
-	float inside=max(.0,.132-.046*narrow-side*place.y);
+	float inside=max(.0,.108-.034*narrow-side*place.y);
 	float shorten=inside*inside/(inside+.045);
 	return vec2(place.x-side*min(.084,.48*shorten),place.y+side*shorten);
+}
+
+// Use one contact solve in both meshes. On turns the unloaded leg
+// passes outside the other shin. Once it lands, respect the map-space
+// contact instead of pushing that foot sideways on every redraw.
+vec3 walking_ankle(vec3 gait,vec4 anchor,vec4 pivot,float side,float speed,
+		float r,float support,float narrow,vec2 route,float low,float side_base,
+		float swivel,float tilt_gain,out float toe_yaw,out float tilt) {
+	float settle=smoothstep(.03,.99,speed)*(1.-pivot.x);
+	float hop=(side>.0?pivot.y:pivot.z)*pivot.x;
+	toe_yaw=mix((.096-.052*narrow)*side+route.y*.22+swivel*.17,
+		(anchor.z*255.-127.)/127.,anchor.w);
+	tilt=gait.z*settle*tilt_gain-.13*hop;
+	route/=max(1.,length(route));
+	vec2 lane=vec2(-.069*side_base,gait_lane(low,narrow)+.074*side_base);
+	vec2 place=mix(vec2(-.085,.138)*side,gait.x*route+lane*side,settle);
+	vec2 goal=(anchor.xy*255.-vec2(127.))/169.;
+	place=mix(step_clearance(place,side,narrow),goal,anchor.w);
+	vec2 rocker=sole_roll(tilt,r,support);
+	place+=vec2(cos(toe_yaw),sin(toe_yaw))*rocker.x;
+	return vec3(place.x,rocker.y+gait.y*settle+.074*hop,place.y);
+}
+
+// A stop into a staggered stance finishes the lead step first. Keep
+// the recovering boot behind the hip while the knee takes the load.
+void stride_stop(inout vec3 foot,inout float tilt,float side,float lead,float amount) {
+	float front=.5+.5*side*lead;
+	float placed=max(amount,smoothstep(.0,mix(.76,.37,front),amount));
+	vec3 landing=vec3(.419*side*lead+.056,.108,.213*side);
+	float shifting=smoothstep(.064,.29,length(foot.xz-landing.xz));
+	float clear=shifting*(1.-smoothstep(.125,.27,foot.y))*4.*placed*(1.-placed);
+	foot=mix(foot,landing,placed);
+	foot.y+=mix(.065,.052,front)*clear;
+	tilt=tilt*(1.-placed)+mix(-.105,.114,front)*clear;
 }
 // Turn the rear toe under only once the other sole has taken the load.
 // A low moving stride doesn't drag a kneeling foot behind the hips.

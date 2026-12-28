@@ -17,6 +17,7 @@ var cover_sit=.58
 var held=false
 var high=Vector4.ZERO
 var old_high=Vector4.ZERO
+var stride_side=1.
 var low=Vector4.ZERO
 var old_low=Vector4.ZERO
 var level=1.2
@@ -154,6 +155,12 @@ func sample(s,u,m,i):
 	# sooner. The rendering pass interpolates even between these samples.
 	var release=mode==NONE or mode in [PRONE,SIDE,WALK,CROSS]
 	high=eased(high,stance,.33 if release else .22)
+	# Keep the boot which took the last step in front through the whole
+	# firing stance. An aim adjustment must not swap the legs.
+	if high.y>.0 and old_high.y<=.0:
+		stride_side=m.brake_side
+		if stride_side==.0:stride_side=m.stance_transfer.x
+		if stride_side==.0:stride_side=1. if cos(m.visible_stride(1.)-.48)>=.0 else -1.
 	low=eased(low,weight,.36 if release else .235)
 	var total=high.x+high.y+high.z+high.w+low.x+low.y+low.z+low.w
 	if total>1.:
