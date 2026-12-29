@@ -13,7 +13,125 @@ var close_since=-1
 var next_check=0
 var temporary=false
 
+# First clear the eyes. A suppressed or uncertain lookout need not
+# show his entire chest just to check whether the lane is still occupied.
+const GLIMPSE=.635
+var probing:=false
+var scan_at:=-1
+var check_until:=-1
+var caution:=false
+var alternate_until:=-1
+var scan_yaw:=.0
+var sidestep:=false
+var last_shift:=-100
+var reaction:=Vector4.ZERO
+var previous:=Vector4.ZERO
+
+func end_check():
+	probing=false
+	scan_at=-1
+	check_until=-1
+	caution=false
+
+func urgent(s,m)->bool:
+	return m.aim_at.is_finite() or m.sense.observed==s.tick or m.rival>=0 or m.cover_for>=0 or m.sense.buddy>=0 or s.tick<m.shoulder_until
+
+# Check one nearby rifle on the same face at the start of a lull.
+# Never chain waits, borrow its target or delay a bound or a relief.
+func stagger(s,u,m)->bool:
+	if alternate_until>=0:return s.tick<alternate_until
+	if not caution or m.relay_role!=s.Relay.FREE or m.mind.nearby_help:return false
+	for other in u.people:
+		if other==m or not other.parapet.probing or not other.settled or other.seat<0:continue
+		if other.pressure.pinned or other.refill_left or not s.Coordination.standing(other):continue
+		if m.at.distance_squared_to(other.at)>5.5**2:continue
+		if s.behavior.normals[m.seat].dot(s.behavior.normals[other.seat])<.8:continue
+		if not s.sight.observed(m.at,other.at):continue
+		alternate_until=s.tick+3+m.identity%3
+		return true
+	return false
+
+func begin_check(s,u,m)->bool:
+	if urgent(s,m) or m.rise>=GLIMPSE or m.relay_role==s.Relay.SUPPORT:return true
+	caution=m.pressure.value>=s.Suppression.ALERT or s.tick-m.pressure.last<=34 or s.tick-m.movement.loss_tick<=24
+	if stagger(s,u,m):return false
+	probing=true
+	return true
+
+func exposure(s,u,m)->float:
+	if m.expose_at==0:
+		end_check()
+		return .0
+	if not probing:return 1.
+	# A single valid report is a reason to look. Only an actual
+	# observation or covering duty commits the weapon.
+	if urgent(s,m) or m.relay_role==s.Relay.SUPPORT:
+		end_check()
+		m.next_scan=mini(m.next_scan,s.tick+1)
+		return 1.
+	if m.rise<GLIMPSE:return GLIMPSE
+	if scan_at<0:
+		scan_at=s.tick
+		check_until=s.tick+2+(m.identity+checks)%3+int(caution)
+	if s.tick<check_until:return GLIMPSE
+	var withdraw=caution and not m.mind.nearby_help and not m.mind.covered_by_peer
+	end_check()
+	if withdraw:
+		checks+=1
+		checking=true
+		pause_until=s.tick+9+(m.identity+checks)%6
+		m.expose_at=0
+		return .0
+	return 1.
+
+# Independent spring lengths for the eyes, shoulders and stock. Bracing
+# lasts past the first startle. A second round sustains the crouch instead
+# of replaying a whole recoil. Sample once per simulation step after combat.
+func sample(s,u,m):
+	previous=reaction
+	var tuck=.0
+	var look=.0
+	var turn=.0
+	var bank=.0
+	var free=not (m.lost or m.wounded>0. or m.down>.0 or m.vault or m.hand or m.job or m.cast or m.helping or m.yielding or m.escape or m.refill_left or u.aboard or u.waiting)
+	if free and m.motion.y<.35:
+		var gun_free=1.-smoothstep(.54,.91,m.lift)
+		var age=s.tick-m.pressure.last
+		if m.barrier and m.settled and not sliding:
+			if m.hide_until>s.tick or m.pressure.pinned:
+				tuck=1. if m.pressure.pinned or m.pressure.swept(s,m) else .74
+			elif age<9:tuck=.36*(1.-smoothstep(2.,9.,age))
+			if m.expose_at>0 and not m.aim_at.is_finite() and m.hide_until<=s.tick:
+				look=1. if probing else .0
+				turn=scan_yaw
+				if probing and absf(turn)<.055:
+					var focus=m.mind.bearing(m,s.tick)
+					if focus.is_finite():turn=angle_difference(m.heading,m.at.angle_to_point(focus))
+					else:turn=.25 if (m.identity+checks)%2 else -.25
+				turn=clampf(turn,-.54,.54)
+		elif m.stride>.18 and age<9 and m.evade in [s.Reflex.SEEK,s.Reflex.TUCK,s.Reflex.CLEAR]:
+			tuck=(.38+.39*clampf(m.pressure.value/s.Suppression.ALERT,.0,1.))*(1.-smoothstep(2.,9.,age))
+		tuck*=gun_free
+		look*=gun_free
+		turn*=gun_free
+		if tuck>.0:bank=m.evade_side*tuck
+	reaction.x=move_toward(reaction.x,tuck,.51 if tuck>reaction.x else .18)
+	reaction.y=move_toward(reaction.y,look,.40 if probing else .28)
+	reaction.z=move_toward(reaction.z,turn,.17)
+	reaction.w=move_toward(reaction.w,bank,.26)
+
+func write(pixels:PackedByteArray,w:int,alpha:float):
+	var weight=previous.lerp(reaction,alpha)
+	pixels[w+132]=roundi(255.*weight.x)
+	pixels[w+133]=roundi(255.*weight.y)
+	pixels[w+134]=127+roundi(127.*weight.z)
+	pixels[w+135]=127+roundi(127.*weight.w)
+
 func leave():
+	end_check()
+	alternate_until=-1
+	sidestep=false
+	scan_yaw=.0
 	temporary=false
 	neighbour=-1
 	close_since=-1
@@ -94,27 +212,48 @@ static func safe_slide(s,u,m,focus:Vector2,id:int,p:Vector2,radius:float,gap:flo
 		if s.spacing.room(u.team,m.identity,q,false,radius)<.64:return false
 	return true
 
+# A cluster of strikes can give this particular bay away. The soldier
+# remembers the incoming bearing, never an enemy handle. Wait for a lull
+# and stay down until another protected interval is actually booked.
+func shift_bearing(s,u,m)->Vector2:
+	var hits=m.pressure
+	if hits.struck_seat!=m.seat or hits.run<2 or m.fired>=hits.struck:return Vector2.INF
+	if s.tick-hits.struck>36 or s.tick-hits.struck<10 or s.tick-hits.last<5:return Vector2.INF
+	if m.barrier!=1 or m.rise>.26 or m.decision.gun or committed(s,m) or s.tick<u.shift_after:return Vector2.INF
+	if m.sense.buddy>=0 or m.refill_left or m.vault or m.turn.post>=0 or not m.settled:return Vector2.INF
+	if u.mission and (u.mission.catch_up or u.link.breach):return Vector2.INF
+	var focus=m.mind.bearing(m,s.tick)
+	if focus.is_finite():
+		if m.at.distance_squared_to(focus)<s.Contact.CLOSE**2 or m.at.direction_to(focus).dot(hits.bearing)<.78:return Vector2.INF
+	else:
+		# Approximate only the direction of incoming fire.
+		focus=m.at+Vector2.from_angle(snappedf(hits.bearing.angle(),TAU/24.))*32.
+	return focus
+
 # Look a short distance along this same continuous front. The whole
 # trip must be screened, on foot and clear of neighbours.
 func adjust(s,u,m,focus:Vector2)->bool:
 	var b=s.behavior
 	if not m.settled or s.tick<next_move:return false
-	if not b.windows.has(m.seat) or not b.bounds.has(m.seat) or not focus.is_finite():return false
+	if not b.windows.has(m.seat) or not b.bounds.has(m.seat):return false
 	if not u.auto or u.waiting or u.retreat>0. or u.dug or u.entrench>0. or (u.mission and u.mission.direct):return false
 	var support=m.relay_role==s.Relay.SUPPORT and temporary
 	if not support and m.relay_role!=s.Relay.FREE:return false
 	if m.preference!=s.Pose.FREE or u.stance!=s.Pose.FREE or m.bypass or m.spread_until>s.tick:return false
 	if b.Corner.withdrawing(s,m) or m.ammo<=0 or m.hand or m.job or m.avoiding() or m.pressure.value>=s.Suppression.ALERT:return false
-	var opening=crowded(s,u,m)
+	var shift=shift_bearing(s,u,m) if not support else Vector2.INF
+	if shift.is_finite():focus=shift
+	if not focus.is_finite():return false
+	var opening=not shift.is_finite() and crowded(s,u,m)
 	if support and (not opening or s.tick<u.spread.next_support or not m.movement.backed(s,u,m,focus)):return false
-	var obstructed=not opening and not committed(s,m) and m.sense.needs_lane(s,u,m)
+	var obstructed=not opening and not shift.is_finite() and not committed(s,m) and m.sense.needs_lane(s,u,m)
 	if obstructed:
 		focus=m.sense.obstruction
-	elif not opening and (not checking or m.rise>.26 or s.tick>=pause_until or not u.path.is_empty() or committed(s,m)):return false
+	elif not opening and not shift.is_finite() and (not checking or m.rise>.26 or s.tick>=pause_until or not u.path.is_empty() or committed(s,m)):return false
 	if m.at.distance_squared_to(focus)>s.Gear.effective_reach(m)**2 or not b.screens(m.seat,m.at,focus):return false
 	checking=false
 	next_move=s.tick+(5 if temporary and opening else 13)
-	if not opening and not obstructed and lane(s,m.at,focus,m.seat):return false
+	if not opening and not obstructed and not shift.is_finite() and lane(s,m.at,focus,m.seat):return false
 	var face=b.windows[m.seat].front
 	var radius=m.collision_radius()
 	var x=(m.at-face.center).dot(face.along)
@@ -145,7 +284,10 @@ func adjust(s,u,m,focus:Vector2)->bool:
 			var d=absf(y-x)
 			if (not widen and d<.72) or d>=best:continue
 			var p=face.center+face.along*y
-			if obstructed and not s.Assault.Command.clear_lane(s,u,m,p,INF,focus):continue
+			if shift.is_finite():
+				if d<1.18 or not s.sight.observed(p,shift):continue
+				if m.movement.impact_tick>=m.pressure.struck and p.distance_squared_to(m.movement.impact)<m.at.distance_squared_to(m.movement.impact)+.6:continue
+			if (obstructed or shift.is_finite()) and not s.Assault.Command.clear_lane(s,u,m,p,INF,focus):continue
 			if not safe_slide(s,u,m,focus,id,p,radius,gap):continue
 			slot=id
 			best=d
@@ -173,7 +315,9 @@ func adjust(s,u,m,focus:Vector2)->bool:
 	s.spacing.claim(u.team,m.identity,dest)
 	s.contact_system.release(m,s.tick+1)
 	sliding=true
-	if opening:handoff(s,u,m)
+	sidestep=shift.is_finite()
+	if sidestep:last_shift=s.tick
+	if sidestep or opening:handoff(s,u,m)
 	next_move=s.tick+64
 	moves+=1
 	return true

@@ -38,7 +38,7 @@ class Rear:
 				for medic in u.people:
 					if observer and observer!=medic:continue
 					if not s.Coordination.standing(medic) or medic.at.distance_squared_to(enemy.at)>24.*24.:continue
-					if not s.Mind.in_view(medic,medic.at,enemy.at) or s.behavior.Corner.screened(s,enemy,medic.at):continue
+					if not s.Mind.can_look(s,medic,medic.at,enemy.at) or s.behavior.Corner.screened(s,enemy,medic.at):continue
 					if s.sight.clear(medic.at,enemy.at):
 						close.append(enemy.at)
 						break
@@ -287,7 +287,7 @@ static func knows_patient(s,m,patient,unit)->bool:
 	if m.aid_call==patient.identity:return true
 	var d=m.at.distance_squared_to(patient.at)
 	if d<=20.*20.:return true
-	if d<=40.*40. and s.Mind.in_view(m,m.at,patient.at) and s.sight.clear(m.at,patient.at):return true
+	if d<=40.*40. and s.Mind.can_look(s,m,m.at,patient.at) and s.sight.clear(m.at,patient.at):return true
 	if d>60.*60.:return false
 	for peer in unit.people:
 		if not s.Coordination.standing(peer) or peer.pressure.pinned:continue

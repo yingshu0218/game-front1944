@@ -70,6 +70,12 @@ static func in_view(m,origin:Vector2,p:Vector2,reach:float=-1.)->bool:
 	var spread=cone(m,d<25.*25.)
 	return d<=reach*reach and front*front>=d*spread*spread
 
+# Cone and range are still useful on their own. For an actual sighting
+# the observer's own lip must also clear the ray, even at arm's length.
+static func can_look(s,m,origin:Vector2,p:Vector2,reach:float=-1.)->bool:
+	if not in_view(m,origin,p,reach):return false
+	return s.behavior.Corner.blind_post(m)<0 or not s.behavior.Corner.screened(s,m,p)
+
 # Use a snapshot from the previous simulation tick. Quantise to a bearing
 # without retaining the origin, enemy identity, or a reference to the source.
 func hear(s,m,shots):
@@ -223,6 +229,7 @@ func explanation(s,u,m)->String:
 	if u.waiting:return "等待行动命令"
 	if u.retreat>0.:return "撤离险地，与队友会合"
 	if m.job or m.hand:return "正在协助救护"
+	if m.parapet.sidestep:return "原位置连续中弹，贴掩体换位"
 	if m.pressure.pinned:return "受到压制，等火力减弱"
 	if m.pressure.swept(s,m):return "掩体连续中弹，压低身体"
 	if s.Tactics.running_low(s,m):return "弹药将尽，准备换弹"
@@ -239,6 +246,8 @@ func explanation(s,u,m)->String:
 		if m.sense.task==s.Tactics.CROSSING:return "战友正在换位，掩护通路"
 		if m.sense.task==s.Tactics.RESCUE:return "有人正在救护，掩护伤员"
 	if m.refill_left>0:return "正在装填弹药"
+	if m.barrier and s.tick<m.parapet.alternate_until:return "邻兵正在探视，错开观察时机"
+	if m.barrier and m.parapet.probing:return "等火力间隙，低姿确认来向" if m.parapet.caution else "先探头观察，确认前方动静"
 	if m.mind.resting(s,u,m):return "借掩体缓一口气"
 	if m.sense.obstructed(s,m) and not m.aim_at.is_finite():return "射线持续受阻，寻找新射界"
 	if m.aim_at.is_finite():return "压制最后目击位置" if m.pressing else "已看清目标，保持瞄准"

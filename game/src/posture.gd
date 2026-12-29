@@ -265,6 +265,8 @@ static func label(u,m,t=-1):
 	if m.cast!=null:return "投掷手榴弹"
 	if m.refilling:return "掩体后换弹" if m.barrier and m.rise<.53 else "换弹中"
 	if m.parapet.sliding:return "贴掩体侧移"
+	if m.barrier and t>=0 and t<m.parapet.alternate_until:return "交替警戒"
+	if m.barrier and m.parapet.probing:return "低姿探视" if m.rise>Corner.EYE_LINE else "贴掩体抬头"
 	if m.barrier and t>=0 and t<m.parapet.pause_until:return "收身等候"
 	var step=m.movement.approach
 	if step.choice==step.SHIFT:return "换位找射界"

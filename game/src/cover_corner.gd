@@ -115,8 +115,17 @@ static func rest_direction(s,u,m)->float:
 		m.rest_view=bearing
 	return m.rest_view
 
+# At head height this cover masks the same arc in both directions.
+# A man can still see behind the wall or beyond its exposed end.
+const EYE_LINE=.53
+const GUN_LINE=.74
+
+static func blind_post(m)->int:
+	if (m.barrier and m.rise<=EYE_LINE) or (m.edge==TUCKED and m.settled):return m.seat
+	return -1
+
 static func can_show(m):
-	if m.barrier and m.rise<.74:return false
+	if m.barrier and m.rise<GUN_LINE:return false
 	return m.edge==FREE or (m.edge==LOOK and absf(m.peek)>.74)
 
 # A shared focus is just a hint. The actual sight check still occurs at
@@ -255,6 +264,7 @@ static func low_pose(s,u,m,_index):
 	if m.parapet.sliding:
 		if m.settled or m.avoiding() or m.preference!=s.Pose.FREE or not m.parapet.along_face(s,m):
 			m.parapet.sliding=false
+			m.parapet.sidestep=false
 			m.rest_until=t+2
 		else:
 			m.expose_at=0
@@ -262,13 +272,15 @@ static func low_pose(s,u,m,_index):
 			return
 	if not m.settled or not b.low_cover(m.seat) or u.kind!=0 or not u.auto or m.job or m.yielding or m.preference!=s.Pose.FREE:
 		m.barrier=0
+		m.parapet.end_check()
+		m.parapet.alternate_until=-1
 		m.rise=move_toward(m.rise,.0,.25)
 		return
 	if not m.barrier:
 		m.barrier=2 if b.source[m.seat]=="树旁" else 1
 		m.rest_until=t+2+(m.identity+int(m.stamina*17.))%5
 		m.expose_at=0
-	var alert=on_watch(s,u,m) or m.aim_at.is_finite() or m.notice_until>t
+	var alert=on_watch(s,u,m) or m.aim_at.is_finite() or m.notice_until>t or m.parapet.probing
 	if withdrawing(s,m) or m.mind.resting(s,u,m) or leaving(s,m) or not alert:
 		# Shared reports do not move every head on the same frame.
 		# Each soldier looks up in his own time. A close personal
@@ -276,12 +288,15 @@ static func low_pose(s,u,m,_index):
 		var urgent=m.rival_pos.is_finite() and m.at.distance_squared_to(m.rival_pos)<s.Contact.CLOSE*s.Contact.CLOSE
 		var lag=0 if urgent else (m.identity*5+int(m.stamina*31.)+m.seat*3)%8
 		m.rest_until=maxi(t+1+lag,m.rest_until)
+		m.parapet.alternate_until=-1
 		m.expose_at=0
 	elif not m.parapet.observe(s,m):
 		m.expose_at=0
-	elif t>=m.rest_until and m.expose_at==0:
+	elif t>=m.rest_until and m.expose_at==0 and m.parapet.begin_check(s,u,m):
+		m.parapet.alternate_until=-1
 		m.expose_at=t
 		m.next_scan=mini(m.next_scan,t+3)
+	var target=m.parapet.exposure(s,u,m)
 	# Tuck quickly on a second impact. Ease back into the sight picture
 	# after a sustained burst without replaying the flinch on every hit.
 	var pace=.205*m.stamina if m.expose_at>0 else .29
@@ -289,7 +304,7 @@ static func low_pose(s,u,m,_index):
 		pace=.42
 	elif m.expose_at>0 and m.pressure.struck_seat==m.seat and m.pressure.run>=2 and t-m.pressure.struck<=38:
 		pace*=.68+.32*smoothstep(.15,.85,m.rise)
-	m.rise=move_toward(m.rise,1. if m.expose_at>0 else .0,pace)
+	m.rise=move_toward(m.rise,target,pace)
 	if m.barrier==2:
 		var sign0=m.parapet.shoulder(s,u,m)
 		m.peek=lerpf(m.was_peek,.79*sign0*m.rise,.54)
@@ -302,7 +317,7 @@ static func screened(s,m,from:Vector2):
 		if s.Relief.Evac.protection(s,m.at,from,h)==s.Relief.Evac.SOLID:return true
 	if m.edge==TUCKED and m.settled and m.seat>=0:
 		return s.behavior.screens(m.seat,m.at,from)
-	if not m.barrier or m.rise>.53 or m.seat<0:return false
+	if not m.barrier or m.rise>EYE_LINE or m.seat<0:return false
 	if not m.settled:
 		return m.parapet.along_face(s,m) and s.behavior.screens(m.seat,m.at,from)
 	if s.behavior.pits.has(m.seat):return s.behavior.faces(m,from)

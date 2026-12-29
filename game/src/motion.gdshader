@@ -551,6 +551,8 @@ void vertex(){
 	vec4 bore_tip;
 	vec4 bore=bore_line(pose_palette,row,bore_tip);
 	float mount=smoothstep(.34,.91,ready)*(1.-unavailable)*(1.-handling);
+	vec4 caution=cover_response(pose_palette,row,(1.-unavailable)*(1.-prone)*(1.-handling),ready);
+	cover_shoulders(torso_angle,yaw,tilt_body,caution);
 	mount_chest(torso_angle,yaw,mount,resting,prone,on_side,seed,top);
 	float shoulder_turn=yaw*spine_alignment(align_body,prone,down,work,jump);
 	mat3 chest=twist(yaw-shoulder_turn)*roll(tilt_body)*pitch(torso_angle)*twist(shoulder_turn+(.98-.49*mount)*on_side);
@@ -777,6 +779,9 @@ void vertex(){
 		look-=.21*shield_head;
 		level=mix(level,.14-.23*shoulder_up,haul);
 		level=mix(level,.28*fall_dir,trail_body);
+		look+=.81*caution.z+.07*caution.w;
+		level+=.083*caution.y-.18*caution.x;
+		attentive*=1.-max(max(caution.x,caution.y),min(1.,abs(caution.z)*2.));
 		mat3 neck=twist(look)*pitch(level)*roll(-.168*edge_roll+.037*calm*sin(.74*t)+.039*reply-.066*tuck-.48*tilt_body+.028*attentive+.11*down*falling_side);
 		if(!upper){
 			p-=base;
@@ -921,9 +926,10 @@ void vertex(){
 		float turn_prop=mix(mix(yaw0+.42*yaw*(1.-drawn),target_yaw+axial_sway,aim),-.035-.094*arm_pull,transfer_prop*(1.-aim));
 		float incline=mix(pitch0,.014+.07*arm_return,transfer_prop*(1.-aim));
 		incline=mix(incline,.069,brace_arm*(1.-aim));
-		pass_lip(holder,turn_prop,incline,lip,scale_y,shelter.b*living*(1.-jump),shelter.g,aim,living*(1.-jump)*(1.-throwing));
+		float stock_rise=draw_stock(holder,turn_prop,incline,caution,shelter.gb);
+		pass_lip(holder,turn_prop,incline,lip,scale_y,shelter.b*living*(1.-jump),stock_rise,aim,living*(1.-jump)*(1.-throwing));
 		float free_grip=(1.-unavailable)*(1.-prone)*(1.-handling);
-		clear_wall(holder,turn_prop,incline,lip,ledge,metric,profile,shelter.g,anchor_body.y,free_grip);
+		clear_wall(holder,turn_prop,incline,lip,ledge,metric,profile,stock_rise,anchor_body.y,free_grip);
 		holder=mix(holder,loading_rest(center,chest,prone,profile),handling);
 		holder+=vec3(-.175,.117,.052*handle_side(profile))*operate;
 		turn_prop=mix(mix(turn_prop,-.38,jump),loading.x,handling);
@@ -1031,6 +1037,7 @@ void vertex(){
 			// The support hand can leave only a lowered gun. It never
 			// chases aim changes, cycles or the individual shots of a burst.
 			float clear_hand=free_grip*(1.-lead)*(1.-max(max(wave,offer),strap))*(1.-smoothstep(.45,.88,ready));
+			clear_hand*=1.-smoothstep(.04,.53,max(caution.x,caution.y));
 			vec4 touch=catch_wall(shoulder,ledge,lip,metric,feet.x,shelter.g,shelter.b,medic?0.:clear_hand*offhand_plant(profile,id));
 			shoulder+=vec3(.041,-.008,-.009)*touch.w;
 			hand=plant_grip(hand,touch);

@@ -46,7 +46,7 @@ func seen(view,s,c)->bool:
 	# A dense bank can hide its own center. Only reveal an observed edge.
 	for eye in view.vision.eyes:
 		var near=c.at.move_toward(eye[1],c.radius)
-		if s.Mind.in_view(eye[0],eye[1],near,eye[2]) and s.sight.observed(eye[1],near):return true
+		if s.Mind.can_look(s,eye[0],eye[1],near,eye[2]) and s.sight.observed(eye[1],near):return true
 	return false
 
 func draw(view,part:Air.Puff,clock:float,alpha:float,cloud=null,fold=false,weight=1.):

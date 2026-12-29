@@ -245,6 +245,8 @@ void vertex(){
 	vec4 bore_tip;
 	vec4 bore=bore_line(pose_palette,row,bore_tip);
 	float mount=smoothstep(.34,.91,hand.x)*(1.-unavailable)*(1.-handling);
+	vec4 caution=cover_response(pose_palette,row,(1.-unavailable)*(1.-ground)*(1.-handling),hand.x);
+	cover_shoulders(bow,turn,roll,caution);
 	mount_chest(bow,turn,mount,other.x,ground,sideways,style,top);
 	float cs=cos(roll),sn=sin(roll);
 	float shoulder_turn=turn*spine_alignment(focus,ground,fall,work,jump);
@@ -335,6 +337,7 @@ void vertex(){
 			n=chest*n;
 		}else if((part>5.5 && part<6.5) || upper){
 			mat3 look=spin(.215*study+.139*decel.z+.094*decel.w)*lean(limp_run*neck_lag(hand.z)+bow*mix(.19,1.,fall)-shield_head*mix(.36,.58,ground)-.321*abs(study));
+			look=spin(.81*caution.z+.07*caution.w)*look*lean(.083*caution.y-.18*caution.x);
 			vec3 neck=chest*NECK_REST;
 			vec3 cheek=chest*vec3(.0,.516,.193)+vec3(.086,.074,-.161+.014*style);
 			cheek+=vec3(-.033,.032,-.012)*cycle_lean;
@@ -364,9 +367,10 @@ void vertex(){
 			yaw=mix(yaw,.0,max(focus,gun_arc));
 			pitch0=mix(pitch0,sight_pitch(pose_palette,row)+barrel_rise(impulse,profile,other.x,cycle_lean)+.073*placing,max(focus,gun_arc));
 			pitch0=mix(pitch0,.069,palm*(1.-focus));
-			pass_lip(holder,yaw,pitch0,lip,max(.9,length(MODEL_MATRIX[1].xyz)),shelter.b*active_base*(1.-jump),shelter.g,focus,active_base*(1.-jump)*(1.-throwing));
+			float stock_rise=draw_stock(holder,yaw,pitch0,caution,shelter.gb);
+			pass_lip(holder,yaw,pitch0,lip,max(.9,length(MODEL_MATRIX[1].xyz)),shelter.b*active_base*(1.-jump),stock_rise,focus,active_base*(1.-jump)*(1.-throwing));
 			float free_grip=(1.-unavailable)*(1.-ground)*(1.-handling);
-			clear_wall(holder,yaw,pitch0,lip,ledge,metric,profile,shelter.g,(hip+chest*vec3(.0,.516,.193)).y,free_grip);
+			clear_wall(holder,yaw,pitch0,lip,ledge,metric,profile,stock_rise,(hip+chest*vec3(.0,.516,.193)).y,free_grip);
 			holder=mix(holder,loading_rest(hip,chest,ground,profile),handling);
 			holder+=vec3(-.175,.117,.052*handle_side(profile))*operate;
 			mat3 orient=spin(mix(yaw,loading.x,handling))*lean(mix(pitch0,loading.y,handling)+1.03*jump)*cant_gun(loading.z*handling+gun_cant*(1.-focus));
@@ -391,7 +395,8 @@ void vertex(){
 				vec3 b=holder+orient*grip;
 				if(UV.x>15.5)b=a+vec3(-side*.315*slide,-.52,.04*side);
 				float clear_hand=free_grip*(1.-right)*(1.-smoothstep(.45,.88,hand.x));
-				vec4 touch=catch_wall(a,ledge,lip,metric,feet.x,shelter.g,shelter.b,UV.x>15.5?0.:clear_hand*offhand_plant(profile,INSTANCE_CUSTOM.y));
+				clear_hand*=1.-smoothstep(.04,.53,max(caution.x,caution.y));
+			vec4 touch=catch_wall(a,ledge,lip,metric,feet.x,shelter.g,shelter.b,UV.x>15.5?0.:clear_hand*offhand_plant(profile,INSTANCE_CUSTOM.y));
 				b=plant_grip(b,touch);
 				float hand_load=palm*(1.-handling)*(1.-unavailable)*(1.-smoothstep(.095,.62,hand.x));
 				b=mix(b,planted_palm(side,transfer),hand_load*(UV.x>15.5?1.:1.-right));

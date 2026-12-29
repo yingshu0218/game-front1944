@@ -112,11 +112,12 @@ static func survey(s):
 			if d>RELEASE*RELEASE:continue
 			var left=d<m.at.distance_squared_to(m.rival_pos)
 			var right=d<n.at.distance_squared_to(n.rival_pos)
-			if not (left or right) or not s.sight.clear(m.at,n.at):continue
-			if left and s.Mind.in_view(m,m.at,n.at) and not s.behavior.Corner.screened(s,n,m.at):
+			if not (left or right) or not s.sight.observed(m.at,n.at):continue
+			if s.behavior.Corner.screened(s,n,m.at) or s.behavior.Corner.screened(s,m,n.at):continue
+			if left and s.Mind.in_view(m,m.at,n.at):
 				m.rival_pos=n.at
 				m.rival=n.identity
-			if right and s.Mind.in_view(n,n.at,m.at) and not s.behavior.Corner.screened(s,m,n.at):
+			if right and s.Mind.in_view(n,n.at,m.at):
 				n.rival_pos=m.at
 				n.rival=m.identity
 	for side in 2:

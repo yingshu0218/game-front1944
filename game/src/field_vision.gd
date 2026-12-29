@@ -37,6 +37,7 @@ class View:
 	var near_cos:=.0
 	var strips:Array[Rect2i]=[]
 	var seen:=-1
+	var screen:=-1
 
 class ArmySight:
 	var history=Image.create_empty(SIZE.x,SIZE.y,false,Image.FORMAT_L8)
@@ -124,19 +125,29 @@ func terrain(s,force:bool):
 			if v.squad!=u.id:
 				v.squad=u.id
 				changed[u.team]=true
+			var screen=s.behavior.Corner.blind_post(m)
+			var changed_pose=v.screen!=screen
 			var immediate=observer_id==m.identity and team==u.team
-			if not force and not immediate and v.at.is_finite() and (s.tick+m.identity)%5!=0:continue
+			if not force and not changed_pose and not immediate and v.at.is_finite() and (s.tick+m.identity)%5!=0:continue
 			var p=s.behavior.Corner.origin(s,m)
 			var r=Mind.radius(m)
 			var outer=Mind.cone(m,false)
 			var inner=Mind.cone(m,true)
-			if not force and s.sight.smoke.is_empty() and v.at.distance_squared_to(p)<(.01 if immediate else .33) and absf(angle_difference(v.heading,m.heading))<.045 and absf(r-v.radius)<2. and outer==v.far_cos and inner==v.near_cos:continue
+			if not force and not changed_pose and s.sight.smoke.is_empty() and v.at.distance_squared_to(p)<(.01 if immediate else .33) and absf(angle_difference(v.heading,m.heading))<.045 and absf(r-v.radius)<2. and outer==v.far_cos and inner==v.near_cos:continue
 			v.at=p
 			v.radius=r
 			v.far_cos=outer
 			v.near_cos=inner
 			v.heading=m.heading
-			v.strips=spans(s.sight.fan(p,r,m.heading,outer,inner))
+			v.screen=screen
+			var rays=s.sight.fan(p,r,m.heading,outer,inner)
+			# Rebuild immediately on a duck or peek. Keep a sliver of
+			# foreground visible at the feet, without erasing exploration.
+			if screen>=0:
+				for i in rays.size():
+					if s.behavior.Corner.screened(s,m,rays[i]):
+						rays[i]=p.move_toward(rays[i],.72)
+			v.strips=spans(rays)
 			for span in v.strips:
 				side.history.fill_rect(span,REMEMBERED)
 				v.history.fill_rect(span,REMEMBERED)
@@ -160,7 +171,7 @@ func in_sight(s,p:Vector2,target=null)->bool:
 	for eye in eyes:
 		var delta=p-eye[1]
 		if delta.length_squared()>eye[2]*eye[2]:continue
-		if not Mind.in_view(eye[0],eye[1],p,eye[2]):continue
+		if not Mind.can_look(s,eye[0],eye[1],p,eye[2]):continue
 		if target and s.behavior.Corner.screened(s,target,eye[1]):continue
 		if s.sight.observed(eye[1],p):return true
 	return false

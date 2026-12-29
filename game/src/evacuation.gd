@@ -40,7 +40,7 @@ static func direction(s,host,p)->Vector2:
 		for other in foe.people:
 			if not s.Coordination.standing(other):continue
 			var d=p.at.distance_squared_to(other.at)
-			if d<best and s.Mind.in_view(p,p.at,other.at) and not s.behavior.Corner.screened(s,other,p.at) and s.sight.clear(p.at,other.at):
+			if d<best and s.Mind.can_look(s,p,p.at,other.at) and not s.behavior.Corner.screened(s,other,p.at) and s.sight.clear(p.at,other.at):
 				best=d
 				source=other.at
 	return source

@@ -98,7 +98,7 @@ static func threat(s,u,m,origin:Vector2,reach:float)->int:
 			if actor.fired<0 or s.tick-actor.fired>22:continue
 			var tag=actor.identity
 			var p=contacts.point(s,u.team,tag,origin)
-			if not s.Mind.in_view(m,origin,p) or not contacts.legal(s,origin,p,reach):continue
+			if not s.Mind.can_look(s,m,origin,p) or not contacts.legal(s,origin,p,reach):continue
 			if contacts.masked(s,m,tag) or (m.settled and not s.behavior.faces(m,p)):continue
 			var score=actor.fired-s.tick-.09*origin.distance_to(p)
 			if patch.is_finite() and p.distance_squared_to(patch)<=100.:score+=7.

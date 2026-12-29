@@ -348,7 +348,7 @@ func new_fire(s,j,m)->Vector2:
 				if not s.Coordination.standing(buddy) or buddy.pressure.pinned:continue
 				if buddy.at.distance_squared_to(m.at)>s.Tactics.REPORT_RANGE**2 or not s.sight.clear(m.at,buddy.at):continue
 				if buddy.rival_pos.is_finite():return buddy.rival_pos
-				if s.Mind.in_view(buddy,buddy.at,u.link.other) and s.sight.clear(buddy.at,u.link.other):return u.link.other
+				if s.Mind.can_look(s,buddy,buddy.at,u.link.other) and s.sight.clear(buddy.at,u.link.other):return u.link.other
 	return j.source
 
 func ready_to_lower(s,j,source:Vector2)->bool:

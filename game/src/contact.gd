@@ -141,7 +141,7 @@ func find_infantry(s,team:int,at:Vector2,reach:float,salt:int,observer=null,bear
 			if target.lost or target.wounded>0.:continue
 			var p=Corner.origin(s,target)
 			var d=at.distance_squared_to(p)
-			if d>limit or d<.000001 or (shooter and not s.Mind.in_view(shooter,at,p,vision)):continue
+			if d>limit or d<.000001 or (shooter and not s.Mind.can_look(s,shooter,at,p,vision)):continue
 			var cost=d*(.92+.016*((salt+target.identity*7)%11))
 			if line:
 				var off=1.-bearing.dot(at.direction_to(p))
@@ -210,7 +210,7 @@ func update_focus(s,u,m,i,allow,reach):
 	if tag==NONE:return
 	var eye=Corner.origin(s,m)
 	var p=point(s,u.team,tag,eye)
-	if not s.Mind.in_view(m,eye,p) or not legal(s,eye,p,reach):p=Vector2.INF
+	if not s.Mind.can_look(s,m,eye,p) or not legal(s,eye,p,reach):p=Vector2.INF
 	var steady=m.tracking_step or (m.stride<.15 and m.at.distance_squared_to(m.prev)<.005) or (m.lift>.8 and m.action.keep_line(s,u,m))
 	# Only actual sightings renew a fire mission. Suppression aims at a
 	# remembered position. Shooting there cannot reveal a hidden actor.
@@ -295,7 +295,7 @@ func cover_throw(s,u,caster):
 		var reach=Gear.effective_reach(m)
 		if not active:tag=search_patch(s,u,m,from,reach,s.Tactics.patch(order.aim),12.)
 		var p=point(s,u.team,tag,from)
-		if not s.Mind.in_view(m,from,p) or not legal(s,from,p,reach) or p.distance_squared_to(order.aim)>169.:continue
+		if not s.Mind.can_look(s,m,from,p) or not legal(s,from,p,reach) or p.distance_squared_to(order.aim)>169.:continue
 		if m.seat>=0 and not s.behavior.faces(m,p):continue
 		var angle=absf(angle_difference(m.heading,m.at.angle_to_point(p)))
 		if angle>1.17:continue
@@ -360,7 +360,7 @@ func search_patch(s,u,m,origin:Vector2,reach:float,sector:Vector2,radius:float,c
 		for enemy in peer.people:
 			var p=point(s,u.team,enemy.identity,origin)
 			if not p.is_finite() or p.distance_squared_to(sector)>radius*radius:continue
-			if not s.Mind.in_view(m,origin,p) or masked(s,m,enemy.identity) or not legal(s,origin,p,reach):continue
+			if not s.Mind.can_look(s,m,origin,p) or masked(s,m,enemy.identity) or not legal(s,origin,p,reach):continue
 			if m.seat>=0 and not s.behavior.faces(m,p):continue
 			if Vector2.from_angle(m.heading).dot(origin.direction_to(p))<.57:continue
 			if not s.Assault.Command.channel(s,origin,p,m.seat):continue
@@ -445,7 +445,7 @@ func advance(s,u):
 			# visible close threat crosses the lane. Preserve weapon recovery.
 			if m.watching!=NONE or m.sequence_left==0 or m.sequence_left==TRAIN[m.kit]:
 				var closer=point(s,u.team,m.rival,origin)
-				if s.Mind.in_view(m,origin,closer) and legal(s,origin,closer,CLOSE):
+				if s.Mind.can_look(s,m,origin,closer) and legal(s,origin,closer,CLOSE):
 					# Finish the recoil from a just-completed burst before
 					# acquiring a different threat. A look before the first
 					# shot can redirect immediately.
@@ -486,7 +486,7 @@ func advance(s,u):
 					p=point(s,u.team,pick,origin)
 			var observer=m if m.settled and m.seat>=0 and u.auto else null
 			var bearing=Vector2.from_angle(m.heading) if m.lift>.76 and m.action.keep_line(s,u,m) else Vector2.ZERO
-			if s.Mind.in_view(m,origin,p) and legal(s,origin,p,reach):
+			if s.Mind.can_look(s,m,origin,p) and legal(s,origin,p,reach):
 				var sector=screened_contact(s,u,m,origin,p,reach,salt,bearing) if nearby and pick==m.rival else NONE
 				m.mark=sector if sector!=NONE else pick
 			else:
@@ -546,7 +546,8 @@ func advance(s,u):
 		elif m.settled and (m.barrier or m.edge) and not busy and not focused and not holding and not cycling and m.brace<.1 and not m.avoiding():
 			# Draw the stock close instead of swinging back to a march.
 			lift_goal=.32 if m.hide_until>s.tick or m.edge==Corner.BACK else .42
-			if m.turn.post>=0 and m.edge==Corner.LOOK and m.hide_until<=s.tick:lift_goal=.78
+			if m.parapet.probing:lift_goal=.46 if m.parapet.caution else .52
+			elif m.turn.post>=0 and m.edge==Corner.LOOK and m.hide_until<=s.tick:lift_goal=.78
 			drain=.16
 			if planted and m.lift>.81 and u.alert>s.tick:
 				lift_goal=.83

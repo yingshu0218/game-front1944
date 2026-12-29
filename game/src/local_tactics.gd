@@ -167,12 +167,15 @@ func observe(s,u,m):
 	private_track=-1
 	if tag>=0:
 		var pos=system.point(s,u.team,tag,eye)
-		if s.Mind.in_view(m,eye,pos) and s.sight.clear(eye,pos):
+		if s.Mind.can_look(s,m,eye,pos) and s.sight.observed(eye,pos):
 			remember(pos,t,tag)
 			return
 	# Spot beyond weapon reach, including unarmed medics. Stagger the
 	# expensive scans. A sighting alone cannot ready a gun.
-	if (t+m.identity)%5 or sampled==t or m.hide_until>t or m.pressing or m.avoiding():return
+	# Schedule a personal look on the first step at eye height. This
+	# replaces the routine scan when the two happen to coincide.
+	var peek=m.parapet.probing and m.rise>=m.parapet.GLIMPSE and m.parapet.scan_at<0
+	if (not peek and (t+m.identity)%5) or sampled==t or m.hide_until>t or m.pressing or m.avoiding():return
 	sampled=t
 	var picked=system.find_infantry(s,u.team,eye,s.Mind.radius(m),m.identity,null,Vector2.from_angle(m.heading),m)
 	if picked>=0:

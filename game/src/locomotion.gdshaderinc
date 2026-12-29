@@ -5,6 +5,29 @@ float sight_pitch(sampler2D palette,int row){
 	if(ramp_limits.z==0.)return 0.;
 	return (texelFetch(palette,ivec2(31,row),0).r*255.-127.)/390.;
 }
+// One posture sample for both mesh densities. Shoulders round inward
+// after a startle, then the eyes rise first. The grip still feeds both
+// hands and the ordinary wall-clearance and muzzle constraints below.
+vec4 cover_response(sampler2D poses,int row,float free,float ready) {
+	vec4 q=texelFetch(poses,ivec2(33,row),0);
+	q.zw=(q.zw*255.-127.)/127.;
+	return q*free*(1.-smoothstep(.57,.89,ready));
+}
+void cover_shoulders(inout float bow,inout float yaw,inout float lean0,vec4 q) {
+	bow+=.072*q.y-.135*q.x;
+	yaw+=.19*q.z+.067*q.w;
+	lean0+=.099*q.w;
+}
+float draw_stock(inout vec3 grip,inout float yaw,inout float pitch0,vec4 q,vec2 shelter) {
+	grip+=vec3(-.072*q.x-.043*q.y,-.042*q.x+.016*q.y,-.026*q.x+.017*q.w);
+	yaw+=.103*q.z-.118*q.x;
+	// Keep a long barrel across the chest in the trench. Let the
+	// unobstructed part of the lift lead the stock, not drag it up.
+	float low=shelter.y*max(q.x,q.y);
+	grip.y+=shelter.y*(.124*q.x+.018*q.y);
+	pitch0=mix(pitch0-.106*q.x,max(-.115,pitch0),low);
+	return shelter.x*(1.-.94*q.y*shelter.y);
+}
 // Decode the firing line once. Body, weapon and hands all use the
 // same tick, including a flash between two interpolation samples.
 vec4 bore_line(sampler2D poses,int row,out vec4 tip) {

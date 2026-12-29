@@ -1235,11 +1235,17 @@ func follow(u,m,index):
 		elif m.decision.action==Orders.Action.OBSERVE and m.decision.squad==u.id:
 			m.face=u.facing+m.decision.sector
 		else:m.face=Response.observe(u,m,index,tick)
+	m.parapet.scan_yaw=.0
 	# Search from a stable post. A sweep must not turn a runner, break a
 	# burst or interrupt the last few frames of a shouldered follow-through.
 	if not moving and not working and not evading and not carrying and not planted and not m.tracking_step and not m.parapet.sliding and not m.aim_at.is_finite() and tick>=m.shoulder_until:
 		var check_sector=m.sense.sweep(self,u,m)
-		if is_finite(check_sector):m.face=check_sector
+		if is_finite(check_sector):
+			if m.settled and m.barrier:
+				# Small searches turn the head above a fixed knee, not
+				# the feet and the rifle with every change of direction.
+				m.parapet.scan_yaw=clampf(angle_difference(m.face,check_sector),-.53,.53)
+			else:m.face=check_sector
 	# A correction to the feet does not redirect the gun or the gaze to
 	# the path tangent. Leave the route, step and firing checks untouched.
 	var following=m.lift>.67 and m.action.keep_line(self,u,m)
@@ -1519,6 +1525,7 @@ func step():
 				m.old_change=m.change
 				m.change=move_toward(m.change,1. if m.refilling and Gear.can_refill(m,tick) else .0,.28)
 				m.action.sample(self,u,m,j)
+				m.parapet.sample(self,u,m)
 			if land.has("relief"):
 				m.old_sight_pitch=m.sight_pitch
 				var target=m.aim_at

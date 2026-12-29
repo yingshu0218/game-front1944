@@ -3,7 +3,7 @@ extends Node3D
 const Gear=preload("res://src/gear.gd")
 const Carry=preload("res://src/weapon_carry.gd")
 const Landing=preload("res://src/shot_landing.gd")
-const ROW_BYTES=132
+const ROW_BYTES=136
 const Body=preload("res://src/ragdoll.gd")
 const BODY_STRIDE=Body.COUNT*4
 var bones=PackedFloat32Array()
@@ -426,6 +426,7 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 			var w=shade*ROW_BYTES
 			pixels[w+124]=127+roundi(390.*lerpf(m.old_sight_pitch,m.sight_pitch,alpha))
 			m.action.write(pixels,w,m,alpha)
+			m.parapet.write(pixels,w,alpha)
 			write_lip(pixels,w+108,sim,m,p,angle,w+116)
 			var shift=m.previous_transfer.lerp(m.stance_transfer,alpha)
 			# During the last running step the stance clock has not started

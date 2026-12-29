@@ -13,7 +13,7 @@ static func guarding(u)->bool:
 static func watch_front(s,u,m)->Vector2:
 	if m.rival_pos.is_finite():return m.rival_pos
 	if u.alive==1 and u.link.other.is_finite() and m.at.distance_squared_to(u.link.other)<=s.Coordination.RELEASE**2:
-		if s.Mind.in_view(m,m.at,u.link.other) and s.sight.clear(m.at,u.link.other):return u.link.other
+		if s.Mind.can_look(s,m,m.at,u.link.other) and s.sight.clear(m.at,u.link.other):return u.link.other
 	return m.mind.bearing(m,s.tick)
 
 # A far crossing contact alone should not draw a sentry away from
