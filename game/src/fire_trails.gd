@@ -20,6 +20,7 @@ class Round:
 	var audible:bool
 
 var active:Array[Round]=[]
+var brass=preload("res://src/brass.gd").new()
 var traces:MultiMesh
 var clouds:MultiMesh
 var breeze=Vector2(.76,-.32)
@@ -66,8 +67,10 @@ func _ready():
 	scars=batch(quad,dust,LIMIT*2)
 	marks=batch(quad,dust,256)
 	drops=batch(quad,dust,384)
+	brass.build(self)
 
 func reset():
+	brass.reset()
 	active.clear()
 	next_scar=0
 	next_mark=0
@@ -207,7 +210,7 @@ func bleed(m,tick:int,step:float):
 	trail[1]=tick
 	trail[2]=tick+(2 if prone else 3+int(4.*key))
 
-func remember(e,audible:bool):
+func remember(e,audible:bool,model=null):
 	var round0=Round.new()
 	round0.path=e[12]
 	round0.born=e[6]*.1-round0.path.lead
@@ -218,6 +221,7 @@ func remember(e,audible:bool):
 	round0.audible=audible
 	if active.size()>=LIMIT:active.pop_front()
 	active.append(round0)
+	if model!=null:brass.shot(e,round0.born,model)
 
 func draw(mm:MultiMesh,at:Vector3,basis:Basis,cue:Color):
 	var n=mm.visible_instance_count
@@ -407,12 +411,14 @@ func impact(view,path:Landing.Flight,age:float,seed0:float):
 		chips.visible_instance_count=k+1
 
 func sync(view,clock:float):
+	brass.sync(view,clock,site)
 	traces.visible_instance_count=0
 	chips.visible_instance_count=0
 	clouds.visible_instance_count=0
 	dust.set_shader_parameter("clock",clock)
 	dust.set_shader_parameter("winter",view.season.winter)
-	var focus=view.point(view.focus,1.)
+	var focus=view.point(view.focus,site.ground(view.focus)+1.)
+	var ear=view.listener() if view.has_method("listener") else focus
 	var radius=maxf(view.zoom*1.32,10.)
 	for i in range(active.size()-1,-1,-1):
 		var r=active[i]
@@ -429,14 +435,16 @@ func sync(view,clock:float):
 				var smoke=path.muzzle+path.muzzle.direction_to(path.end)*(.12+1.17*age)+Vector3.UP*age*.66+Vector3(breeze.x,0.,breeze.y)*age*.56
 				cloud(path,smoke,.21+age*1.48,.19+age*1.34,3,age/.73,float(path.seed_value&63)/63.)
 		if elapsed<.052:trace(view,path,age)
-		if not r.passed and r.audible and view.zoom<42. and path.muzzle.distance_squared_to(focus)>16.:
-			var nearest=Geometry3D.get_closest_point_to_segment(focus,path.muzzle,path.end)
-			var along=path.muzzle.distance_to(nearest)/maxf(.001,path.muzzle.distance_to(path.end))
+		if not r.passed and r.audible and view.zoom<42. and path.muzzle.distance_squared_to(ear)>16.:
+			# The flight can bend above a ridge or fall steeply behind
+			# the aim point. Distance to the endpoint chord is insufficient.
+			var along=path.closest_time(ear)
 			if age>=path.duration*along:
 				r.passed=true
 				var near=path.at(along)
-				if near.distance_squared_to(focus)<6.25 and near.distance_squared_to(path.end)>1.:
-					passing.emit(view,clock,path,near)
+				if near.distance_squared_to(ear)<6.25 and near.distance_squared_to(path.end)>1.:
+					if not view.has_method("audible_pass") or view.audible_pass(ear,near):
+						passing.emit(view,clock,path,near)
 		if elapsed<.0:continue
 		var seed0=float(path.seed_value&1023)/1023.
 		if not r.struck:

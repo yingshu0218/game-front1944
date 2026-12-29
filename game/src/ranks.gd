@@ -3,7 +3,7 @@ extends Node3D
 const Gear=preload("res://src/gear.gd")
 const Carry=preload("res://src/weapon_carry.gd")
 const Landing=preload("res://src/shot_landing.gd")
-const ROW_BYTES=140
+const ROW_BYTES=144
 const Body=preload("res://src/ragdoll.gd")
 const BODY_STRIDE=Body.COUNT*4
 var bones=PackedFloat32Array()
@@ -541,6 +541,7 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 			sim.Injury.write_strike(pixels,w,m,pose_time,down)
 			sim.Injury.write_wound(pixels,w,m,pose_time)
 			Response.write(pixels,w,m,alpha)
+			m.lookout.write(pixels,w+140,alpha)
 			if m.body!=null:
 				write_body(shade,m,p,angle,data[j+7],width,data[j+5],alpha,pose_time,pull)
 				body_changed=true

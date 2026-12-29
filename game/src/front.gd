@@ -543,14 +543,19 @@ func portrait_height(pose,member):
 
 # Same interpolation and posture as the close camera, including the
 # shoulder sliding out from cover and the floor of a fighting bay.
-func helmet(member):
+func head_location(member)->Vector3:
 	var at=member.visible_at(saved_alpha)
 	var shape=member.action.pose(member,saved_alpha)
 	var head=portrait_height(shape,member)
 	var lean=lerpf(member.was_peek,member.peek,saved_alpha)
 	var offset=Vector2(head.x,.29*lean).rotated(member.visible_heading(saved_alpha))
-	var y=head.y+model.site.ground(at)+lerpf(member.was_arc.y,member.arc.y,saved_alpha)+.335
-	return project(at+offset,y)
+	var y=head.y+model.site.ground(at)+lerpf(member.was_arc.y,member.arc.y,saved_alpha)
+	var dip=member.lookout.old.lerp(member.lookout.pose,saved_alpha).z
+	return point(at+offset,y-.092*dip)
+
+func helmet(member):
+	var head=head_location(member)
+	return project(Vector2(head.x,head.z),head.y+.335)
 
 func set_view(dt,paused_view=false):
 	if menu:
@@ -677,6 +682,16 @@ func set_view(dt,paused_view=false):
 		if paused_view and (blasts.impulses or model.air.plumes or model.air.trails):
 			bursts.fire.sync(self,battle_time)
 			sync_blasts(saved_alpha)
+
+# The framing point may be ahead of the feet, especially in the
+# shoulder lens. Keep the listener with the helmet during that pan.
+func listener()->Vector3:
+	if not model:return point(focus,1.)
+	if not actor or zoom>=16.:return point(focus,model.site.ground(focus)+1.)
+	return head_location(actor)
+
+func audible_pass(ear:Vector3,near:Vector3)->bool:
+	return not model or model.sight.clear(Vector2(ear.x,ear.z),Vector2(near.x,near.z))
 
 func pose_for_camera():
 	return lerpf(actor.previous_pose.y,actor.motion.y,saved_alpha) if actor else .0

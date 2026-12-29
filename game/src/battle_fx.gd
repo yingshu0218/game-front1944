@@ -69,7 +69,7 @@ func reset():
 
 func remember(view,event,audible=true):
 	if event[0]=="shot" and event.size()>12:
-		fire.remember(event,audible)
+		fire.remember(event,audible,view.model)
 		return
 	var vehicle=event[0]=="vehicle_shot"
 	var main=vehicle and event.size()>7 and event[7]=="main"

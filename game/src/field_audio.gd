@@ -299,10 +299,13 @@ func armor_mix(view,e):
 # A single close impact cannot silence all passing rounds in the same tick.
 func flyby(view,clock,path,near):
 	if clock-last_pass<.15:return
-	var axis=(Vector2(near.x,near.z)-view.focus).rotated(view.yaw)
+	var ear=view.listener() if view.has_method("listener") else view.point(view.focus,1.)
+	var axis=Vector2(near.x-ear.x,near.z-ear.z).rotated(view.yaw)
 	var lateral=Vector2(path.end.x-path.muzzle.x,path.end.z-path.muzzle.z).rotated(view.yaw).normalized().x
-	var pan=clampf(axis.x*.51+lateral*.48,-1.,1.)
-	emit(false,PASSES[path.seed_value&1],-10.8-axis.length()*2.,.92+.027*(path.seed_value%8),pan)
+	var pan=clampf(axis.x*.78+lateral*.32,-1.,1.)
+	var gap=near.distance_to(ear)
+	var gain=-10.8-7.5*smoothstep(.15,2.5,gap)
+	emit(false,PASSES[path.seed_value&1],gain,.92+.027*(path.seed_value%8),pan)
 	last_pass=clock
 
 func strike(view,clock,path):

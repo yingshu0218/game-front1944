@@ -29,6 +29,25 @@ class Flight:
 	var visual_offset=Vector3.ZERO
 	func visible_at(t:float)->Vector3:
 		return at(t)+visual_offset*t
+	# Closest time on the three actual flight segments. The chord
+	# between the endpoints can pass underneath the visible round.
+	func closest_time(listener:Vector3)->float:
+		var best=INF
+		var time=.0
+		var p=muzzle
+		var start=.0
+		for i in 3:
+			var q=rise if i==0 else (shoulder if i==1 else end)
+			var stop=up_to if i==0 else (split if i==1 else 1.)
+			var leg=q-p
+			var fraction=clampf((listener-p).dot(leg)/maxf(leg.length_squared(),.000001),.0,1.)
+			var d=listener.distance_squared_to(p+leg*fraction)
+			if d<best:
+				best=d
+				time=lerpf(start,stop,fraction)
+			p=q
+			start=stop
+		return time
 	func at(t:float)->Vector3:
 		if t<=up_to:return muzzle.lerp(rise,t/maxf(.00001,up_to))
 		if t<=split:return rise.lerp(shoulder,(t-up_to)/maxf(.00001,split-up_to))

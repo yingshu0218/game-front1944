@@ -209,6 +209,13 @@ func render_events(audible=true):
 			elif event[0] in ["breach","blast","bounce","impact","drop","aid","cloth"] and not f.vision.visible_at(s,event[1]):continue
 		if event[0]=="shot":
 			f.bursts.remember(f,event,audible and sound)
+		elif event[0] in ["cycle","reload"]:
+			var cases=f.bursts.fire.brass
+			if cases.waiting.has(event[2]):
+				var subject=s.contact_system.actors.get(event[2])
+				var owner=s.contact_system.owners.get(event[2])
+				var visible=subject and owner and f.vision.sees(owner.team,subject) and f.vision.visible_at(s,event[1],subject)
+				cases.action(event,s,visible)
 		elif event[0] in ["vehicle_shot","tank_bloom","breach"]:
 			f.support_view.event(f,event)
 		elif event[0]=="blast":

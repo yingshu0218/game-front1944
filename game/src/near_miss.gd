@@ -21,6 +21,8 @@ func collect(s,first:int):
 		var e=s.events[i]
 		if e.size()<12 or e[0] not in ["shot","vehicle_shot"] or not e[11] is Vector4:continue
 		var hit:Vector4=e[11]
+		if e[0]=="shot" and e.size()>12 and e[12] is Landing.Flight:
+			s.Lookout.hear_round(s,e)
 		if hit.w==Landing.ACTOR:continue
 		var b=Vector2(hit.x,hit.z)
 		var a:Vector2=e[1]

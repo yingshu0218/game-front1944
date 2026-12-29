@@ -1,4 +1,5 @@
 extends RefCounted
+const Lookout=preload("res://src/lookout.gd")
 const Reflex=preload("res://src/near_miss.gd")
 const Suppression=preload("res://src/suppression.gd")
 var reflex=Reflex.new()
@@ -76,6 +77,7 @@ class Trooper:
 	var decision=Orders.Decision.new()
 	var sense=Tactics.new()
 	var mind=Mind.new()
+	var lookout=Lookout.new()
 	var movement=preload("res://src/individual_move.gd").new()
 	var turn=preload("res://src/corner_approach.gd").new()
 	var action=ShotPose.new()
@@ -1546,6 +1548,7 @@ func step():
 				m.change=move_toward(m.change,1. if m.refilling and Gear.can_refill(m,tick) else .0,.28)
 				m.action.sample(self,u,m,j)
 				m.parapet.sample(self,u,m)
+				m.lookout.step(self,u,m)
 			if land.has("relief"):
 				m.old_sight_pitch=m.sight_pitch
 				var target=m.aim_at

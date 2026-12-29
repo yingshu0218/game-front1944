@@ -7,6 +7,7 @@ render_mode cull_disabled, specular_schlick_ggx;
 #include "res://src/weapon_carry.gdshaderinc"
 #include "res://src/handling.gdshaderinc"
 #include "res://src/neck.gdshaderinc"
+#include "res://src/lookout.gdshaderinc"
 #include "res://src/ragdoll.gdshaderinc"
 uniform float winter=0.;
 uniform vec3 weather=vec3(1.,0.,0.);
@@ -554,6 +555,8 @@ void vertex(){
 	vec4 caution=cover_response(pose_palette,row,(1.-unavailable)*(1.-prone)*(1.-handling),ready);
 	vec4 traverse=lateral_step(pose_palette,row,(1.-unavailable)*(1.-prone)*(1.-handling));
 	transfer_load(hip,tilt_body,traverse,caution.x);
+	vec4 glance_pose=personal_watch(pose_palette,row,down,jump,throwing,handling,aim);
+	watch_shoulders(torso_angle,yaw,tilt_body,glance_pose,prone);
 	cover_shoulders(torso_angle,yaw,tilt_body,caution);
 	mount_chest(torso_angle,yaw,mount,resting,prone,on_side,seed,top);
 	float shoulder_turn=yaw*spine_alignment(align_body,prone,down,work,jump);
@@ -738,6 +741,7 @@ void vertex(){
 		// The eyes lead the change of direction. A glance has a hold between
 		// the outward and return movements. The pack stays with the torso.
 		float glance=smoothstep(.52,.96,sin(.946*t))*tanh(7.*cos(.51*t));
+		glance*=1.-smoothstep(.0,.18,abs(glance_pose.x)+abs(glance_pose.y)+glance_pose.z);
 		float look=(.32*calm*glance+.26*swivel+.021*speed*cos(phase)+stress*.071*sin(t*2.94))*(1.-attention.a);
 		look+=head_turn*.82*upright-.285*tuck;
 		look+=.56*wave+.245*strap;
@@ -786,6 +790,8 @@ void vertex(){
 		look+=.81*caution.z+.07*caution.w;
 		level+=.083*caution.y-.18*caution.x;
 		attentive*=1.-max(max(caution.x,caution.y),min(1.,abs(caution.z)*2.));
+		look+=watch_turn(glance_pose,prone);
+		level+=watch_pitch(glance_pose,prone);
 		mat3 neck=twist(look)*pitch(level)*roll(-.168*edge_roll+.037*calm*sin(.74*t)+.039*reply-.066*tuck-.48*tilt_body+.028*attentive+.11*down*falling_side);
 		if(!upper){
 			p-=base;

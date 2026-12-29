@@ -7,6 +7,7 @@ render_mode cull_disabled, specular_disabled;
 #include "res://src/weapon_carry.gdshaderinc"
 #include "res://src/handling.gdshaderinc"
 #include "res://src/neck.gdshaderinc"
+#include "res://src/lookout.gdshaderinc"
 #include "res://src/ragdoll.gdshaderinc"
 // Only used when even the full projected character is a few pixels high.
 // This shares the exact meshes, instance indices and pose clock of the
@@ -248,6 +249,8 @@ void vertex(){
 	vec4 caution=cover_response(pose_palette,row,(1.-unavailable)*(1.-ground)*(1.-handling),hand.x);
 	vec4 traverse=lateral_step(pose_palette,row,(1.-unavailable)*(1.-ground)*(1.-handling));
 	transfer_load(hip,roll,traverse,caution.x);
+	vec4 glance_pose=personal_watch(pose_palette,row,fall,jump,throwing,handling,hand.x);
+	watch_shoulders(bow,turn,roll,glance_pose,ground);
 	cover_shoulders(bow,turn,roll,caution);
 	mount_chest(bow,turn,mount,other.x,ground,sideways,style,top);
 	float cs=cos(roll),sn=sin(roll);
@@ -346,6 +349,7 @@ void vertex(){
 			n=chest*n;
 		}else if((part>5.5 && part<6.5) || upper){
 			mat3 look=spin(.215*study+.139*decel.z+.094*decel.w)*lean(limp_run*neck_lag(hand.z)+bow*mix(.19,1.,fall)-shield_head*mix(.36,.58,ground)-.321*abs(study));
+			look=spin(watch_turn(glance_pose,ground))*look*lean(watch_pitch(glance_pose,ground));
 			look=spin(.81*caution.z+.07*caution.w)*look*lean(.083*caution.y-.18*caution.x);
 			vec3 neck=chest*NECK_REST;
 			vec3 cheek=chest*vec3(.0,.516,.193)+vec3(.086,.074,-.161+.014*style);
