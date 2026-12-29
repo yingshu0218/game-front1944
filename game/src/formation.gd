@@ -96,7 +96,7 @@ static func layout(s,u):
 
 static func apply(s,team,ids,operation,point=Vector2.INF,defending=false):
 	if check(s,team,ids,operation)!="":return []
-	if point!=Vector2.INF and (not point.is_finite() or absf(point.x)>s.HALF.x or absf(point.y)>s.HALF.y):return []
+	if point!=Vector2.INF and (not point.is_finite() or not s.Bounds.inside(point)):return []
 	var parties=[]
 	var everyone=[]
 	var owners=s.contact_system.owners

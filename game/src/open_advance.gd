@@ -6,7 +6,7 @@ const FRONT=54.
 const OPEN_RUN=44.
 var trees=PackedVector2Array()
 var candidates=PackedInt32Array()
-var indexed=false
+var surveyed=Vector2.INF
 var next_check=0
 var legs={}
 var posts={}
@@ -22,7 +22,8 @@ func claimed(m)->bool:
 	return m.seat>=0 and posts.get(m.identity,-1)==m.seat
 
 func index(s,u):
-	indexed=true
+	surveyed=u.pos
+	candidates.clear()
 	var b=s.behavior
 	var axis=u.pos.direction_to(u.mission.center)
 	for i in b.spots.size():
@@ -82,7 +83,7 @@ func dispatch(s,u):
 	if u.mission.catch_up or u.link.breach or u.link.blocked:return
 	if u.link.gap<=s.Coordination.HOLD or s.tick<next_check:return
 	if u.pos.distance_to(u.mission.center)<s.Coordination.HOLD:return
-	if not indexed:index(s,u)
+	if u.pos.distance_squared_to(surveyed)>16.**2:index(s,u)
 	var forward=u.pos.direction_to(u.mission.center)
 	var available=[]
 	var capacity=clampi(u.alive/3,1,3 if u.link.hold else 4)

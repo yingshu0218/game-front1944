@@ -87,7 +87,7 @@ static func sample(s,origin:Vector2,focus:Vector2,score:float,draw:float,key:int
 	var span=1.
 	for axis in 2:
 		if absf(leg[axis])>.00001:
-			span=minf(span,(signf(leg[axis])*s.HALF[axis]-origin[axis])/leg[axis])
+			span=minf(span,(s.Bounds.edge(axis,leg[axis])-origin[axis])/leg[axis])
 	point=origin+leg*maxf(.0,span)
 	# A height-aware sweep resolves all the real obstructions on a bluff.
 	# A 2D footprint would prematurely end a round above a stranded boat.
@@ -185,7 +185,7 @@ static func carry_miss(s,f,aim:Vector2,level:float):
 	var span=7.+float((f.seed_value>>12)&127)*.064
 	for i in 2:
 		if absf(travel[i])>.0001:
-			span=minf(span,(signf(travel[i])*s.HALF[i]-pass_by[i])/travel[i])
+			span=minf(span,(s.Bounds.edge(i,travel[i])-pass_by[i])/travel[i])
 	if span<=.1:return
 	var behind=pass_by+travel*span
 	var height=level+s.site.ground(aim)+float((f.seed_value>>5)&255)*.0018-.21

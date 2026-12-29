@@ -30,7 +30,7 @@ func run():
 	# the independent decisions or commander calls on the first step.
 	assert(game.s.opening and game.unit().mission!=null)
 	game.step_once()
-	assert(not game.s.opening and game.s.attack_tick==1)
+	assert(game.s.opening and game.s.attack_tick==0)
 	for u in game.s.units:
 		for m in u.people:assert(m.decision.action!=game.s.Orders.Action.FREE)
 	for n in 11:game._process(.1)

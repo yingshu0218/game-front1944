@@ -53,10 +53,20 @@ const PATHS=[
 # Only immutable map geometry is shared between games. Occupancy is local.
 const Holes=preload("res://src/shellholes.gd")
 const RIM=Holes.RIM
-static var bowls=Holes.new(CRATERS)
+# A scattered artillery fall across the western clearing.
+const OUTER=[
+	Vector3(-271,-26,3.45),Vector3(-276,-18,2.25),Vector3(-264,-21,2.),
+	Vector3(-274,5,3.4),Vector3(-267,11,1.55),Vector3(-275,25,2.9),
+	Vector3(-251,-9,3.5),Vector3(-242,12,2.7),Vector3(-248,27,2.4),
+	Vector3(-233,-24,3.7),Vector3(-227,-29,2.2),Vector3(-236,3,2.9),
+	Vector3(-199,-22,3.05),Vector3(-196,-28,2.4),Vector3(-202,5,3.4),
+	Vector3(-193,12,2.5),Vector3(-203,19,3.2),Vector3(-197,26,2.4),
+	Vector3(-173,-14,3.6),Vector3(-179,-6,2.4),Vector3(-169,13,2.6),
+	Vector3(-162,31,3.),Vector3(-146,1,2.7),Vector3(-137,-20,2.4)]
+static var bowls=Holes.new(CRATERS+OUTER)
 
 static func ground(p:Vector2)->float:
-	if p.x< -81. or p.x>22. or absf(p.y)>49.:return .0
+	if p.x< -281. or p.x>22. or absf(p.y)>49.:return .0
 	if p.x>=-62. and p.x<=14.1:
 		var trench=Works.height_at(p,SECTIONS)
 		if trench<.0:return trench

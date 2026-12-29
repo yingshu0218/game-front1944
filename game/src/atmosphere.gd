@@ -36,7 +36,7 @@ func _ready():
 	drops.transform_format=MultiMesh.TRANSFORM_3D
 	drops.use_custom_data=true
 	drops.instance_count=2700
-	drops.custom_aabb=AABB(Vector3(-330,-64,-330),Vector3(660,128,660))
+	drops.custom_aabb=AABB(Vector3(-386,-64,-330),Vector3(716,128,660))
 	for j in drops.instance_count:
 		drops.set_instance_transform(j,Transform3D.IDENTITY)
 		drops.set_instance_custom_data(j,Color(rng.randf(),rng.randf(),rng.randf(),rng.randf()))

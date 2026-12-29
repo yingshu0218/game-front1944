@@ -293,8 +293,8 @@ func dunes():
 				var tip=root+Vector3(rng.randf_range(.035,.205),rng.randf_range(.129,.424),rng.randf_range(-.13,.13))
 				triangle(root-d,root+d,tip,tint*rng.randf_range(.64,1.02))
 	for i in 820:
-		var p=Vector2(rng.randf_range(-110.,-29.),rng.randf_range(-57.,57.))
-		if i%2:p.x=-98.+4.7*sin(.153*p.y)+rng.randfn(.0,1.16)
+		var p=Vector2(rng.randf_range(Beach.SEA_LIMIT+14.,-29.),rng.randf_range(-57.,57.))
+		if i%2:p.x=Beach.SEA_LIMIT+26.+4.7*sin(.153*p.y)+rng.randfn(.0,1.16)
 		p.x+=Beach.inlet(p.y)*(1.-smoothstep(-96.,-30.,p.x))
 		var at=Vector3(p.x,Beach.ground(p),p.y)
 		var width=rng.randf_range(.027,.14)
@@ -331,8 +331,8 @@ func populate(parent,s):
 		craft(Vector3(row[0],0,row[1]),row[2],row[3],-Beach.YAW[i],true)
 	for i in 3:
 		var z=Beach.BOAT_LANES[i]
-		craft(Vector3(-131.5-i*.41+Beach.inlet(z),0,z),12.9,4.25,[.09,-.12,.16][i],false)
-	for row in Beach.CRATERS:
+		craft(Vector3(Beach.SEA_LIMIT-7.5-i*.41+Beach.inlet(z),0,z),12.9,4.25,[.09,-.12,.16][i],false)
+	for row in Beach.CRATERS+Beach.OUTER:
 		var c=Vector2(row.x,row.y)
 		brush(c,c,row.z*1.38,Color(.67,.51,.84,1.))
 		for j in 22:

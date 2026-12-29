@@ -51,7 +51,8 @@ func ambush():
 
 func battle(map_id:int):
 	var s=Sim.new(map_id)
-	s.start(194407,Sim.Opening.DISTANCE,true)
+	# This fixture starts in contact to exercise the first response to live fire.
+	s.start(194407,.0,true)
 	var stations=s.support.posts
 	for team in 2:
 		var axis=Vector2.from_angle(s.groups[team][0].facing)
@@ -60,7 +61,7 @@ func battle(map_id:int):
 		var rear=INF
 		for u in s.groups[team]:
 			if u.kind!=Sim.Roster.INF:continue
-			var p=s.site.ATTACK[u.lane] if team==0 else u.pos
+			var p=u.pos
 			left=minf(left,p.dot(axis.orthogonal()))
 			right=maxf(right,p.dot(axis.orthogonal()))
 			rear=minf(rear,p.dot(axis))

@@ -23,7 +23,7 @@ func _ready():
 	var mesh=builder.commit()
 	var field=MultiMesh.new()
 	field.transform_format=MultiMesh.TRANSFORM_3D
-	field.custom_aabb=AABB(Vector3(-207.,-2.,-176.),Vector3(414.,5.,352.))
+	field.custom_aabb=AABB(Vector3(-386,-2.,-176.),Vector3(593,5.,352.))
 	field.mesh=mesh
 	field.instance_count=5550
 	for i in field.instance_count:
@@ -48,7 +48,9 @@ void vertex(){
 	vec2 origin=MODEL_MATRIX[3].xz;
 	vec2 diff=mod(origin-center+16.,32.)-16.;
 	vec2 samplePoint=center+diff;
-	vec3 color=textureLod(earth,samplePoint/432.+.5,.0).rgb;
+	vec2 uv=samplePoint/432.+.5;
+	if(on_ridge)uv.x=(uv.x+.5)/1.5;
+	vec3 color=textureLod(earth,uv,.0).rgb;
 	float dirt=smoothstep(.03,.111,color.r-color.g);
 	if(on_ridge){
 		dirt=max(color.r,color.g);

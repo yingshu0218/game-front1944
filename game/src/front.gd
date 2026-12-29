@@ -152,6 +152,7 @@ func select_terrain(s):
 	soil.mesh=[village_ground,ridge_ground,coast_ground][s.scenario]
 	soil_mat.set_shader_parameter("ground_data",[preload("res://assets/ground_data.png"),ridge_data,coast_data][s.scenario])
 	soil_mat.set_shader_parameter("on_ridge",field_battle or on_coast)
+	soil_mat.set_shader_parameter("surf_limit",Model.Coast.SEA_LIMIT)
 	soil_mat.set_shader_parameter("coast",on_coast)
 	meadow.shader.set_shader_parameter("on_ridge",field_battle)
 	meadow.shader.set_shader_parameter("earth",ridge_data if field_battle else preload("res://assets/earth.jpg"))
@@ -447,7 +448,7 @@ func scroll_zoom(direction:int,factor:float,fine:bool,now:int):
 	# The head and foot lenses start inside the normal near limit. Keep
 	# their framing while nudging the wheel and blend back on the way out.
 	var nearest=.78 if lens and actor else minf(target_zoom,2.75)
-	var furthest=maxf(146. if model.scenario==Model.COAST else 116.,186./get_viewport().get_visible_rect().size.aspect())
+	var furthest=maxf(146. if model.scenario==Model.COAST else 116.,380./get_viewport().get_visible_rect().size.aspect())
 	var ratio=1.015 if fine else 1.06
 	target_zoom=clampf(target_zoom*pow(ratio,direction*amount),nearest,furthest)
 	if lens and target_zoom>=3.8:lens=0
@@ -591,7 +592,7 @@ func set_view(dt,paused_view=false):
 			env.fog_depth_end=lerpf(340.,204.,cinematic)
 		focus+=direct.rotated(-yaw)*dt*zoom*.88
 		var flank=82. if model.scenario==Model.COAST else 48.
-		focus=focus.clamp(Vector2(-Model.HALF.x+2.,-flank),Vector2(100,flank))
+		focus=focus.clamp(Vector2(Model.Bounds.LOW.x+2.,-flank),Vector2(100,flank))
 	if zoom<21. or closeup:
 		closeup=zoom<21. and not (menu and coast.visible)
 		for mat in cutaways:

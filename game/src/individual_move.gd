@@ -21,6 +21,12 @@ func pace(s,u,m,goal:Vector2,committed:bool,speed:float)->float:
 	if not attacking and not seeking and not committed:return speed
 	var gap=m.at.distance_squared_to(goal)
 	var warned=m.notice_until>s.tick or m.rival>=0 or m.mind.aware(m,s.tick)
+	if attacking and u.mission.approach and not committed and not warned and not seeking and not s.Default.engaged(s,u):
+		# Continue a low jog behind the first men. Sprint independently
+		# when there is a vacant cover slot or a long gap to recover.
+		if gap<10.**2:
+			gait=LOW_STEP
+			return minf(speed,(2.85+.42*m.decision.initiative)*m.stamina)
 	var exposed=committed or m.evade==s.Reflex.SEEK
 	if not exposed and gap>2.25 and (warned or attacking):
 		# With no sighting, use the axis of the order, never enemy coordinates.

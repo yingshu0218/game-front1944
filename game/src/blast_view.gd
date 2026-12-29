@@ -49,7 +49,7 @@ func layer(shader:Shader,count:int,priority:int)->MultiMesh:
 	batch.use_custom_data=true
 	batch.instance_count=count
 	batch.visible_instance_count=0
-	batch.custom_aabb=AABB(Vector3(-200,-20,-135),Vector3(400,90,270))
+	batch.custom_aabb=AABB(Vector3(-386,-20,-135),Vector3(586,90,270))
 	var node=MultiMeshInstance3D.new()
 	node.multimesh=batch
 	node.material_override=material

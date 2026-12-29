@@ -2,8 +2,9 @@ extends RefCounted
 ## The presentation receives confirmed contacts. The AI never reads a team
 ## texture, a spectator selection, or the other team's explored ground.
 const Mind=preload("res://src/field_mind.gd")
-const OFFSET=Vector2(144.,108.)
-const SIZE=Vector2i(288,216)
+const Bounds=preload("res://src/field_bounds.gd")
+const OFFSET=-Bounds.LOW
+const SIZE=Bounds.SIZE
 const REMEMBERED=Color(.43,.43,.43)
 const RECT=Rect2i(Vector2i.ZERO,SIZE)
 var active:=false
@@ -38,8 +39,8 @@ class View:
 	var seen:=-1
 
 class ArmySight:
-	var history=Image.create_empty(288,216,false,Image.FORMAT_L8)
-	var current=Image.create_empty(288,216,false,Image.FORMAT_L8)
+	var history=Image.create_empty(SIZE.x,SIZE.y,false,Image.FORMAT_L8)
+	var current=Image.create_empty(SIZE.x,SIZE.y,false,Image.FORMAT_L8)
 	var views:={}
 	var refresh:=-1
 

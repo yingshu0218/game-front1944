@@ -11,8 +11,8 @@ var rng=RandomNumberGenerator.new()
 # Subdivide the plane only at the lip and base of the cuttings. Texture
 # coordinates remain those of the original 432 m plane, including the road.
 static func terrain(site=Site):
-	var xs=[-216.,216.]
-	var zs=[-216.,216.]
+	var xs=[-520.,-216.,216.]
+	var zs=[-312.,312.]
 	for r in site.SECTIONS:
 		if r.w<=0.:continue
 		var rect=Site.cut(r)
@@ -36,6 +36,13 @@ static func terrain(site=Site):
 			if not xs.has(i*.5):xs.append(i*.5)
 		for i in range(-98,99):
 			if not zs.has(i*.5):zs.append(i*.5)
+	# Sample only the crater footprints on the extended western plain.
+	if site==preload("res://src/coast.gd") or site==preload("res://src/ridgeline.gd"):
+		for row in site.OUTER:
+			var edge=ceili(row.z*2.4)
+			for i in range(-edge,edge+1):
+				if not xs.has(row.x+i*.5):xs.append(row.x+i*.5)
+				if not zs.has(row.y+i*.5):zs.append(row.y+i*.5)
 	xs.sort()
 	zs.sort()
 	var st=SurfaceTool.new()

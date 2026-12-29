@@ -25,7 +25,7 @@ func _ready():
 	mist.use_colors=true
 	mist.instance_count=LIMIT
 	mist.visible_instance_count=0
-	mist.custom_aabb=AABB(Vector3(-200,-20,-135),Vector3(400,90,270))
+	mist.custom_aabb=AABB(Vector3(-386,-20,-135),Vector3(586,90,270))
 	var batch=MultiMeshInstance3D.new()
 	batch.multimesh=mist
 	batch.material_override=material

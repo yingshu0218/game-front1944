@@ -37,7 +37,7 @@ func _ready():
 	batch.use_custom_data=true
 	batch.instance_count=COUNT+640
 	batch.visible_instance_count=0
-	batch.custom_aabb=AABB(Vector3(-154.,-2.,-120.),Vector3(310.,8.,241.))
+	batch.custom_aabb=AABB(Vector3(-386,-2.,-120.),Vector3(542,8.,241.))
 	node.multimesh=batch
 	node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	material.shader=preload("res://src/traces.gdshader")

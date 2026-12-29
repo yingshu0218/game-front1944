@@ -133,9 +133,9 @@ func heavy_contact():
 	assert(not s.opening.detected(s))
 	print("Defensive crew and armor optics, no rear-team trigger PASS")
 
-func opening(scenario:int,seed_value:int):
+func opening(scenario:int,seed_value:int,reinforced:bool):
 	var s=Sim.new(scenario)
-	s.start(seed_value,Sim.Opening.DISTANCE,true)
+	s.start(seed_value,Sim.Opening.DISTANCE,reinforced)
 	if scenario==Sim.RIDGE:
 		var forest=preload("res://src/ridge_mesh.gd").new()
 		forest.build(s).free()
@@ -144,7 +144,7 @@ func opening(scenario:int,seed_value:int):
 	var defenders=s.groups[1].slice(0,s.squad_count(1))
 	var start={}
 	for u in attackers:
-		assert(is_equal_approx(s.site.ATTACK[u.lane].x-u.pos.x,28.))
+		assert(s.site.ATTACK[u.lane].x-u.pos.x>=Sim.Opening.DISTANCE)
 		assert(u.mission and u.mission.center==s.POSTS[0] and not u.path.is_empty())
 		for m in u.people:
 			assert(s.valid(m.at))
@@ -152,7 +152,26 @@ func opening(scenario:int,seed_value:int):
 	for u in defenders:
 		for m in u.people:assert(m.settled and m.seat>=0 and s.behavior.taken.has(m.seat))
 	assert(s.medics(0).kind==Org.AID and s.medics(0).mission==null)
-	assert(s.opening and s.opening.detected(s))
+	assert(s.opening and not s.opening.detected(s))
+	var limit=s.opening.western_limit(s)
+	var line=limit-Sim.Opening.DISTANCE
+	var posts={}
+	for u in s.units:
+		if u.team!=Org.US:continue
+		for m in u.people:
+			assert(s.valid(m.at) and s.world(s.cell(m.at)).distance_to(m.at)<1.42)
+			assert(m.at.x<=line)
+			for guard in defenders:
+				for target in guard.people:
+					assert(m.at.distance_to(target.at)>Gear.REACH[target.kit])
+	if reinforced:
+		for c in s.support.posts:
+			if c.team==Org.US:
+				assert(c.at.x<line and c.unit.packing and not c.unit.path.is_empty())
+				posts[c]=c.at
+		for v in s.support.armor:
+			if v.team==Org.US:assert(v.at.x<line and s.valid(v.at))
+		assert(posts.size()==2)
 	var first=-1
 	var first_rest=-1
 	var runners={}
@@ -161,13 +180,20 @@ func opening(scenario:int,seed_value:int):
 	var protected={}
 	var shots=[0,0]
 	var speed=.0
-	for i in 150:
+	for i in 440:
+		var approach=s.opening
 		s.step()
-		assert(s.attack_tick==1 and is_equal_approx(s.age,(s.tick-1)*Sim.STEP))
+		if s.opening:
+			assert(s.attack_tick==0 and s.age==.0 and s.score[1]==.0 and s.contact_system.rounds==[0,0])
+			if s.support:assert(s.support.fire_count==[0,0,0,0])
+		else:
+			if approach:assert(s.attack_tick==s.tick and approach.detected(s))
+			assert(is_equal_approx(s.age,(s.tick-s.attack_tick)*Sim.STEP))
 		for e in s.events:
-			if e[0]!="shot":continue
-			assert(e[1].distance_to(e[2])<=Gear.REACH[e[7]]+.001)
-			if e[3]==1 and first<0 and not s.contact_system.owners[e[9]].station:first=s.tick
+			if e[0] not in ["shot","vehicle_shot"]:continue
+			assert(not s.opening)
+			if e[0]=="shot":assert(e[1].distance_to(e[2])<=Gear.REACH[e[7]]+.001)
+			if first<0:first=s.tick
 			shots[e[3]]+=1
 		s.events.clear()
 		var places={}
@@ -190,10 +216,14 @@ func opening(scenario:int,seed_value:int):
 					speed+=step.length()/s.STEP
 					crossings+=1
 			if s.tick<=15:assert(fast<u.people.size()*3/4)
-	assert(first>0 and first<=30 and shots.min()>0 and s.reflex.landings>0)
+		if first>0 and s.tick>=first+25 and (reinforced or shots.min()>0):break
+	assert(s.attack_tick>1 and first>=s.attack_tick)
+	assert(first_rest>0 and first_rest<s.attack_tick)
+	if reinforced:
+		for c in posts:assert(c.at.x>posts[c].x)
+	else:assert(shots.min()>0 and s.reflex.landings>0)
 	assert(groups.size()==attackers.size() and runners.size()>=attackers.size()*2)
-	assert(first_rest>0 and not protected.is_empty())
-	print(s.site.TITLE," contact ",s.attack_tick," first defender infantry round ",first," first cover ",first_rest," runners ",runners.size()," moving mean ",snappedf(speed/crossings,.01)," sheltered ",protected.size()," PASS")
+	print(s.site.TITLE," support ",reinforced," contact ",s.attack_tick," first round ",first," first cover ",first_rest," runners ",runners.size()," moving mean ",snappedf(speed/crossings,.01)," sheltered ",protected.size()," PASS")
 
 func interrupt():
 	var s=Sim.new()
@@ -206,7 +236,7 @@ func interrupt():
 	assert(s.set_objective([u],at,0,false,true)==1 and s.opening)
 	assert(u.visible_center(1.)==at and u.mission.defending and u.mission.approach==null)
 	s.step()
-	assert(not s.opening and u.mission.defending and s.groups[0][0].mission==other)
+	assert(s.opening and s.attack_tick==0 and u.mission.defending and s.groups[0][0].mission==other)
 	s=Sim.new(Sim.RIDGE)
 	s.start(194407,Sim.Opening.DISTANCE)
 	u=s.groups[0][0]
@@ -226,5 +256,6 @@ func _initialize():
 	sight()
 	heavy_contact()
 	interrupt()
-	for field in [Sim.VILLAGE,Sim.RIDGE,Sim.COAST]:opening(field,194407)
+	for field in [Sim.VILLAGE,Sim.RIDGE,Sim.COAST]:
+		for reinforced in [true,false]:opening(field,194407,reinforced)
 	quit()

@@ -78,7 +78,7 @@ func _ready():
 		for each in 320:
 			for channel in 4:buffer[each*20+12+channel]=1.
 		staging.append(buffer)
-		mm.custom_aabb=AABB(Vector3(-150,-2,-114),Vector3(300,8,228))
+		mm.custom_aabb=AABB(Vector3(-386,-2,-114),Vector3(536,8,228))
 		mm.visible_instance_count=0
 		inst.multimesh=mm
 		inst.material_override=mat
@@ -141,7 +141,7 @@ func setup_litters():
 	litters.mesh=st.commit()
 	litters.instance_count=128
 	litters.visible_instance_count=0
-	litters.custom_aabb=AABB(Vector3(-150,-2,-114),Vector3(300,8,228))
+	litters.custom_aabb=AABB(Vector3(-386,-2,-114),Vector3(536,8,228))
 	node.multimesh=litters
 	var fabric=StandardMaterial3D.new()
 	fabric.vertex_color_use_as_albedo=true
@@ -190,7 +190,7 @@ func setup_contacts():
 	contacts.use_custom_data=true
 	contacts.instance_count=580
 	contacts.visible_instance_count=0
-	contacts.custom_aabb=AABB(Vector3(-150,-2,-114),Vector3(300,8,228))
+	contacts.custom_aabb=AABB(Vector3(-386,-2,-114),Vector3(536,8,228))
 	inst.multimesh=contacts
 	inst.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	shadow.shader=preload("res://src/penumbra.gdshader")
@@ -417,7 +417,7 @@ func sync(sim,alpha,preview_time=-1.,focus=Vector2.ZERO,radius=INF,detail=0.):
 			data[j+17]=id
 			data[j+18]=type+8*m.kit+.5*wrist_phase(m,sim.tick,alpha)
 			data[j+19]=shade
-			if m.kit<sim.Roster.BAG and not (u.station and (m.work_pose>.29 or (u.station==2 and m.duty in ["炮手","接替射手"]))) and not m.on_bed and equipped[m.kit+(8 if idx>=6 else 0)]<320:
+			if m.kit<sim.Roster.BAG and not (u.station and not u.packing and (m.work_pose>.29 or (u.station==2 and m.duty in ["炮手","接替射手"]))) and not m.on_bed and equipped[m.kit+(8 if idx>=6 else 0)]<320:
 				var slot=m.kit+(8 if idx>=6 else 0)
 				var offset=equipped[slot]*20
 				var dest=mounts[slot]

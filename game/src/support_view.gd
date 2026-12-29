@@ -178,7 +178,7 @@ func sync(view,s,alpha):
 	for i in x.posts.size():
 		var c=x.posts[i]
 		var node=mounts[i]
-		node.visible=c.team==view.vision.team or view.vision.visible_at(s,c.at)
+		node.visible=not c.unit.packing and (c.team==view.vision.team or view.vision.visible_at(s,c.at))
 		node.position=Arms.p3(s,c.at,.0)
 		node.rotation.y=-lerp_angle(c.prev,c.heading,alpha)
 	for v in x.armor:vehicle(view,s,v,alpha,clock)

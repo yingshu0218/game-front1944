@@ -5,7 +5,7 @@ const Map=preload("res://src/ridgeline.gd")
 const Road=preload("res://src/roadside.gd")
 const SIZE=1024
 const SCALE=SIZE/432.
-var soil=Image.create_empty(SIZE,SIZE,false,Image.FORMAT_RGBA8)
+var soil=Image.create_empty(SIZE+SIZE/2,SIZE,false,Image.FORMAT_RGBA8)
 var rng=RandomNumberGenerator.new()
 var forest_feet=PackedVector2Array()
 var tool=SurfaceTool.new()
@@ -14,8 +14,8 @@ var cube=BoxMesh.new().get_mesh_arrays()
 # Bake the cut paths, local shade and shell scars into one ground mask.
 # Every brush is bounded to its footprint. R paths, G shade, B damp, A scorch.
 func brush(a:Vector2,b:Vector2,radius:float,ink:Color):
-	var p=a*SCALE+Vector2.ONE*SIZE*.5
-	var q=b*SCALE+Vector2.ONE*SIZE*.5
+	var p=a*SCALE+Vector2(SIZE,SIZE*.5)
+	var q=b*SCALE+Vector2(SIZE,SIZE*.5)
 	var r=radius*SCALE
 	for y in range(floori(minf(p.y,q.y)-r),ceili(maxf(p.y,q.y)+r)):
 		for x in range(floori(minf(p.x,q.x)-r),ceili(maxf(p.x,q.x)+r)):
@@ -161,6 +161,19 @@ func build(s):
 			trunk(Vector2(x,side*(rng.randf_range(55.,81.)+sin(x*.099)*6.)),true)
 		for i in 86:
 			trunk(Vector2(rng.randf_range(-141.,-100.) if side<0. else rng.randf_range(38.,94.),rng.randf_range(-50.,49.)),true)
+	# Independent dressing keeps the original forest and collision survey.
+	rng.seed=20381
+	for row in Map.OUTER:crater(row)
+	for i in 6:
+		var p=Vector2(-281.+i*25.,rng.randf_range(-26.,31.))
+		for j in 6:
+			var foot=p+Vector2(rng.randfn(.0,4.5),rng.randfn(.0,6.8))
+			forest_feet.append(foot)
+			trunk(foot,false)
+	for side in [-1.,1.]:
+		for i in 128:
+			var x=rng.randf_range(-341.,-132.)
+			trunk(Vector2(x,side*(rng.randf_range(47.,75.)+5.*sin(x*.099))),true)
 	soil.generate_mipmaps()
 	var node=MeshInstance3D.new()
 	node.mesh=tool.commit()

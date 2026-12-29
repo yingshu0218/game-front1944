@@ -368,7 +368,7 @@ func header():
 	var contested=s.heads[0][0]>0 and s.heads[1][0]>0
 	if s.opening:
 		mid("尚未接敌",center,35,18,IV,BOLD)
-		mid("观察警戒",center,60,14,SIDES[0])
+		mid("分散推进" if app.team==0 else "观察警戒",center,60,14,SIDES[app.team])
 	else:
 		mid(clock_text(ceilf(maxf(.0,Model.FIGHT_TIME-s.age))),center,35,24,IV,TALL)
 		mid("争夺"+s.site.TARGET if contested or owner<0 else ["美军占领","德军驻守"][owner],center,60,14,GOLD if contested or owner<0 else SIDES[owner])

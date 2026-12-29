@@ -385,7 +385,63 @@ func defended_approach(s)->bool:
 				if not s.behavior.Corner.screened(s,m,v.at) and visible(s,eye,exposed(s,m,p)):return true
 	return false
 
+# Heavy weapons are carried from the rear to their surveyed positions. Use
+# the same path grid and individual movement as the line squads. A retreat
+# or a stopped lead element cannot pull a crew forward into the open.
+func set_back(s,line:float):
+	for c in posts:
+		if c.team!=s.Roster.US:continue
+		var u=c.unit
+		var target=c.at
+		c.at=s.nearest(Vector2(line-(12. if c.kind==HMG else 24.),target.y))
+		u.pos=c.at
+		u.last=c.at
+		u.packing=true
+		for m in u.people:
+			m.at=s.nearest(c.at+m.slot)
+			m.prev=m.at
+			m.lift=.0
+			m.old_lift=.0
+			m.crouch=.0
+		s.route(u,target,"携行支援",true)
+	for v in armor:
+		if v.team!=s.Roster.US:continue
+		v.at=s.nearest(Vector2(line-29.,v.at.y))
+		v.before=v.at
+
+func carry(s):
+	var first=-INF
+	var second=-INF
+	for u in s.groups[s.Roster.US]:
+		if u.kind!=s.Roster.INF or u.alive==0 or u.aboard:continue
+		var x=u.visible_center(1.).x
+		if x>first:
+			second=first
+			first=x
+		else:second=maxf(second,x)
+	var front=second if is_finite(second) else first
+	for c in posts:
+		var u=c.unit
+		if not u.packing or u.alive==0:continue
+		var m=u.people[c.gunner]
+		if not s.Coordination.standing(m):
+			for other in u.people:
+				if s.Coordination.standing(other):
+					m=other
+					break
+		u.last=u.pos
+		if not u.path.is_empty() and not m.pressure.pinned and m.at.distance_to(u.pos)<4.:
+			if u.pos.x<front-(10. if c.kind==HMG else 18.):
+				u.pos=u.pos.move_toward(u.path[0],s.STEP*3.85)
+				if u.pos==u.path[0]:u.path.remove_at(0)
+		c.at=u.pos
+		if u.path.is_empty() and m.at.distance_to(u.pos)<2.7:
+			u.packing=false
+			c.next=s.tick+12
+			u.state="架设中"
+
 func operate(s,c):
+	if c.unit.packing:return
 	c.prev=c.heading
 	var u=c.unit
 	var live=[]

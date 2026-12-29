@@ -1050,6 +1050,11 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 	if not m.bypass and s.tick>=maxi(m.recheck,m.seek_after) and searching and not s.Relay.in_burst(s,m):
 		m.recheck=s.tick+3+(u.id+index)%4
 		if marching:
+			# The opening movement already dispatched the next group.
+			# Let the rest follow in loose files without a second simultaneous
+			# set of runs to the same hedge. Personal warnings take priority.
+			if u.mission.approach and not s.Default.engaged(s,u) and not m.mind.aware(m,s.tick) and m.notice_until<=s.tick:
+				return q
 			m.recheck=s.tick+3+index%3
 			choose(s,u,m,m.at+s.Assault.direction(u)*7.,false,Vector2.INF,false,MARCH)
 		else:choose(s,u,m,m.at if s.Default.guarding(u) else q)

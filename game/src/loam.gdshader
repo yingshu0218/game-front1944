@@ -3,6 +3,7 @@ render_mode specular_disabled;
 uniform float winter=0.;
 uniform bool on_ridge=false;
 uniform bool coast=false;
+uniform float surf_limit;
 uniform sampler2D winter_data:filter_linear_mipmap,repeat_disable;
 uniform sampler2D earth: source_color,filter_linear_mipmap_anisotropic;
 uniform sampler2D ground_data:filter_linear_mipmap,repeat_disable;
@@ -20,7 +21,7 @@ vec3 shoreline(vec2 p,float t,float lump,float fine,float chips,vec3 inland){
 	float grade=smoothstep(-25.,-18.,p.x)*(1.-smoothstep(-15.,-10.,p.x));
 	float lane=(p.y<-17.?-34.:(p.y>17.?34.:0.))+(p.y<-17.?1.:-1.)*(clamp((p.x+28.)/18.,.0,1.)*4.-2.);
 	float pass=1.-smoothstep(2.5,3.5,abs(p.y-lane)+fine*.71+chips*.54);
-	float beach=p.x+112.-38.*smoothstep(7.,34.,p.y)+2.7*sin(.098*p.y)+1.12*sin(.248*p.y)+.92*lump;
+	float beach=p.x-surf_limit-12.-38.*smoothstep(7.,34.,p.y)+2.7*sin(.098*p.y)+1.12*sin(.248*p.y)+.92*lump;
 	float tide=beach-2.15*sin(t*.94+.128*p.y)-.94*sin(t*1.56+p.y*.41);
 	float damp=1.-smoothstep(1.,28.,beach+3.2*fine+2.1*chips);
 	vec3 strand=mix(vec3(.684,.591,.444),vec3(.345,.337,.298),damp);
@@ -63,7 +64,8 @@ float rings(vec2 p){
 }
 void fragment(){
 	vec2 p=world.xz;
-	vec4 fields=texture(ground_data,UV);
+	vec2 mask_uv=on_ridge ? vec2((UV.x+.5)/1.5,UV.y) : UV;
+	vec4 fields=texture(ground_data,mask_uv);
 	vec3 base=texture(earth,UV).rgb;
 	vec2 grain=mat2(vec2(.93,.31),vec2(-.31,.93))*p;
 	float t=time_field;
@@ -81,7 +83,7 @@ void fragment(){
 		// Disturb the map-space contours at soil scale. Keep village
 		// paving, house shadows and the snow mask out of this field.
 		vec2 bend=vec2(clump+.58*detail,detail+.45*chips);
-		fields=texture(ground_data,UV+.0023*bend);
+		fields=texture(ground_data,mask_uv+.0023*bend);
 		road=fields.r;
 		dark=fields.g;
 		scar=smoothstep(.045,.99,fields.a+detail*.31+chips*.147);
@@ -122,7 +124,7 @@ void fragment(){
 	if(rain>.01 && edge>.008 && winter<.5){
 		waves=rings(p*2.3)+rings(p.yx*1.52-vec2(.215,.378));
 	}
-	float sky=texture(ground_data,UV+vec2(.00064+.00045*chips,.0065+.0009*clump)).y;
+	float sky=texture(ground_data,mask_uv+vec2(.00064+.00045*chips,.0065+.0009*clump)).y;
 	float shimmer=texture(grit,p*.045+vec2(.0022,-.00056)*t).r;
 	float glint=clamp(.94-.696*sky+.13*shimmer+.18*detail,.0,1.1);
 	vec3 mirror=mix(vec3(.641,.76,.841),vec3(.97,.883,.704),haze)*glint;

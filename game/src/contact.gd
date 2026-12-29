@@ -2,7 +2,7 @@ extends RefCounted
 const Corner=preload("res://src/cover_corner.gd")
 const Landing=preload("res://src/shot_landing.gd")
 const Relay=preload("res://src/squad_relay.gd")
-## Distances and timing are fictional scores for this 288 x 216 game board.
+## Distances and timing are fictional scores for this game board.
 const Roster=preload("res://src/roster.gd")
 const BLOCK=Roster.BLOCK
 const Gear=preload("res://src/gear.gd")

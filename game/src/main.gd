@@ -312,9 +312,14 @@ func overview():
 		var x=u.visible_center(1.).x
 		west=minf(west,x-9.)
 		east=maxf(east,x+9.)
+	if s.support:
+		for v in s.support.armor:
+			if v.hp>0. and (not f.vision.enabled or v.team==team):
+				west=minf(west,v.at.x-12.)
+				east=maxf(east,v.at.x+12.)
 	f.focus=Vector2((west+east)*.5,1.)
 	if s.scenario==Match.COAST:
-		west=minf(west,-137.)
+		if s.opening:west=minf(west,Match.Coast.SEA_LIMIT-13.)
 		east=maxf(east,20.)
 		f.focus=Vector2((west+east)*.5,6.5)
 	f.zoom=maxf([78.,98.,142.][s.scenario],(east-west)/viewport.aspect())
@@ -558,7 +563,7 @@ func regroup(ids,operation,point=Vector2.INF,defending=false):
 	return true
 
 func assign(point,objective=false,defending=false):
-	if not point.is_finite() or point.x< -Match.HALF.x+2. or point.x>MAX_ORDER.x or absf(point.y)>(76. if s.scenario==Match.COAST else MAX_ORDER.y):
+	if not point.is_finite() or point.x< Match.Bounds.LOW.x+2. or point.x>MAX_ORDER.x or absf(point.y)>(76. if s.scenario==Match.COAST else MAX_ORDER.y):
 		notify_user("请在"+s.site.TARGET+"附近指定目标")
 		return
 	if panel.opened and panel.picked.is_empty() and not objective:
@@ -878,7 +883,7 @@ func check_install():
 	handle("play")
 	var start_x=unit().pos.x
 	for i in 50:_process(.1)
-	ok=ok and not s.opening and s.age>0. and s.contact_system.rounds[1]>0 and unit().mission!=null
+	ok=ok and s.opening and s.attack_tick==0 and s.age==.0 and s.contact_system.rounds==[0,0] and unit().mission!=null
 	handle("squad")
 	_process(.1)
 	ok=ok and view==SQUAD and f.track_unit==unit() and s.tick==51 and f.focus.x< -100.
@@ -893,7 +898,7 @@ func check_install():
 	handle("pause")
 	handle("wide")
 	for i in 170:_process(.1)
-	ok=ok and not s.opening and s.reflex.landings>0 and is_equal_approx(s.age,(s.tick-s.attack_tick)*Match.STEP)
+	ok=ok and not s.opening and s.attack_tick>1 and s.contact_system.rounds[1]>0 and s.reflex.landings>0 and is_equal_approx(s.age,(s.tick-s.attack_tick)*Match.STEP)
 	handle("restart")
 	handle("yes")
 	ok=ok and s.tick==0 and not menu and s.units.size()==8 and s.opening!=null and unit().pos.x==start_x
@@ -912,10 +917,12 @@ func check_install():
 	handle(keyboard(KEY_2))
 	ok=ok and menu and s.scenario==Match.RIDGE and f.ridge.visible and s.tick==0
 	handle(keyboard(KEY_ENTER))
+	start_x=unit().pos.x
+	ok=ok and s.opening and not s.opening.detected(s)
 	for i in 64:_process(.1)
-	ok=ok and not menu and s.tick==64 and not s.opening and s.contact_system.rounds[1]>0
+	ok=ok and not menu and s.tick==64 and unit().pos.x>start_x
 	for i in 160:_process(.1)
-	ok=ok and not s.opening and s.reflex.landings>0
+	ok=ok and not s.opening and s.attack_tick>1 and s.contact_system.rounds[1]>0 and s.reflex.landings>0
 	handle("restart")
 	handle("yes")
 	ok=ok and s.scenario==Match.RIDGE and s.tick==0 and s.units.size()==8
@@ -928,7 +935,7 @@ func check_install():
 	ok=ok and menu and s.scenario==Match.COAST and f.coast.visible and not f.ridge.visible and not f.village.visible
 	handle("play")
 	for i in 56:_process(.1)
-	ok=ok and not s.opening and s.tick==56 and s.initial==[80,35] and s.support.armor.size()==1
+	ok=ok and s.opening and s.attack_tick==0 and s.tick==56 and s.initial==[80,35] and s.support.armor.size()==1
 	ok=ok and keyboard(KEY_7)=="" and keyboard(KEY_9)==""
 	handle(keyboard(KEY_6))
 	ok=ok and unit().lane==5 and unit().kind==Match.Roster.INF and active_platoon()==1
@@ -945,6 +952,8 @@ func check_install():
 	ok=ok and squad==3 and unit().kind==Match.Roster.INF
 	handle(keyboard(KEY_K))
 	ok=ok and following==s.support.posts[0]
+	for i in 140:_process(.1)
+	ok=ok and not s.opening and s.attack_tick>1 and s.contact_system.rounds[1]>0
 	handle("restart")
 	handle("yes")
 	ok=ok and s.scenario==Match.COAST and s.tick==0 and s.units.size()==15 and not following

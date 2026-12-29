@@ -22,8 +22,8 @@ void fragment(){
 			world=floor_pos+rise*h*4.5;
 		}
 	}
-	vec2 size = vec2(288.,216.);
-	vec2 p = world / size + .5;
+	vec2 size = vec2(textureSize(reconnaissance,0));
+	vec2 p = (world + size - vec2(144.,108.)) / size;
 	vec2 d = vec2(1.)/size;
 	float inside = step(0.,min(min(p.x,p.y),min(1.-p.x,1.-p.y)));
 	float centre = texture(reconnaissance,p).r;

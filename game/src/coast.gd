@@ -23,7 +23,7 @@ const ATTACK=[
 	Vector2(-94,-6)]
 const SECTORS=[Vector2(-6,-24),Vector2(-6,0),Vector2(-6,24)]
 const REAR=Vector2(10,1)
-const SEA_LIMIT=-124.
+const SEA_LIMIT=-294.
 # The southern inlet narrows the beach. Use the same tide contour for
 # navigation, landing craft and the wet/dry sand in the terrain shader.
 static func inlet(z:float)->float:
@@ -55,7 +55,13 @@ const SPURS=[
 # Fragments of the two beach obstacle runs. No firewood on the sand.
 const BREAKERS=[
 	Vector3i(-89,-38,3),Vector3i(-88,-33,3),Vector3i(-87,-28,3),
-	Vector3i(-80,13,3),Vector3i(-79,18,3),Vector3i(-73,23,3)
+	Vector3i(-80,13,3),Vector3i(-79,18,3),Vector3i(-73,23,3),
+	Vector3i(-207,-49,3),Vector3i(-205,-44,3),Vector3i(-202,-37,3),
+	Vector3i(-206,-18,3),Vector3i(-204,-13,3),Vector3i(-209,10,3),
+	Vector3i(-208,15,3),Vector3i(-198,29,3),Vector3i(-196,34,3),
+	Vector3i(-199,46,3),Vector3i(-198,51,3),Vector3i(-152,-32,3),
+	Vector3i(-151,-27,3),Vector3i(-148,-20,3),Vector3i(-135,4,3),
+	Vector3i(-135,9,3),Vector3i(-137,14,3),Vector3i(-118,39,3)
 ]
 # Uneven groups of shell holes, with stretches of undisturbed sand.
 const CRATERS=[
@@ -66,7 +72,14 @@ const CRATERS=[
 	Vector3(-31,-1,2.47),Vector3(-43,-42,3.02),Vector3(-41,42,2.65),
 	Vector3(9,24,2.67),Vector3(10,-29,2.97),Vector3(9,-11,2.1)
 ]
-static var bowls=Holes.new(CRATERS)
+const OUTER=[
+	Vector3(-214,-35,2.75),Vector3(-211,-22,3.2),Vector3(-201,-4,2.95),
+	Vector3(-206,33,3.1),Vector3(-194,41,2.3),Vector3(-177,-41,3.1),
+	Vector3(-175,-30,2.6),Vector3(-182,-16,3.6),Vector3(-174,8,3.05),
+	Vector3(-170,21,2.9),Vector3(-167,36,3.25),Vector3(-155,42,2.4),
+	Vector3(-136,-40,2.65),Vector3(-128,-15,3.05),Vector3(-125,-6,2.7),
+	Vector3(-122,25,3.6),Vector3(-108,35,2.3),Vector3(-99,-29,3.2)]
+static var bowls=Holes.new(CRATERS+OUTER)
 
 # A continuous dogleg communication trench behind the fighting bays.
 # Use the union of the cuts: no lips or transverse timbers at a junction.
@@ -129,7 +142,8 @@ static func lane(p:Vector2)->int:
 static func ground(p:Vector2)->float:
 	if p.x>FOOT and p.x<CREST:return grade(p)
 	var base=HEIGHT if p.x>=CREST else 0.
-	if p.x< -84. or p.x>14. or absf(p.y)>47.:return base
+	if p.x< -84.:return bowls.bowl(p)
+	if p.x>14. or absf(p.y)>47.:return base
 	var floor_y=trench(p)
 	return base+(floor_y if floor_y<0. else bowls.bowl(p))
 
@@ -216,5 +230,5 @@ static func index_ground(s):
 			s.cover_tiles[k]=true
 	# The surf is shallow at the ramps. No routing out into the sea.
 	for z in range(-108,109,2):
-		for x in range(-144,-84,2):
+		for x in range(int(s.Bounds.LOW.x),int(SEA_LIMIT)+40,2):
 			if x<SEA_LIMIT+inlet(z):s.grid.set_point_solid(s.cell(Vector2(x,z)))

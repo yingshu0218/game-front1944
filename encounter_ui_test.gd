@@ -260,7 +260,7 @@ func run():
 	assert(not game.clean)
 	var checked=false
 	var found=false
-	for i in ceili(game.s.FIGHT_TIME/game.s.STEP)+1:
+	for i in ceili(game.s.FIGHT_TIME/game.s.STEP)+500:
 		game.s.step()
 		var shooters=0
 		if not checked and not game.s.opening:

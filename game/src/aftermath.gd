@@ -28,7 +28,7 @@ func attach(batch):
 	var node=MultiMeshInstance3D.new()
 	node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.multimesh=batch
-	batch.custom_aabb=AABB(Vector3(-235,-30,-235),Vector3(470,135,470))
+	batch.custom_aabb=AABB(Vector3(-386,-30,-235),Vector3(621,135,470))
 	add_child(node)
 func _ready():
 	rng.seed=21073

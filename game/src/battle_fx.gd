@@ -19,7 +19,7 @@ func _ready():
 		items.mesh=ThrowMesh.build(team)
 		items.instance_count=48
 		items.visible_instance_count=0
-		items.custom_aabb=AABB(Vector3(-156,-2,-120),Vector3(312,12,240))
+		items.custom_aabb=AABB(Vector3(-386,-2,-120),Vector3(542,12,240))
 		var casing=StandardMaterial3D.new()
 		casing.vertex_color_use_as_albedo=true
 		casing.vertex_color_is_srgb=true
@@ -55,7 +55,7 @@ func _ready():
 			mm.mesh=spark
 		mm.instance_count=MAX_COUNT
 		mm.visible_instance_count=0
-		mm.custom_aabb=AABB(Vector3(-156,-2,-120),Vector3(312,12,240))
+		mm.custom_aabb=AABB(Vector3(-386,-2,-120),Vector3(542,12,240))
 		inst.multimesh=mm
 		inst.material_override=shader
 		inst.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

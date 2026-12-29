@@ -114,7 +114,15 @@ static func terrain()->Dictionary:
 	var data=JSON.parse_string(FileAccess.get_file_as_string("res://assets/land.json"))
 	data.roadside=preload("res://src/roadside.gd").SECTIONS+[
 		Vector3i(-44,15,2),Vector3i(39,7,2),
-		Vector3i(-55,-24,3),Vector3i(-54,-28,3)]
+		Vector3i(-55,-24,3),Vector3i(-54,-28,3),
+		# Gaps at field entrances, split rails and stacked cordwood.
+		Vector3i(-289,-28,3),Vector3i(-288,-24,3),Vector3i(-279,4,1),
+		Vector3i(-285,31,3),Vector3i(-286,35,3),Vector3i(-263,-6,3),
+		Vector3i(-260,-19,1),Vector3i(-249,23,3),Vector3i(-249,19,3),
+		Vector3i(-229,-26,1),Vector3i(-226,-21,3),Vector3i(-225,7,3),
+		Vector3i(-224,3,3),Vector3i(-232,31,1),Vector3i(-201,-12,3),
+		Vector3i(-200,-8,3),Vector3i(-196,21,1),Vector3i(-180,-34,1),
+		Vector3i(-168,3,3),Vector3i(-167,7,3),Vector3i(-158,30,3)]
 	data.support=[[Vector2(-81,-7),Vector2(-105,12),Vector2(-110,0),Vector2(-36,0)],
 		[Vector2(-5,-1),Vector2(44,17),Vector2(47,0),Vector2(8,0)]]
 	return data

@@ -69,7 +69,7 @@ func run():
 	for n in 160:f.scroll_zoom(-1,1.,false,2000+n*100)
 	assert(f.target_zoom==2.75)
 	for n in 160:f.scroll_zoom(1,1.,false,19000+n*100)
-	assert(f.target_zoom==maxf(116.,186./game.get_viewport().get_visible_rect().size.aspect()))
+	assert(f.target_zoom==maxf(116.,380./game.get_viewport().get_visible_rect().size.aspect()))
 	assert(game.s.tick==0 and game.s.rng.state==state and game.paused)
 	print("Wheel zoom, fractional and fine input, burst limit, lenses and pause PASS")
 	game.silence()

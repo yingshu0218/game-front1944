@@ -40,7 +40,8 @@ const STEP=.1
 const Opening=preload("res://src/opening_march.gd")
 var opening=null
 var attack_tick:=0
-const HALF=Vector2(144,108)
+const Bounds=preload("res://src/field_bounds.gd")
+const HALF=Bounds.HIGH
 const POSTS=[Vector2.ZERO]
 const Assault=preload("res://src/infantry_assault.gd")
 const Ridge=preload("res://src/ridgeline.gd")
@@ -416,6 +417,7 @@ class Unit:
 	var id := 0
 	var team := 0
 	var station=0
+	var packing=false
 	var kind := 0
 	var pos := Vector2.ZERO
 	var dest := Vector2.ZERO
@@ -527,7 +529,7 @@ func _init(map_id:int=VILLAGE,battlefield=null):
 	LOCATIONS=[site.TITLE]
 	KEYS=[site.TARGET]
 	HOMES=[site.ATTACK[-1],Vector2(80,0)]
-	grid.region = Rect2i(0,0,145,109)
+	grid.region = Bounds.GRID
 	grid.cell_size = Vector2(2,2)
 	grid.offset = -HALF
 	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
@@ -574,16 +576,16 @@ func _mark(rect,solid,yaw=.0):
 				else: cover_tiles[c] = true
 
 func cell(p):
-	return Vector2i(((p+HALF)*.5).round().clamp(Vector2.ZERO,HALF))
+	return Vector2i(((p+HALF)*.5).round().clamp(Vector2(Bounds.GRID.position),HALF))
 
 func world(c):
 	return Vector2(c)*2-HALF
 
 func valid(p):
-	return abs(p.x)<144 and abs(p.y)<108 and not grid.is_point_solid(cell(p))
+	return p.x>Bounds.LOW.x and p.x<HALF.x and abs(p.y)<HALF.y and not grid.is_point_solid(cell(p))
 
 func nearest(p):
-	p = p.clamp(-HALF+Vector2(2,2),HALF-Vector2(2,2))
+	p = p.clamp(Bounds.LOW+Vector2(2,2),HALF-Vector2(2,2))
 	if valid(p): return p
 	var c = cell(p)
 	for i in range(1,10):
@@ -784,7 +786,7 @@ func stand_by(u,issuer:int)->bool:
 	return true
 
 func set_objective(group,p:Vector2,issuer:int=0,point_order=false,defending=false) -> int:
-	if not p.is_finite() or absf(p.x)>HALF.x or absf(p.y)>HALF.y:return 0
+	if not p.is_finite() or not Bounds.inside(p):return 0
 	var count=0
 	var changed=[]
 	for u in group:
@@ -985,7 +987,7 @@ func follow(u,m,index):
 		m.lift=move_toward(m.lift,0.,.26)
 		m.kick=0.
 		return
-	if u.station:
+	if u.station and not u.packing:
 		m.kick=move_toward(m.kick,.0,.66)
 		return
 	m.fall_start=-1
@@ -1489,6 +1491,7 @@ func step():
 			if u.relay.active:u.relay.reset(u,tick)
 			continue
 		if not u.station:march(u)
+	if support:support.carry(self)
 	move_people()
 	relief.finish(self)
 	contact_system.prepare(self)

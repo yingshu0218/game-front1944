@@ -3,42 +3,51 @@ extends RefCounted
 const DISTANCE=28.
 const Advance=preload("res://src/open_advance.gd")
 
-static func column(m,count:int)->Vector2:
-	# Keep each half on its own side of the road. The front rank and
-	# outer files emerge first so that nobody has to cross the other file.
-	if count<=2:return m.slot
-	var width=ceili(count*.5)
-	var row=m.number%width
-	var rank=mini(row,width-1-row)
-	if m.number<width:rank+=ceili(width*.5)
-	var lateral=signf(m.slot.y)*(1.14+.14*absf(m.slot.y))
-	return Vector2(((width-1)*.5-rank)*1.86+.16*sin(m.gait),lateral)
+# Map construction only. The margin is measured from the outermost possible
+# western edge of defensive fire. No knowledge of these positions goes to AI.
+static func western_limit(s)->float:
+	var limit=INF
+	for u in s.groups[1]:
+		if u.kind!=s.Roster.INF:continue
+		for m in u.people:
+			limit=minf(limit,m.at.x-s.Gear.REACH[m.kit])
+	if s.support:
+		for c in s.support.posts:
+			if c.team==s.Roster.US:continue
+			var reach=s.Gear.REACH[c.unit.people[c.gunner].kit] if c.kind==s.support.HMG else s.support.MORTAR_REACH
+			limit=minf(limit,c.at.x-reach)
+		for v in s.support.armor:
+			if v.team!=s.Roster.US:limit=minf(limit,v.at.x-s.support.Steel.MAIN_SPAN)
+	return limit
 
-# A hedge running along a route limits the whole file. Spread into the
-# available space on the other side, preserving the order of the men.
-static func clear_width(s,u)->Vector2:
-	var available=Vector2(-10.,10.)
-	for item in s.land.shelter:
-		var size=Vector2(item[2],item[3])
-		var hedge=Rect2(Vector2(item[0],item[1])-size*.5,size).grow(.95)
-		if hedge.end.x<u.pos.x-5. or hedge.position.x>u.dest.x+5.:continue
-		var lo=hedge.position.y-u.pos.y
-		var hi=hedge.end.y-u.pos.y
-		if hi<.0:available.x=maxf(available.x,hi)
-		elif lo>.0:available.y=minf(available.y,lo)
-	return available
+# Short staggered files leave the centre of each neighbouring lane open.
+# Preserve individual variation, the leader's place and the original frontage.
+static func dispersed(m,count:int)->Vector2:
+	if count<=2:return m.slot
+	var rank=m.number/4
+	var column=m.number%4
+	return Vector2(3.25-3.25*rank-.81*(column%2)+.45*sin(m.gait),
+		(column-1.5)*3.05+.83*(rank%2)+.35*cos(m.gait))
 
 func deploy(s,distance:float):
+	var line=floorf(western_limit(s)-distance)
+	var lead=-INF
 	for u in s.groups[s.Roster.US]:
-		u.pos=s.nearest(u.pos-Vector2.from_angle(u.facing)*distance)
+		if u.kind==s.Roster.INF:lead=maxf(lead,u.pos.x)
+	for u in s.groups[s.Roster.US]:
+		var aid=u.kind==s.Roster.AID
+		var stagger=17. if aid else minf(6.,lead-u.pos.x)
+		u.pos=s.nearest(Vector2(minf(u.pos.x-distance,line-stagger-(.0 if aid else 3.25)),u.pos.y))
 		u.last=u.pos
-		var room=clear_width(s,u)
 		u.dest=u.pos
+		if aid:s.HOMES[0]=u.pos
 		for m in u.people:
-			var offset=column(m,u.people.size()).rotated(u.facing)
-			offset.y=clampf(offset.y,room.x,room.y)
-			m.at=s.nearest(u.pos+offset)
+			m.slot=dispersed(m,u.people.size())
+			var point=u.pos+m.slot
+			point.x=minf(point.x,line)
+			m.at=s.nearest(point)
 			m.prev=m.at
+	if s.support:s.support.set_back(s,line)
 
 func assign(s):
 	for u in s.groups[s.Roster.US]:
@@ -51,7 +60,7 @@ func index_trees(s,points):
 		if not u.mission or not u.mission.approach:continue
 		for point in points:
 			var p=Vector2(point[0],point[1])
-			if p.distance_squared_to(u.pos)<Advance.HORIZON**2:u.mission.approach.trees.append(p)
+			if absf(p.y-u.pos.y)<Advance.HORIZON:u.mission.approach.trees.append(p)
 
 # Check the actual opposing riflemen, including detached parties. A rear
 # gun crew or a map marker must never trip the line for them. Return only

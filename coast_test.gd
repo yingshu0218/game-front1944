@@ -36,7 +36,9 @@ func defense(s):
 		check(s.grenades.obstruction(a+Vector3.UP*3.,a)!=null,"roof collision")
 		check(not s.sight.clear(m.at,m.at+Vector2.DOWN*7.),"side exit")
 		check(s.sight.clear(m.at,m.at+Vector2.RIGHT*7.),"rear exit")
-	check(not s.valid(Vector2(-129,0)) and s.valid(Vector2(-115,0)),"water boundary")
+	for z in [-46,0,44]:
+		var edge=Site.SEA_LIMIT+Site.inlet(z)
+		check(not s.valid(Vector2(edge-4.,z)) and s.valid(Vector2(edge+4.,z)),"water boundary")
 	check(Site.ground(Vector2(-34.,0.))<.2 and Site.ground(Vector2(16.,0.))==H,"two levels")
 	print("Bunkers, open ports, roof and high parapets ",dug,"/",bags)
 

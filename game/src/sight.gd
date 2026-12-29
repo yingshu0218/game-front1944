@@ -1,4 +1,5 @@
 extends RefCounted
+const Bounds=preload("res://src/field_bounds.gd")
 ## Occlusion is based on the same footprints as navigation. Cache only the
 ## broad phase. Exact endpoints always use the current simulation positions.
 const TILE=18.
@@ -132,8 +133,8 @@ func outline(a:Vector2,r:float)->PackedVector2Array:
 	for theta in dirs:
 		var vec=Vector2.from_angle(theta)
 		var length=r
-		if absf(vec.x)>.00001:length=minf(length,(signf(vec.x)*144.-a.x)/vec.x)
-		if absf(vec.y)>.00001:length=minf(length,(signf(vec.y)*108.-a.y)/vec.y)
+		if absf(vec.x)>.00001:length=minf(length,(Bounds.edge(0,vec.x)-a.x)/vec.x)
+		if absf(vec.y)>.00001:length=minf(length,(Bounds.edge(1,vec.y)-a.y)/vec.y)
 		var edge=clip(a,a+vec*maxf(0.,length))
 		if result.is_empty() or result[-1].distance_squared_to(edge)>.0005:result.append(edge)
 	return result
