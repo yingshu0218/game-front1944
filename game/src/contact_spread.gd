@@ -4,7 +4,7 @@ extends RefCounted
 var last_contact=-100
 var until=-1
 var starts=0
-var pending=false
+var pending_at=-1
 var placed=0
 var arrivals=0
 var next_support=-1
@@ -396,18 +396,29 @@ func follow_fire(s,u):
 		if count>=2 or count*3>=u.alive:break
 
 
+# A personal dash or a relief run may start after the squad's turn.
+# Count the first actual stride of that response on the following tick.
+# A reservation, a shove sideways or a pre-contact run is insufficient.
+func note_stride(t,m):
+	if pending_at<0 or m.spread_at<pending_at or t<=m.spread_at or t>m.spread_until:return
+	var step=m.at-m.prev
+	if step.length_squared()<.0004 or step.dot(m.spread_goal-m.prev)<=.0:return
+	pending_at=-1
+	starts+=1
+
 func begin(s,u):
 	if u.mission and u.mission.approach:u.mission.approach.dispatch(s,u)
 	if not deployed(s,u):
 		until=-1
 		return
 	var fresh=s.tick-last_contact>37
-	if fresh:pending=true
+	if fresh:pending_at=s.tick
 	last_contact=s.tick
 	var count=0
 	var options=[]
 	for m in u.people:
 		if not s.Default.warned(s,u,m):continue
+		if pending_at>=0:note_stride(s.tick,m)
 		# The first man who sees the enemy does not consume his mates'
 		# opportunity to scatter when their own warning reaches them.
 		var reacting=fresh or (s.Default.attacking(u) and s.tick-m.movement.alerted>37)
@@ -445,8 +456,8 @@ func begin(s,u):
 		u.element.reconnect(s,u)
 	# A late warning can reach the first runner several ticks after
 	# contact. Record the actual dispatch, without restarting the halt.
-	if pending and count>0:
-		pending=false
+	if pending_at>=0 and count>0:
+		pending_at=-1
 		starts+=1
 		if fresh:until=s.tick+14
 		u.relay.retry_at=maxi(u.relay.retry_at,until)

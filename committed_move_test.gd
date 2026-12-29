@@ -80,6 +80,9 @@ func backed_leg(team,axis):
 	assert(not u.element.depart(s,u,guard,false))
 	# A prone runner's first push can be smaller than the normal stride
 	# threshold. The next steps must still point at the same landing.
+	u.spread.pending_at=s.tick
+	u.spread.note_stride(s.tick,m)
+	assert(u.spread.starts==0)
 	var due=m.spread_until
 	for i in 12:
 		s.tick+=1
@@ -92,7 +95,8 @@ func backed_leg(team,axis):
 		s.follow(u,m,5)
 		assert(m.spread_goal==end and u.element.backed_runs==1)
 		assert(m.at.distance_to(end)<=m.prev.distance_to(end))
-	assert(m.at.distance_to(start)>1.)
+		u.spread.note_stride(s.tick+1,m)
+	assert(m.at.distance_to(start)>1. and u.spread.starts==1 and u.spread.pending_at<0)
 	m.pressure.pinned=true
 	assert(not u.spread.moving(s,u,m))
 	assert(s.stand_by(u,team) and not u.element.active and m.spread_until<0)
