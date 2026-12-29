@@ -311,7 +311,11 @@ func decide(s,x,v):
 			last_seen=s.tick
 	var focus=contact if contact.is_finite() else distant
 	if not focus.is_finite():focus=report if report.is_finite() else sector
-	var obstructed=focus.is_finite() and (lost or v.masked>=6 or not open(s,x,v,v.at,v.angle,focus))
+	# A distant objective is a direction of advance. A search for a firing
+	# lane cannot close a gap larger than the displacement radius. Follow
+	# the friendly screen until the crew can actually reach the bearing.
+	var closing=advancing and focus.is_finite() and v.at.distance_to(x.flat(focus))>Steel.MAIN_SPAN
+	var obstructed=focus.is_finite() and not closing and (lost or v.masked>=6 or not open(s,x,v,v.at,v.angle,focus))
 	if obstructed:
 		if blocked_since<0:blocked_since=s.tick
 	else:blocked_since=-1

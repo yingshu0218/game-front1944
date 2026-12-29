@@ -165,7 +165,27 @@ func support_line():
 	assert(v.at.x>ORIGIN.x+10. and line[1].at.x-v.at.x>Order.SCREEN and v.speed==.0)
 	print("No chase after lone scout, support followed two squads, rear gap ",snappedf(line[1].at.x-v.at.x,.1)," m PASS")
 
+# A start outside the enemy gun envelope can also put the objective
+# farther away than our own range plus any single lateral search.
+func distant_assault():
+	var s=Sim.new(Sim.PINE)
+	s.start(194407,Sim.Opening.DISTANCE,true)
+	var x=s.support
+	var v=x.armor[s.attacker]
+	var start=v.at
+	var reserve=v.reserve
+	assert(start.distance_to(s.POSTS[0])>Arms.Steel.MAIN_SPAN+24.)
+	for i in 2:
+		var u=s.groups[s.attacker][i]
+		for m in u.people:m.at.x+=84.
+		for n in 35:step(s,x,v)
+		if i==0:assert(v.at==start)
+	assert(v.at.x>start.x+4. and v.orders.advancing and not v.orders.changing)
+	assert(v.reserve==reserve and v.orders.main_kind==Order.NONE)
+	print("Distant objective followed the infantry screen without premature fire PASS")
+
 func _initialize():
+	distant_assault()
 	blocked()
 	memory()
 	weapons()
