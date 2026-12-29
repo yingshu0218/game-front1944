@@ -33,7 +33,7 @@ var accumulator=.0
 var after_step=false
 var runner=SEED
 var scenario=Match.VILLAGE
-const MAPS=["village","ridge","coast"]
+const MAPS=["village","ridge","coast","pine"]
 var notice=""
 var notice_time=.0
 var dragging=false
@@ -238,8 +238,6 @@ func prepare():
 	after_step=false
 	thud_time=.0
 	view=WIDE
-	team=0
-	squad=1
 	person=0
 	panel.close()
 	seen_shots.clear()
@@ -248,9 +246,11 @@ func prepare():
 	current_job=null
 	last_job_at=-100
 	s=Match.new(scenario)
+	team=s.attacker
 	field_audio.set_site(s)
 	squad=s.squad_count(team)/2
-	platoon_page=[squad/3,0]
+	platoon_page=[0,0]
+	platoon_page[team]=squad/3
 	following=null
 	support_index=-1
 	s.start(runner,Match.Opening.DISTANCE,reinforced)
@@ -322,7 +322,7 @@ func overview():
 		if s.opening:west=minf(west,Match.Coast.SEA_LIMIT-13.)
 		east=maxf(east,20.)
 		f.focus=Vector2((west+east)*.5,6.5)
-	f.zoom=maxf([78.,98.,142.][s.scenario],(east-west)/viewport.aspect())
+	f.zoom=maxf([78.,98.,142.,126.][s.scenario],(east-west)/viewport.aspect())
 	f.target_zoom=f.zoom
 	f.target_yaw=.0
 	f.yaw=.0
@@ -360,7 +360,7 @@ func watch_squad():
 	view=SQUAD
 	f.wheel_direction=0
 	f.track_unit=unit()
-	f.target_yaw=.34 if team==0 else -.34
+	f.target_yaw=.34 if team==s.attacker else -.34
 	f.focus=unit().visible_center(f.saved_alpha)
 	f.target_zoom=12. if unit().people.size()>4 else 7.8
 
@@ -672,7 +672,7 @@ func handle(key):
 			following=list[support_index]
 			f.focus=following.at
 			f.target_zoom=11. if following.kind==3 else 7.
-			f.target_yaw=.73 if team==0 else -.73
+			f.target_yaw=.73 if team==s.attacker else -.73
 			vision_scope()
 		"fog":
 			f.vision.fog=not f.vision.fog
@@ -782,6 +782,7 @@ func keyboard(code):
 		if code in [KEY_1,KEY_KP_1]:return "village"
 		if code in [KEY_2,KEY_KP_2]:return "ridge"
 		if code in [KEY_3,KEY_KP_3]:return "coast"
+		if code in [KEY_4,KEY_KP_4]:return "pine"
 		if code in [KEY_LEFT,KEY_RIGHT,KEY_TAB]:return MAPS[posmod(scenario+(-1 if code==KEY_LEFT else 1),MAPS.size())]
 		return "play" if code in [KEY_ENTER,KEY_KP_ENTER,KEY_SPACE] else ""
 	if confirm!="":
@@ -959,8 +960,25 @@ func check_install():
 	ok=ok and s.scenario==Match.COAST and s.tick==0 and s.units.size()==15 and not following
 	handle("home")
 	handle("yes")
+	handle(keyboard(KEY_4))
+	ok=ok and menu and s.scenario==Match.PINE and f.pine.visible and not f.coast.visible and team==1
+	handle(keyboard(KEY_ENTER))
+	ok=ok and s.initial==[44,62] and s.owner[0]==0 and s.opening and not s.opening.detected(s)
+	handle(keyboard(KEY_6))
+	ok=ok and unit().people.size()==9 and active_platoon()==1
+	handle(keyboard(KEY_TAB))
+	ok=ok and team==0 and squad==2 and unit().mission.defending and unit().people.size()==12
+	handle(keyboard(KEY_TAB))
+	ok=ok and team==1 and squad==5 and not unit().mission.defending
+	handle(keyboard(KEY_0))
+	ok=ok and unit()==s.medics(1)
+	handle("restart")
+	handle("yes")
+	ok=ok and s.scenario==Match.PINE and s.tick==0 and team==1
+	handle("home")
+	handle("yes")
 	handle(keyboard(KEY_1))
-	ok=ok and menu and s.scenario==Match.VILLAGE and f.village.visible and not f.ridge.visible and not f.coast.visible
+	ok=ok and menu and s.scenario==Match.VILLAGE and f.village.visible and not f.ridge.visible and not f.coast.visible and not f.pine.visible and team==0
 	print("West1944 ",ProjectSettings.get_setting("application/config/version")," encounter install ", "PASS" if ok else "FAIL")
 	silence()
 	await get_tree().create_timer(.25).timeout

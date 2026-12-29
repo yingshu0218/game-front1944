@@ -44,7 +44,7 @@ class Rear:
 						break
 		if lines.is_empty():
 			center=u.pos
-			axis=Vector2.RIGHT if u.team==0 else Vector2.LEFT
+			axis=Vector2.RIGHT if u.team==s.attacker else Vector2.LEFT
 			return
 		middle/=lines.size()
 		axis=-Evac.rear_axis(s,u,middle,middle)

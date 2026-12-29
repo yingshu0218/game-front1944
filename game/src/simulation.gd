@@ -47,7 +47,13 @@ const Assault=preload("res://src/infantry_assault.gd")
 const Ridge=preload("res://src/ridgeline.gd")
 const Coast=preload("res://src/coast.gd")
 const Road=preload("res://src/roadside.gd")
-enum { VILLAGE, RIDGE, COAST }
+const Pine=preload("res://src/pine_line.gd")
+enum { VILLAGE, RIDGE, COAST, PINE }
+const FIELDS=[Works,Ridge,Coast,Pine]
+# Faction indexes equipment, colours and the signed control meter. The
+# deploying side determines the local forward axis and victory condition.
+var attacker:=Roster.US
+var defender:=1
 var scenario:int
 var site
 var roadside
@@ -523,12 +529,17 @@ var land
 
 func _init(map_id:int=VILLAGE,battlefield=null):
 	scenario=map_id
-	site=battlefield if battlefield!=null else [Works,Ridge,Coast][scenario]
+	site=battlefield if battlefield!=null else FIELDS[scenario]
 	land=site.terrain()
+	attacker=land.get("attacker",Roster.US)
+	defender=1-attacker
+	side=attacker
 	roadside=land.get("roadside",[])
 	LOCATIONS=[site.TITLE]
 	KEYS=[site.TARGET]
-	HOMES=[site.ATTACK[-1],Vector2(80,0)]
+	HOMES=[Vector2.ZERO,Vector2.ZERO]
+	HOMES[attacker]=site.ATTACK[-1]
+	HOMES[defender]=Vector2(80,0)
 	grid.region = Bounds.GRID
 	grid.cell_size = Vector2(2,2)
 	grid.offset = -HALF
@@ -605,8 +616,11 @@ func nearest(p):
 
 # Roster indices are stable even if the player detaches or reforms a party.
 # The last deployment point on the attacking side belongs to the aid team.
+func deployment_angle(team:int)->float:
+	return .0 if team==attacker else PI
+
 func squad_count(team:int)->int:
-	return site.ATTACK.size()-1 if team==Roster.US else site.SECTORS.size()
+	return site.ATTACK.size()-1 if team==attacker else site.SECTORS.size()
 
 func medics(team:int):
 	return groups[team][squad_count(team)]
@@ -618,7 +632,7 @@ func start(seed_value:int=194407,approach_metres:float=.0,reinforced=false):
 	for team in 2:
 		var count=squad_count(team)
 		for slot in count+1:
-			var pos=site.ATTACK[slot] if team==Roster.US else (site.REAR if slot==count else site.SECTORS[slot])
+			var pos=site.ATTACK[slot] if team==attacker else (site.REAR if slot==count else site.SECTORS[slot])
 			var u=spawn(team,Roster.AID if slot==count else Roster.INF,pos,slot)
 			if slot<count:u.platoon=slot/3
 			groups[team].append(u)
@@ -627,14 +641,14 @@ func start(seed_value:int=194407,approach_metres:float=.0,reinforced=false):
 		support=preload("res://src/battle_support.gd").new()
 		support.deploy(self)
 	refresh_numbers()
-	owner[0]=1
-	control[0]=-1.
-	if approach_metres<=.0:set_objective(groups[0],POSTS[0],0)
-	for lane in squad_count(1):Works.deploy(self,groups[1][lane])
+	owner[0]=defender
+	control[0]=1. if defender==Roster.US else -1.
+	if approach_metres<=.0:set_objective(groups[attacker],POSTS[0],attacker)
+	for lane in squad_count(defender):Works.deploy(self,groups[defender][lane])
 	if approach_metres>.0:
 		opening=Opening.new()
 		opening.deploy(self,approach_metres)
-		set_objective(groups[Roster.US],POSTS[0],Roster.US)
+		set_objective(groups[attacker],POSTS[0],attacker)
 		opening.assign(self)
 	for team in 2:medics(team).decision=0
 	contact_system.prepare(self)
@@ -648,7 +662,7 @@ func spawn(team,kind,p,lane,amount=0):
 	u.id = serial
 	serial+=1
 	u.team = team
-	u.facing=PI*team
+	u.facing=deployment_angle(team)
 	u.look=u.facing
 	u.lane = lane
 	u.kind = kind
@@ -679,11 +693,11 @@ func spawn(team,kind,p,lane,amount=0):
 		var lateral=float(i%span)-.5*(columns-1)
 		m.slot = Vector2((int(i/span)-.5)*2.65,lateral*1.62)+Vector2(rng.randf_range(-.59,.59),rng.randf_range(-.41,.41))
 		m.slot.x+=.6*absf(lateral)
-		if team==1: m.slot.x *= -1
+		if team==defender: m.slot.x *= -1
 		m.home_slot=m.slot
 		m.at = nearest(u.pos+m.slot)
 		m.prev = m.at
-		m.face = 0. if team==0 else PI
+		m.face = u.facing
 		m.next_scan=tick+(u.id*7+i*3)%10
 		m.recheck=tick+(u.id+i)%8
 		m.gait = rng.randf_range(0,TAU)
@@ -933,18 +947,18 @@ var occupied={}
 func formation_point(u,m,index) -> Vector2:
 	if m.field_offset.is_finite() and u.spread.deployed(self,u):
 		return u.spread.lane_point(self,u,m.field_offset)
-	var q = u.pos+m.slot.rotated(u.facing-u.team*PI)
+	var q = u.pos+m.slot.rotated(u.facing-deployment_angle(u.team))
 	# Keep a travelling party attached to the current leader. The planned
 	# path is still the destination and each actor owns their own motion.
 	if u.kind==Roster.INF and (u.detachment or u.people.size()!=Roster.LINE[u.team].size()) and u.lead>=0 and index!=u.lead and not u.path.is_empty() and not u.contact and u.mission and not u.mission.catch_up:
 		var commander=u.people[u.lead]
-		var drift=commander.at-u.pos-commander.slot.rotated(u.facing-u.team*PI)
+		var drift=commander.at-u.pos-commander.slot.rotated(u.facing-deployment_angle(u.team))
 		var influence=.65 if u.detachment else smoothstep(4.5,9.,drift.length())*.46
 		q+=drift.limit_length(2.4)*influence
 	if u.formation==1:
 		q=u.pos+Vector2((index%2-.5)*2.02,(index/2-(ceili(u.people.size()*.5)-1)*.5)*2.13).rotated(u.facing-PI*.5)
 	elif u.formation==2:
-		q=u.pos+Vector2(m.slot.x*1.35,m.slot.y*1.62).rotated(u.facing-u.team*PI)
+		q=u.pos+Vector2(m.slot.x*1.35,m.slot.y*1.62).rotated(u.facing-deployment_angle(u.team))
 	return q
 
 func follow(u,m,index):
@@ -1472,11 +1486,11 @@ func capture():
 		if before!=owner[n]:
 			var who = "无人控制" if owner[n]<0 else ("美军占领" if owner[n]==0 else "德军占领")
 			dispatch.append([KEYS[n]+" · "+LOCATIONS[n]+"   "+who,age])
-		# Attackers must actually occupy the village. Contested time
+		# Attackers must actually occupy the objective. Contested time
 		# pauses the hold, losing the flag resets it.
-		if owner[n]!=0 or head[0]==0:score[0]=.0
-		elif gap>0:score[0]+=STEP
-		if owner[n]==1 and not opening:score[1]+=STEP
+		if owner[n]!=attacker or head[attacker]==0:score[attacker]=.0
+		elif head[attacker]>head[defender]:score[attacker]+=STEP
+		if owner[n]==defender and not opening:score[defender]+=STEP
 
 func step():
 	if winner>=0:return
@@ -1574,14 +1588,14 @@ func finish_if_ready():
 	var remaining=[0,0]
 	for u in units:
 		if u.kind==Roster.INF:remaining[u.team]+=u.total()
-	# Wounded infantry can recover. Even an undefended village must
-	# be entered and held by the attackers to complete their mission.
-	if remaining[0]==0:
-		winner=2 if remaining[1]==0 else 1
+	# Wounded infantry can recover. Even an empty position must be held.
+	var name="美军" if attacker==Roster.US else "德军"
+	if remaining[attacker]==0:
+		winner=2 if remaining[defender]==0 else defender
 		ended_by="步兵退出战斗"
-	elif score[0]+.0001>=HOLD_TIME:
-		winner=0
-		ended_by="美军占领"+site.TARGET
+	elif score[attacker]+.0001>=HOLD_TIME:
+		winner=attacker
+		ended_by=name+"占领"+site.TARGET
 	elif age>=FIGHT_TIME:
-		winner=1
-		ended_by="美军未能按时占领"+site.TARGET
+		winner=defender
+		ended_by=name+"未能按时占领"+site.TARGET

@@ -67,7 +67,7 @@ class Decision:
 		heard=s.tick+delivery(s,m,officer)
 		# Assign a sector once, never sweep it back and forth when the
 		# formation centre jitters. A real target always takes precedence.
-		var flank=m.slot.y*(-1. if u.team else 1.)
+		var flank=m.slot.y*(-1. if u.team==s.defender else 1.)
 		sector=clampf(flank*.093,-.47,.47)*(.54 if gun else 1.)
 
 	func under_fire(s,m)->bool:

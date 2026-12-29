@@ -1,5 +1,5 @@
 extends RefCounted
-## A single static surface for the nine positions. No node per sandbag,
+## A single static surface for the fieldworks. No node per sandbag,
 ## plank or post. The visual RNG never advances the battle clock.
 const Site=preload("res://src/fieldworks.gd")
 const Road=preload("res://src/roadside.gd")
@@ -20,7 +20,8 @@ static func terrain(site=Site):
 			if not xs.has(x):xs.append(x)
 		for z in [rect.position.y,rect.position.y+Site.END,rect.end.y-Site.END,rect.end.y]:
 			if not zs.has(z):zs.append(z)
-	if site==preload("res://src/coast.gd"):
+	var connected=site in [preload("res://src/coast.gd"),preload("res://src/pine_line.gd")]
+	if connected:
 		for rect:Rect2 in site.cuts:
 			for x in [rect.position.x,rect.position.x+Site.EDGE,rect.end.x-Site.EDGE,rect.end.x]:
 				if not xs.has(x):xs.append(x)
@@ -37,7 +38,7 @@ static func terrain(site=Site):
 		for i in range(-98,99):
 			if not zs.has(i*.5):zs.append(i*.5)
 	# Sample only the crater footprints on the extended western plain.
-	if site==preload("res://src/coast.gd") or site==preload("res://src/ridgeline.gd"):
+	if connected or site==preload("res://src/ridgeline.gd"):
 		for row in site.OUTER:
 			var edge=ceili(row.z*2.4)
 			for i in range(-edge,edge+1):
@@ -150,13 +151,13 @@ func revetment(r:Vector4):
 		piece(Vector3(center.x+.69,-r.w+.11,z),Vector3(.39,.22,.51),Color("605738"))
 		for dx in [-.10,.10]:piece(Vector3(center.x+.69+dx,-r.w+.119,z),Vector3(.026,.24,.52),Color("423929"))
 
-func build(site=Site,broken={},coastal=false):
+func build(site=Site,broken={},connected=false):
 	# Index the box geometry as well as the bags so a single draw call
 	# includes both kinds of detail.
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	rng.seed=194406
 	for i in site.SECTIONS.size():
-		if coastal and i in site.BUNKERS:continue
+		if connected and i in site.BUNKERS:continue
 		var r=site.SECTIONS[i]
 		rng.seed=194406+i*13
 		if broken.has(Vector2(r.x,r.y)):
@@ -165,7 +166,7 @@ func build(site=Site,broken={},coastal=false):
 				if n%5==0:sack(p,Vector3(.72,.105,.6),Color("7f7152"),n*.46)
 				else:piece(p,Vector3(.49,.092,.36),Color("5e4936"),n*1.71)
 		else:parapet(r)
-		if not coastal and r.w>0.:revetment(r)
+		if not connected and r.w>0.:revetment(r)
 	var node=MeshInstance3D.new()
 	node.name="Fieldworks"
 	node.mesh=tool.commit()

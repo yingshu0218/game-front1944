@@ -367,13 +367,13 @@ func gun_lane(s,c,m,actor,at:Vector2)->bool:
 # indirect-fire radius does not grant observation through a hill.
 func defended_approach(s)->bool:
 	for c in posts:
-		if c.team==s.Roster.US or c.kind!=HMG or c.unit.waiting:continue
+		if c.team==s.attacker or c.kind!=HMG or c.unit.waiting:continue
 		var m=c.unit.people[c.gunner]
 		if not s.Coordination.standing(m) or m.pressure.pinned or not m.ammo:continue
 		var lane=func(actor,p):return gun_lane(s,c,m,actor,p)
 		if s.contact_system.find_infantry(s,c.team,c.at,Gear.effective_reach(m),c.unit.id,m,Vector2.ZERO,m,lane,true)>=0:return true
 	for v in armor:
-		if v.team==s.Roster.US or v.hp<=.0:continue
+		if v.team==s.attacker or v.hp<=.0:continue
 		var eye=p3(s,v.at,3.18)
 		for u in s.units:
 			if u.team==v.team or u.kind!=s.Roster.INF or u.aboard or u.station:continue
@@ -390,7 +390,7 @@ func defended_approach(s)->bool:
 # or a stopped lead element cannot pull a crew forward into the open.
 func set_back(s,line:float):
 	for c in posts:
-		if c.team!=s.Roster.US:continue
+		if c.team!=s.attacker:continue
 		var u=c.unit
 		var target=c.at
 		c.at=s.nearest(Vector2(line-(12. if c.kind==HMG else 24.),target.y))
@@ -405,14 +405,14 @@ func set_back(s,line:float):
 			m.crouch=.0
 		s.route(u,target,"携行支援",true)
 	for v in armor:
-		if v.team!=s.Roster.US:continue
+		if v.team!=s.attacker:continue
 		v.at=s.nearest(Vector2(line-29.,v.at.y))
 		v.before=v.at
 
 func carry(s):
 	var first=-INF
 	var second=-INF
-	for u in s.groups[s.Roster.US]:
+	for u in s.groups[s.attacker]:
 		if u.kind!=s.Roster.INF or u.alive==0 or u.aboard:continue
 		var x=u.visible_center(1.).x
 		if x>first:

@@ -89,7 +89,7 @@ static func free_place(s,j,helper,p:Vector2)->bool:
 # The front is a friendly formation reference. Distant enemy observations
 # cannot rotate an evacuation that is already underway.
 static func rear_axis(s,host,from:Vector2,source:Vector2)->Vector2:
-	var home=Vector2.LEFT if host.team==0 else Vector2.RIGHT
+	var home=Vector2.LEFT if host.team==s.attacker else Vector2.RIGHT
 	var observed=Vector2.ZERO
 	var groups=0
 	for u in s.groups[host.team]:

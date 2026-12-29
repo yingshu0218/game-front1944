@@ -99,14 +99,16 @@ static func index_scene(s,centers):
 		s.grenades.add(boundary,cap.base+TOP-r.w,s.Grenades.STONE if gun_bay else s.Grenades.EARTH)
 
 static func seats(s,b,unique):
-	# Three starting works per platoon sector. The remaining trenches
+	# Three initial soldiers per firing bay. The remaining trenches
 	# and parapets are available to troops of either side during play.
+	if s.site.SECTIONS.is_empty():return
+	var guard=s.site.SECTORS.size()*s.Roster.size_of(s.defender,s.Roster.INF)/3
 	for i in s.site.SECTIONS.size():
 		var r=s.site.SECTIONS[i]
 		var boundary=wall(r)
 		var label=TRENCH if r.w>0. else BAGS
 		if i in s.land.get("bunkers",[]):label="机枪碉堡"
-		b.add_front(s,Vector2(r.x+STAND,r.y),Vector2.RIGHT,label,boundary,unique,i<s.site.SECTORS.size()*3)
+		b.add_front(s,Vector2(r.x+STAND,r.y),Vector2.RIGHT,label,boundary,unique,i<guard)
 		b.add_front(s,Vector2(r.x-STAND,r.y),Vector2.LEFT,BAGS,boundary,unique)
 
 static func deploy(s,u):
@@ -114,11 +116,12 @@ static func deploy(s,u):
 	u.mission.radius=s.land.get("guard_radius",u.mission.radius)
 	u.mission.guard_name=["北侧",s.site.TARGET,"南侧"][u.lane]
 	u.mission.title=u.mission.guard_name+"防线"
-	var deployment=DETAIL[u.lane]
+	var deployment=s.land.get("guard_detail",DETAIL)[u.lane]
 	if u.lane*3 in s.land.get("bunkers",[]):deployment=[3,2,5,1,0,6,7,4,8]
-	for n in 9:
+	assert(deployment.size()==u.people.size())
+	for n in deployment.size():
 		var m=u.people[deployment[n]]
-		var id=s.behavior.garrison[u.lane*9+n]
+		var id=s.behavior.garrison[u.lane*deployment.size()+n]
 		var p=s.behavior.spots[id]
 		assert(u.mission.contains(p) and not s.behavior.taken.has(id))
 		m.at=p

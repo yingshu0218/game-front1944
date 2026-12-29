@@ -168,6 +168,7 @@ func start_screen():
 	tx("西线",x-5,y-126,94,IV,BOLD)
 	tx("1944",x+199,y-123,136,GOLD,TALL)
 	# The menu remains a single step. Switching maps previews real deployable troops.
+	var menu_width=148.*app.MAPS.size()-10.
 	for i in app.MAPS.size():
 		var r=Rect2(x+148*i,y-48,138,78)
 		var hot=hit(app.MAPS[i],r)
@@ -176,26 +177,26 @@ func start_screen():
 		box(r,Color("20302ef5") if chosen else (HOT if hot else DEEP),GOLD if chosen else Color("a5beb869"),2 if chosen else 1)
 		var a=r.position
 		if chosen:box(Rect2(a.x,a.y,5,78),GOLD)
-		tx([Model.Works.TITLE,Model.Ridge.TITLE,Model.Coast.TITLE][i],a.x+16,a.y+24,23,ink,BOLD)
-		tx(["村庄攻防","阵地攻防","海岸攻防"][i],a.x+17,a.y+54,16,IV if chosen else WEAK)
+		tx(Model.FIELDS[i].TITLE,a.x+16,a.y+24,23,ink,BOLD)
+		tx(["村庄攻防","阵地攻防","海岸攻防","野外战壕"][i],a.x+17,a.y+54,16,IV if chosen else WEAK)
 		box(Rect2(a.x+99,a.y+13,25,25),Color.TRANSPARENT,Color(ink,.45))
 		mid(str(i+1),a.x+111.5,a.y+25,17,ink,TALL)
-	tx("美军占领%s并守住 20 秒，德军坚守 4 分钟"%app.s.site.TARGET,x,y+68,18,IV)
+	tx("%s占领%s并守住 20 秒，%s坚守 4 分钟"%[NAMES[app.s.attacker],app.s.site.TARGET,NAMES[app.s.defender]],x,y+68,18,IV)
 	for i in 2:
-		var a=x+220*i
+		var a=x+296*i
 		draw_circle(Vector2(a+5,y+109),5,SIDES[i],true,-1.,true)
-		var caption="美军进攻" if i==0 else "德军防守"
+		var caption=NAMES[i]+("进攻" if i==app.s.attacker else "防守")
 		if app.s.squad_count(i)>3:caption+="  %d 班"%app.s.squad_count(i)
 		tx("%s  %d 人"%[caption,app.s.initial[i]],a+20,y+109,17,SIDES[i],BOLD)
 	var arms="火力支援   开     ·     重机枪   迫击炮   坦克" if app.reinforced else "火力支援   关     ·     步兵战"
-	tab("reinforce",arms+"     L",Rect2(x,y+138,434,42),app.reinforced,false,16)
-	var r=Rect2(x,y+193,434,68)
+	tab("reinforce",arms+"     L",Rect2(x,y+138,menu_width,42),app.reinforced,false,16)
+	var r=Rect2(x,y+193,menu_width,68)
 	var hot=hit("play",r)
 	box(r,PALE if hot else GOLD)
 	poly([0,-9,14,0,0,9],INK,Vector2(x+27,y+227))
 	tx("开始攻防战",x+62,y+227,24,INK,BOLD)
-	box(Rect2(x+337,y+213,68,28),Color.TRANSPARENT,Color("22281877"),1.)
-	mid("ENTER",x+371,y+227,18,INK,TALL)
+	box(Rect2(x+menu_width-97,y+213,68,28),Color.TRANSPARENT,Color("22281877"),1.)
+	mid("ENTER",x+menu_width-63,y+227,18,INK,TALL)
 	tx("单机    /    "+str(ProjectSettings.get_setting("application/config/version")),x,h-43,15,Color("d6d8caac"),BOLD)
 
 func objective():
@@ -353,25 +354,26 @@ func header():
 	var owner=s.owner[0]
 	for t in 2:
 		var col=SIDES[t]
-		var points=s.score[0] if t==0 else s.age
+		var assault=t==s.attacker
+		var points=s.score[t] if assault else s.age
 		var a=x+18 if t==0 else x+382
-		tx(NAMES[t]+("进攻" if t==0 else "防守"),a,37,16,col,BOLD)
+		tx(NAMES[t]+("进攻" if assault else "防守"),a,37,16,col,BOLD)
 		var hidden=f.vision.enabled and app.team!=t
 		if hidden:
 			var who="目视" if app.individual else ("班视野" if app.view==app.SQUAD else "可见")
 			right("%s %d 人"%[who,f.vision.count],a+172,37,15,IV,BOLD)
 		else:
 			tx("%d 人"%s.troops[t],a+72,37,16,IV,BOLD)
-			right(("%d/%d秒"%[int(points),int(Model.HOLD_TIME)]) if t==0 else "%s%d人"%[s.site.TARGET,s.heads[t][0]],a+174,37,13,WEAK)
+			right(("%d/%d秒"%[int(points),int(Model.HOLD_TIME)]) if assault else "%s%d人"%[s.site.TARGET,s.heads[t][0]],a+174,37,13,WEAK)
 		box(Rect2(a,58,170,4),Color("3c4b4a"))
-		box(Rect2(a,58,170*clampf(points/(Model.HOLD_TIME if t==0 else Model.FIGHT_TIME),0.,1.),4),col)
+		box(Rect2(a,58,170*clampf(points/(Model.HOLD_TIME if assault else Model.FIGHT_TIME),0.,1.),4),col)
 	var contested=s.heads[0][0]>0 and s.heads[1][0]>0
 	if s.opening:
 		mid("尚未接敌",center,35,18,IV,BOLD)
-		mid("分散推进" if app.team==0 else "观察警戒",center,60,14,SIDES[app.team])
+		mid("分散推进" if app.team==s.attacker else "观察警戒",center,60,14,SIDES[app.team])
 	else:
 		mid(clock_text(ceilf(maxf(.0,Model.FIGHT_TIME-s.age))),center,35,24,IV,TALL)
-		mid("争夺"+s.site.TARGET if contested or owner<0 else ["美军占领","德军驻守"][owner],center,60,14,GOLD if contested or owner<0 else SIDES[owner])
+		mid("争夺"+s.site.TARGET if contested or owner<0 else NAMES[owner]+("占领" if owner==s.attacker else "驻守"),center,60,14,GOLD if contested or owner<0 else SIDES[owner])
 	tab("speed",app.SPEED_TEXT[app.speed],Rect2(w-282,22,76,42))
 	tab("step","单步",Rect2(w-200,22,68,42))
 	tab("pause","继续" if app.paused else "暂停",Rect2(w-126,22,103,42),app.paused)

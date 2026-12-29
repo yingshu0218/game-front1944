@@ -3,19 +3,9 @@ extends "res://src/ridge_mesh.gd"
 ## random stream. No nodes or timers per board, obstacle, or tuft of grass.
 const Beach=preload("res://src/coast.gd")
 const Works=preload("res://src/fieldworks.gd")
-const Field=preload("res://src/fieldworks_mesh.gd")
 const HIGH=Beach.HEIGHT
 const STONE=Color("908d7d")
-const WOOD=Color("876442")
 const RUST=Color("694835")
-
-func finish(parent,title:String):
-	var node=MeshInstance3D.new()
-	node.name=title
-	node.mesh=tool.commit()
-	parent.add_child(node)
-	tool=SurfaceTool.new()
-	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 
 func pillbox(r:Vector4):
 	var p=Vector3(r.x,HIGH,r.y)
@@ -60,48 +50,6 @@ func pillbox(r:Vector4):
 			beam(a,c,.029,Color("443529"))
 			if rng.randf()<.66:triangle(a,b,c,Color("586241")*rng.randf_range(.65,1.24))
 	brush(Vector2(r.x+1.6,r.y-3.),Vector2(r.x+1.6,r.y+3.),4.2,Color(.97,.86,.26,.07))
-
-func trench_art(parent):
-	var bags=Field.new().build(Beach,{},true)
-	bags.position.y=HIGH
-	bags.name="Fieldworks"
-	parent.add_child(bags)
-	# Lay boards once, even where two trench runs cross. Sheeting ends at
-	# the boundary of the UNION, so all side passages stay open.
-	var boards={}
-	for rect:Rect2 in Beach.cuts:
-		var along=Vector2.DOWN if rect.size.y>=rect.size.x else Vector2.RIGHT
-		var normal=along.orthogonal()
-		var center=rect.get_center()
-		var length=rect.size.dot(along)
-		var a=center-along*(length*.5-.52)
-		var b=center+along*(length*.5-.52)
-		var yaw=.0 if along==Vector2.DOWN else PI*.5
-		brush(a,b,2.73,Color(.97,.67,.33,.14))
-		var n=maxi(1,roundi((length-1.)/.335))
-		for i in n:
-			var q=a.lerp(b,(i+.5)/n)
-			var key=Vector2i((q*2.).round())
-			if boards.has(key) and boards[key]!=along:continue
-			boards[key]=along
-			piece(Vector3(q.x,HIGH-.513,q.y),Vector3(rng.randf_range(1.29,1.61),.037,.294),WOOD*rng.randf_range(.63,1.12),yaw+rng.randf_range(-.028,.028))
-		var count=ceili(length/.7)
-		for side in [-1.,1.]:
-			for j in count:
-				var q=center+along*((float(j)+.5)/count-.5)*length
-				if Beach.trench(q+normal*side*(Beach.HALF+.048))<-.04:continue
-				var pos=q+normal*side*1.13
-				var span=length/count
-				for k in 3:
-					piece(Vector3(pos.x,HIGH-.43+.164*k,pos.y),Vector3(.132,.155,span+.014),WOOD*rng.randf_range(.65,1.14),yaw)
-				if j%2==0:
-					pos-=normal*.14*side
-					piece(Vector3(pos.x,HIGH-.226,pos.y),Vector3(.14,.75,.14),Color("584735"))
-	for r in Beach.SECTIONS:
-		var box=Vector3(r.x+2.18,HIGH-.354,r.y+1.69)
-		piece(box,Vector3(.4,.316,.71),Color("63583b"))
-		for side in [-1.,1.]:
-			piece(box+Vector3(0,.014,.236*side),Vector3(.42,.329,.049),Color("42392b"))
 
 func block(row):
 	var origin=Vector3(row[0],0.,row[1])
@@ -320,7 +268,7 @@ func populate(parent,s):
 	for item in Beach.SEAWALL:block(item)
 	for item in Beach.SPURS:spur(item)
 	finish(parent,"Breakwater")
-	trench_art(parent)
+	trench_art(parent,Beach,HIGH)
 	finish(parent,"TrenchBoards")
 	bluff()
 	finish(parent,"CliffFace")

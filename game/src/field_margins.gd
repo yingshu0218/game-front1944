@@ -1,5 +1,5 @@
 extends RefCounted
-## Worn turf, hedgerow shadows and wheel ruts on the two western approaches.
+## Worn turf, hedgerow shadows and wheel ruts on the western approaches.
 ## Texture axes run from (-352,-80) to (-32,80). No physics or RNG state.
 const SCALE=4.
 const ORIGIN=Vector2(-352,-80)
@@ -75,6 +75,8 @@ func bake(s)->ImageTexture:
 			for i in 5:
 				var edge=top+Vector2.from_angle(i*2.39)*2.5
 				line(at.lerp(top,.51),edge,.26,Color(.0,.54,.0,.0))
+	elif s.scenario==s.PINE:
+		trail(s.site.TRACK,true)
 	else:
 		for path in [[[-294,3],[-263,-1],[-248,-7],[-225,1],[-203,3]],[[-212,3],[-193,-3],[-175,5],[-148,8],[-130,-1],[-104,6],[-94,6]]]:
 			trail(path,true)

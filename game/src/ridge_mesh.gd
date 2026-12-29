@@ -3,6 +3,8 @@ extends RefCounted
 ## its own seed so opening the selector never changes a firefight.
 const Map=preload("res://src/ridgeline.gd")
 const Road=preload("res://src/roadside.gd")
+const WOOD=Color("876442")
+const Field=preload("res://src/fieldworks_mesh.gd")
 const SIZE=1024
 const SCALE=SIZE/432.
 var soil=Image.create_empty(SIZE+SIZE/2,SIZE,false,Image.FORMAT_RGBA8)
@@ -95,7 +97,57 @@ func shelter(s,index:int):
 			var leaf=branch+rot*Vector3(.24,rng.randf_range(.06,.24),.27 if j%2 else -.31)
 			triangle(branch,leaf,branch+(b-a)*.28,Color("363d25")*rng.randf_range(.53,1.48))
 
-func crater(row:Vector3):
+func finish(parent,title:String):
+	var node=MeshInstance3D.new()
+	node.name=title
+	node.mesh=tool.commit()
+	parent.add_child(node)
+	tool=SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+func trench_art(parent,site,high:float):
+	var bags=Field.new().build(site,{},true)
+	bags.position.y=high
+	bags.name="Fieldworks"
+	parent.add_child(bags)
+	# Lay boards once, even where two trench runs cross. Sheeting ends at
+	# the boundary of the UNION, so all side passages stay open.
+	var boards={}
+	for rect:Rect2 in site.cuts:
+		var along=Vector2.DOWN if rect.size.y>=rect.size.x else Vector2.RIGHT
+		var normal=along.orthogonal()
+		var center=rect.get_center()
+		var length=rect.size.dot(along)
+		var a=center-along*(length*.5-.52)
+		var b=center+along*(length*.5-.52)
+		var yaw=.0 if along==Vector2.DOWN else PI*.5
+		brush(a,b,2.73,Color(.97,.67,.33,.14))
+		var n=maxi(1,roundi((length-1.)/.335))
+		for i in n:
+			var q=a.lerp(b,(i+.5)/n)
+			var key=Vector2i((q*2.).round())
+			if boards.has(key) and boards[key]!=along:continue
+			boards[key]=along
+			piece(Vector3(q.x,high-.513,q.y),Vector3(rng.randf_range(1.29,1.61),.037,.294),WOOD*rng.randf_range(.63,1.12),yaw+rng.randf_range(-.028,.028))
+		var count=ceili(length/.7)
+		for side in [-1.,1.]:
+			for j in count:
+				var q=center+along*((float(j)+.5)/count-.5)*length
+				if site.trench(q+normal*side*(site.HALF+.048))<-.04:continue
+				var pos=q+normal*side*1.13
+				var span=length/count
+				for k in 3:
+					piece(Vector3(pos.x,high-.43+.164*k,pos.y),Vector3(.132,.155,span+.014),WOOD*rng.randf_range(.65,1.14),yaw)
+				if j%2==0:
+					pos-=normal*.14*side
+					piece(Vector3(pos.x,high-.226,pos.y),Vector3(.14,.75,.14),Color("584735"))
+	for r in site.SECTIONS:
+		var box=Vector3(r.x+2.18,high-.354,r.y+1.69)
+		piece(box,Vector3(.4,.316,.71),Color("63583b"))
+		for side in [-1.,1.]:
+			piece(box+Vector3(0,.014,.236*side),Vector3(.42,.329,.049),Color("42392b"))
+
+func crater(row:Vector3,landscape=Map):
 	var p=Vector2(row.x,row.y)
 	brush(p,p,row.z*1.38,Color(.67,.51,.84,1.))
 	# The continuous terrain forms both the bowl and the rim. Lay clods
@@ -104,11 +156,11 @@ func crater(row:Vector3):
 		var dir=Vector2.from_angle(TAU*i/29.)
 		var edge=p+dir*row.z*rng.randf_range(.75,1.21)
 		var size=Vector3(rng.randf_range(.09,.29),rng.randf_range(.043,.124),rng.randf_range(.08,.28))
-		piece(Vector3(edge.x,Map.ground(edge),edge.y),size,Color("5d422e")*rng.randf_range(.48,1.19),rng.randf()*PI)
+		piece(Vector3(edge.x,landscape.ground(edge),edge.y),size,Color("5d422e")*rng.randf_range(.48,1.19),rng.randf()*PI)
 
-func trunk(p:Vector2,forest:bool):
+func trunk(p:Vector2,forest:bool,landscape=Map):
 	if forest:forest_feet.append(p)
-	var foot=Vector3(p.x,Map.ground(p),p.y)
+	var foot=Vector3(p.x,landscape.ground(p),p.y)
 	var height=rng.randf_range(6.,15.) if forest else rng.randf_range(3.9,5.)
 	var bark=Color("45382c")*rng.randf_range(.71,1.22)
 	var top=foot+Vector3(rng.randf_range(-.36,.36),height,rng.randf_range(-.32,.32))

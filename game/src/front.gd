@@ -11,8 +11,8 @@ var vision=preload("res://src/field_vision.gd").new()
 var haze=preload("res://src/smoke_view.gd").new()
 var blasts=preload("res://src/blast_view.gd").new()
 var support_view=preload("res://src/support_view.gd").new()
-var damage_nodes=[{},{},{}]
-var damage_seen=[0,0,0]
+var damage_nodes=[{},{},{},{}]
+var damage_seen=[0,0,0,0]
 var bursts=preload("res://src/battle_fx.gd").new()
 var cutaways=[]
 var closeup=false
@@ -70,12 +70,16 @@ var vfx_rng=RandomNumberGenerator.new()
 var village=Node3D.new()
 var ridge=Node3D.new()
 var coast=Node3D.new()
+var pine=Node3D.new()
+var pine_ground
+var pine_data
+var pine_feet=PackedVector2Array()
 var soil=MeshInstance3D.new()
 var border=MeshInstance3D.new()
 var village_ground
 var ridge_ground
-var edges=[null,null]
-var surveys=[null,null]
+var edges=[null,null,null,null]
+var surveys=[null,null,null,null]
 var ridge_data
 var coast_ground
 var coast_data
@@ -83,8 +87,10 @@ var forest_feet=PackedVector2Array()
 
 func prepare_materials(components,open_field:bool):
 	for component in components:
+		var scene=Model.RIDGE if open_field else Model.VILLAGE
+		if component.get_parent()==coast:scene=Model.COAST
+		if component.get_parent()==pine:scene=Model.PINE
 		if component.name in ["GardenWalls","Fieldworks","SeaObstacles"]:
-			var scene=Model.COAST if component.get_parent()==coast else (Model.RIDGE if open_field else Model.VILLAGE)
 			damage_nodes[scene][str(component.name)]=component
 		if component.name=="Orchard":season.orchard=component
 		var detail=ShaderMaterial.new()
@@ -100,10 +106,8 @@ func prepare_materials(components,open_field:bool):
 		detail.set_shader_parameter("concrete",component.name=="Breakwater")
 		if component.name=="GardenWalls" and component.get_parent()!=coast:
 			detail.set_shader_parameter("raised",true)
-			var id=Model.RIDGE if open_field else Model.VILLAGE
-			if not surveys[id]:
-				surveys[id]=Model.Ridge.survey.texture() if open_field else Model.Works.survey.texture()
-			detail.set_shader_parameter("relief_map",surveys[id])
+			if not surveys[scene]:surveys[scene]=Model.FIELDS[scene].survey.texture()
+			detail.set_shader_parameter("relief_map",surveys[scene])
 		# Follow cameras cut through the roof, never the trench floor,
 		# sandbags or sill that the soldier is resting the weapon on.
 		if component.get_parent()==coast:
@@ -121,7 +125,7 @@ func refresh_damage():
 	if damage_seen[scene]==broken.size():return
 	damage_seen[scene]=broken.size()
 	var nodes=damage_nodes[scene]
-	var section=FieldMesh.new().build(model.site,broken,scene==Model.COAST)
+	var section=FieldMesh.new().build(model.site,broken,scene in [Model.COAST,Model.PINE])
 	nodes.Fieldworks.mesh=section.mesh
 	section.free()
 	if scene==Model.COAST:
@@ -137,6 +141,17 @@ func refresh_damage():
 func select_terrain(s):
 	var field_battle=s.scenario==Model.RIDGE
 	var on_coast=s.scenario==Model.COAST
+	var in_pines=s.scenario==Model.PINE
+	if in_pines and not pine_ground:
+		var maker=preload("res://src/pine_mesh.gd").new()
+		maker.plant(pine)
+		pine_feet=maker.forest_feet
+		pine.add_child(preload("res://src/roadside.gd").build(s.roadside,{},s.site))
+		prepare_materials(pine.get_children(),true)
+		pine_ground=FieldMesh.terrain(s.site)
+		pine_ground.surface_set_material(0,soil_mat)
+		pine_data=ImageTexture.create_from_image(maker.soil)
+	if in_pines and s.opening:s.opening.index_trees(s,pine_feet)
 	if on_coast and not coast_ground:
 		var maker=preload("res://src/coast_mesh.gd").new()
 		maker.populate(coast,s)
@@ -155,23 +170,24 @@ func select_terrain(s):
 		ridge_ground.surface_set_material(0,soil_mat)
 		ridge_data=ImageTexture.create_from_image(maker.soil)
 	if field_battle and s.opening:s.opening.index_trees(s,forest_feet)
-	village.visible=not field_battle and not on_coast
+	pine.visible=in_pines
+	village.visible=s.scenario==Model.VILLAGE
 	ridge.visible=field_battle
 	coast.visible=on_coast
 	border.position.y=-1.35 if on_coast else -3.5
-	soil.mesh=[village_ground,ridge_ground,coast_ground][s.scenario]
-	soil_mat.set_shader_parameter("ground_data",[preload("res://assets/ground_data.png"),ridge_data,coast_data][s.scenario])
-	soil_mat.set_shader_parameter("on_ridge",field_battle or on_coast)
+	soil.mesh=[village_ground,ridge_ground,coast_ground,pine_ground][s.scenario]
+	soil_mat.set_shader_parameter("ground_data",[preload("res://assets/ground_data.png"),ridge_data,coast_data,pine_data][s.scenario])
+	soil_mat.set_shader_parameter("on_ridge",field_battle or on_coast or in_pines)
 	soil_mat.set_shader_parameter("surf_limit",Model.Coast.SEA_LIMIT)
 	soil_mat.set_shader_parameter("coast",on_coast)
 	if not on_coast:
 		if not edges[s.scenario]:
 			edges[s.scenario]=preload("res://src/field_margins.gd").new().bake(s)
 		soil_mat.set_shader_parameter("verge",edges[s.scenario])
-	meadow.shader.set_shader_parameter("on_ridge",field_battle)
+	meadow.shader.set_shader_parameter("on_ridge",field_battle or in_pines)
 	meadow.shader.set_shader_parameter("rolling",not on_coast)
 	if not on_coast:meadow.shader.set_shader_parameter("relief_map",surveys[s.scenario])
-	meadow.shader.set_shader_parameter("earth",ridge_data if field_battle else preload("res://assets/earth.jpg"))
+	meadow.shader.set_shader_parameter("earth",pine_data if in_pines else (ridge_data if field_battle else preload("res://assets/earth.jpg")))
 	for i in flag_cloth.size():
 		flag_cloth[i].get_parent().position.y=2.65+s.elevation(Model.POSTS[i])
 	for shader in [ranks.mat,ranks.distant]:
@@ -186,6 +202,8 @@ func _ready():
 	add_child(village)
 	add_child(ridge)
 	ridge.visible=false
+	add_child(pine)
+	pine.visible=false
 	add_child(coast)
 	coast.visible=false
 	var scene=preload("res://assets/bocage.glb").instantiate()
@@ -538,7 +556,7 @@ func set_view(dt,paused_view=false):
 	if menu:
 		# Use a close view of the initial roster, without running a second
 		# simulation or advancing anyone before the start button.
-		var subject=model.groups[1][1].people[2]
+		var subject=model.groups[model.defender][1].people[2]
 		yaw=-.74+sin(movie_time*.134)*.052
 		tilt=.37+sin(movie_time*.11)*.012
 		zoom=3.75
@@ -546,13 +564,19 @@ func set_view(dt,paused_view=false):
 			yaw=-1.03+sin(movie_time*.12)*.055
 			tilt=.41+sin(movie_time*.11)*.012
 			zoom=4.65
+		elif model.scenario==Model.PINE:
+			subject=model.groups[model.defender][1].people[4]
+			yaw=.62+sin(movie_time*.12)*.045
+			tilt=.52+sin(movie_time*.11)*.012
+			zoom=4.9
 		elif model.scenario==Model.COAST:
-			subject=model.groups[1][0].people[2]
+			subject=model.groups[model.defender][0].people[2]
 			yaw=-1.23+sin(movie_time*.12)*.055
 			tilt=.195+sin(movie_time*.11)*.009
 			zoom=7.25
 		focus=subject.at-Vector2.from_angle(-yaw)*(zoom*get_viewport().get_visible_rect().size.aspect()*.19)
 		focus_height=.85
+		if model.scenario==Model.PINE:focus_height=.36
 		if model.scenario==Model.COAST:focus_height=1.36+Model.Coast.HEIGHT
 		env.fog_depth_begin=172
 		env.fog_depth_end=254.

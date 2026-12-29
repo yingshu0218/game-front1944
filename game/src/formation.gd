@@ -91,7 +91,7 @@ static func layout(s,u):
 		else:
 			var n=cols if i<cols else size-cols
 			var x=-1.15 if i<cols else 1.15
-			m.slot=Vector2(x if u.team==0 else -x,(i%cols-.5*(n-1))*2.25)
+			m.slot=Vector2(x if u.team==s.attacker else -x,(i%cols-.5*(n-1))*2.25)
 	u.lead=s.Coordination.commander(u)
 
 static func apply(s,team,ids,operation,point=Vector2.INF,defending=false):
