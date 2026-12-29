@@ -543,6 +543,10 @@ func advance(s,u):
 			# action queue and never generates an event of its own.
 			lift_goal=.43 if m.relay_role==Relay.WAIT or s.tick<m.relay_depart else .235
 			drain=.152
+		elif m.parapet.sliding and not busy and not m.helping and not m.wounded and not m.lost:
+			# Two hands on the weapon, stock drawn in clear of the lip.
+			lift_goal=.31 if m.hide_until>s.tick else .40
+			drain=.23
 		elif m.settled and (m.barrier or m.edge) and not busy and not focused and not holding and not cycling and m.brace<.1 and not m.avoiding():
 			# Draw the stock close instead of swinging back to a march.
 			lift_goal=.32 if m.hide_until>s.tick or m.edge==Corner.BACK else .42

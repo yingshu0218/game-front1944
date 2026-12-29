@@ -552,6 +552,8 @@ void vertex(){
 	vec4 bore=bore_line(pose_palette,row,bore_tip);
 	float mount=smoothstep(.34,.91,ready)*(1.-unavailable)*(1.-handling);
 	vec4 caution=cover_response(pose_palette,row,(1.-unavailable)*(1.-prone)*(1.-handling),ready);
+	vec4 traverse=lateral_step(pose_palette,row,(1.-unavailable)*(1.-prone)*(1.-handling));
+	transfer_load(hip,tilt_body,traverse,caution.x);
 	cover_shoulders(torso_angle,yaw,tilt_body,caution);
 	mount_chest(torso_angle,yaw,mount,resting,prone,on_side,seed,top);
 	float shoulder_turn=yaw*spine_alignment(align_body,prone,down,work,jump);
@@ -698,6 +700,8 @@ void vertex(){
 		pole.z+=.51*side*same_side*sag;
 		vec3 forward_knee=wall_yaw(vec3(1.,.06,.19*side),sole.z);
 		pole=mix(pole,forward_knee,planted_wall*(1.-sole.y)*(1.-jump));
+		lateral_ankle(foot,toe_yaw,foot_tilt,side,traverse);
+		pole=mix(pole,wall_yaw(vec3(1.,.06,side*.39),traverse.w),traverse.x);
 		vec2 ramp=ramp_step(MODEL_MATRIX,foot)*living*(1.-jump);
 		foot.y+=ramp.x;
 		foot_tilt+=ramp.y*(1.-shoe_drag);
@@ -705,7 +709,7 @@ void vertex(){
 		// Rear knee keeps a contact patch until both arms take the load.
 		vec3 pad=shin_contact(foot,side,slide_knee);
 		float normal_knee=1.-clamp(squat+paired+reverse_knee+planted_wall+jump,0.,1.);
-		knee=mix(knee,rear_knee(foot,hip.y,side,sole.z,lift_boot),sole.y*planted_wall*(1.-jump));
+		knee=mix(knee,rear_knee(foot,hip.y,side,sole.z,lift_boot),sole.y*planted_wall*(1.-jump)*(1.-traverse.x));
 		knee=mix(knee,pad,back*(1.-transfer.w)*smoothstep(.64,.97,sit)*(1.-smoothstep(.22,.62,fall))*normal_knee);
 		knee=mix(knee,vec3(.01,.096,.18*side),free_pair);
 		knee=mix(knee,vec3(-.042,.096,.192),free_reverse*(1.-rear));
@@ -718,7 +722,7 @@ void vertex(){
 		knee.y=mix(knee.y,.099+.022*trail_leg,contact_leg*.94);
 		knee.y+=.081*knee_in*(1.-trail_leg);
 		if(limb<1.5){
-			float swivel_boot=mix(toe_yaw,.07*side+.25*side*prone,max(sit*(1.-planted_wall),prone));
+			float swivel_boot=mix(toe_yaw,.07*side+.25*side*prone,max(sit*(1.-planted_wall)*(1.-traverse.x),prone));
 			mat3 boot=twist(mix(swivel_boot,sprawl*.72+.43*side,slide0))*pitch(foot_tilt)*roll(.27*side*slide0);
 			p=foot+boot*(p-vec3(0.,.107,.111*side));
 			n=boot*n;

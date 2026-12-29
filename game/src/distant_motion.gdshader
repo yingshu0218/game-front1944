@@ -246,6 +246,8 @@ void vertex(){
 	vec4 bore=bore_line(pose_palette,row,bore_tip);
 	float mount=smoothstep(.34,.91,hand.x)*(1.-unavailable)*(1.-handling);
 	vec4 caution=cover_response(pose_palette,row,(1.-unavailable)*(1.-ground)*(1.-handling),hand.x);
+	vec4 traverse=lateral_step(pose_palette,row,(1.-unavailable)*(1.-ground)*(1.-handling));
+	transfer_load(hip,roll,traverse,caution.x);
 	cover_shoulders(bow,turn,roll,caution);
 	mount_chest(bow,turn,mount,other.x,ground,sideways,style,top);
 	float cs=cos(roll),sn=sin(roll);
@@ -315,14 +317,21 @@ void vertex(){
 		knee=mix(knee,mix(vec3(-.217,.274,.464),vec3(-.443,.111,-.12),rear),sideways);
 		foot.x=mix(foot.x,-.358*wave-.048*side,haul*shoulder_up);
 		foot=mix(foot,vec3(-heading*(.741-.05*side),.103,side*.206),trail_body);
+		float tuck=(legs.w+(1.-rear)*other.y)*(1.-plant);
+		float pitch_weight=(1.-clamp(legs.x+legs.y+legs.z+legs.w+other.y,0.,1.))*(1.-plant)*(1.-jump);
+		rocker=rocker*pitch_weight-1.145*tuck+toe_roll*plant;
+		toe_yaw=mix(toe_yaw,sole.z+.169*side,plant);
+		lateral_ankle(foot,toe_yaw,rocker,side,traverse);
 		vec2 ramp=ramp_step(MODEL_MATRIX,foot)*(1.-laid)*(1.-jump);
 		foot.y+=ramp.x;
 		knee.y+=ramp.x*.42;
-		rocker+=ramp.y;
+		if(traverse.x>.0){
+			vec3 lateral_pole=wall_yaw(vec3(1.,.06,.39*side),traverse.w);
+			knee=mix(knee,joint(pelvis,foot,.444,.398,lateral_pole),traverse.x);
+		}
+		rocker+=ramp.y*mix(pitch_weight,1.,traverse.x);
 		if(part<1.5){
-			float tuck=(legs.w+(1.-rear)*other.y)*(1.-plant);
-			rocker*=1.-clamp(legs.x+legs.y+legs.z+legs.w+other.y,0.,1.);
-			mat3 boot=spin(mix(toe_yaw,sole.z+.169*side,plant))*lean(mix(rocker*(1.-plant)*(1.-jump)-1.145*tuck+toe_roll*plant,-1.47*heading,laid));
+			mat3 boot=spin(toe_yaw)*lean(mix(rocker,-1.47*heading,laid));
 			p=foot+boot*(p-vec3(0.,.107,.111*side));
 			n=boot*n;
 		}else if(part<2.5){

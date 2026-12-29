@@ -35,8 +35,12 @@ func add(t:int,amount:float):
 	value=minf(100.,value+impulse)
 	if value>=PIN:pinned=true
 
+static func protected_from(s,m,origin:Vector2)->bool:
+	if not origin.is_finite():return false
+	return s.behavior.faces(m,origin) if m.settled else m.parapet.tucked(s,m,origin)
+
 func incoming(s,u,m,origin:Vector2,strength:float):
-	var screened=u.dug or (m.settled and s.behavior.faces(m,origin))
+	var screened=u.dug or protected_from(s,m,origin)
 	var factor=.68 if screened else lerpf(1.,.82,m.motion.y)
 	if screened and m.hide_until>s.tick and m.rise<.3:factor=.4
 	add(s.tick,22.*strength*factor/m.nerve)
@@ -75,7 +79,7 @@ func recover(s,u,m):
 		return
 	if s.tick-last<=2 or swept(s,m):return
 	# The original direction matters even after the short notice expires.
-	var screened=u.dug or (m.settled and m.notice_origin.is_finite() and s.behavior.faces(m,m.notice_origin))
+	var screened=u.dug or protected_from(s,m,m.notice_origin)
 	var rate=40. if screened else lerpf(20.,32.,m.motion.y)
 	# Resolve differences stay small, so even a shaken soldier can recover.
 	rate*=lerpf(1.,m.nerve,.45)

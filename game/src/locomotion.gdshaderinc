@@ -13,6 +13,38 @@ vec4 cover_response(sampler2D poses,int row,float free,float ready) {
 	q.zw=(q.zw*255.-127.)/127.;
 	return q*free*(1.-smoothstep(.57,.89,ready));
 }
+// x = transition, y = fraction of the step pair, z = signed stride
+// in model units, w = heading of the wall relative to the torso.
+vec4 lateral_step(sampler2D poses,int row,float free) {
+	vec4 q=texelFetch(poses,ivec2(34,row),0);
+	q.x*=free;
+	q.zw=(q.zw*255.-127.)*vec2(.64,1.)/127.;
+	return q;
+}
+void transfer_load(inout vec3 hip,inout float lean0,vec4 q,float duck) {
+	if(q.x>.0){
+		// Push off the inside leg, then receive the weight on the
+		// leading leg. Keep the head below the lip during both steps.
+		float shift=-sign(q.z)*sin(6.2831853*q.y);
+		vec3 base=vec3(-.083,.616-.096*duck-.015*cos(12.56637*q.y),.052*shift);
+		hip=mix(hip,wall_yaw(base,q.w),q.x);
+		lean0=mix(lean0,.058*shift+.041*sign(q.z),q.x);
+	}
+}
+// The outer boot moves first. Each planted sole cancels exactly the
+// hip translation on the tangent until the other foot has landed.
+void lateral_ankle(inout vec3 foot,inout float yaw,inout float pitch0,float side,vec4 q) {
+	if(q.x>.0){
+		float lead=step(.0,side*q.z);
+		float t=clamp(q.y*2.-(1.-lead),.0,1.);
+		float lift=16.*t*t*(1.-t)*(1.-t);
+		float lane=.154*side+(smoothstep(.0,1.,t)-q.y)*q.z;
+		vec3 ankle=vec3(-side*.076+.025*lift,.108+.069*lift,lane);
+		foot=mix(foot,wall_yaw(ankle,q.w),q.x);
+		yaw=mix(yaw,q.w+side*(.12+.14*lead),q.x);
+		pitch0=mix(pitch0,-.137*lift,q.x);
+	}
+}
 void cover_shoulders(inout float bow,inout float yaw,inout float lean0,vec4 q) {
 	bow+=.072*q.y-.135*q.x;
 	yaw+=.19*q.z+.067*q.w;

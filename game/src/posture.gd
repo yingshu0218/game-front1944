@@ -135,8 +135,7 @@ static func sample(s,u,m,i):
 		ground=false
 		low=true
 		if m.parapet.sliding:
-			sit=.26
-			low=true
+			sit=.56 if m.hide_until>s.tick else .44
 		elif m.barrier==1:
 			sit=lerpf(1.,m.action.cover_sit,smoothstep(.0,1.,m.rise))
 			low=m.rise<.63
@@ -242,7 +241,7 @@ static func sample(s,u,m,i):
 	Carry.sample(s,u,m,pace,dead)
 	var last_plant=dead and m.fall_travel!=Vector2.ZERO and Response.visible_fall(m,m.down)<.20
 	Footing.update(m,pace,turn,movement,span,(not dead or last_plant) and prone<.25 and crouch<.67,u.contact or u.alert>s.tick)
-	Footing.brake(m,m.barrier==1 and not m.parapet.sliding and not on_task and not ground and dist<.34)
+	Footing.brake(m,m.barrier==1 and not on_task and not ground and dist<.34)
 
 static func label(u,m,t=-1):
 	if m.down<.994 and (m.lost or m.wounded>0.) and m.collapse==Response.Shape.REACH and Response.limp(m):

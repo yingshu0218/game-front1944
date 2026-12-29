@@ -408,6 +408,13 @@ func flank(team:int,axis:Vector2):
 	assert(b.preview(s,u,m,O,false,false,b.REFUGE)==b.spots[1])
 	b.taken[1]=true
 	assert(not b.preview(s,u,m,O).is_finite())
+	# The unit flag alone cannot tell this isolated rifleman that he
+	# is under fire. A personal warning permits the short lateral leg.
+	assert(not s.Default.warned(s,u,m))
+	assert(not b.preview(s,u,m,O,false,false,b.REFUGE).is_finite())
+	m.notice_origin=O+axis*64.
+	m.notice_until=s.tick+8
+	assert(s.Default.warned(s,u,m))
 	assert(b.preview(s,u,m,O,false,false,b.REFUGE)==post)
 	m.motion.y=.0
 	assert(not b.preview(s,u,m,O,false,false,b.REFUGE).is_finite())

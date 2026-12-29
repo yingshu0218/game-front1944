@@ -1054,6 +1054,8 @@ func follow(u,m,index):
 	if not hold_step and not spreading and m.relay_role==Relay.FREE and not evading and m.turn.post<0:q=Stride.adjust(self,u,m,q,index)
 	q=behavior.corner.pose(self,u,m,index,q)
 	behavior.corner.low_pose(self,u,m,index)
+	if m.parapet.gathering(self,m):
+		q=m.at
 	var watching_position=m.relay_role in [Relay.SUPPORT,Relay.SETTLE] and m.aim_at.is_finite()
 	# Stay on a supported sight line for the cast. Movement orders,
 	# relays, danger, and the corner's own withdrawal still take priority.
@@ -1153,7 +1155,8 @@ func follow(u,m,index):
 		var rise=site.grade(m.at.move_toward(q,1.))-site.grade(m.at)
 		speed*=clampf(1.-absf(rise)*(.98 if rise>.0 else .45),.59,1.)
 	if m.movement.gait!=m.movement.RUSH and (spreading or (Default.seeking(m) and Default.engaged(self,u))):speed*=1.22
-	if m.parapet.sliding:speed=minf(speed,1.92)
+	if m.parapet.sliding:
+		speed=minf(speed,lerpf(.79,1.80,smoothstep(.0,.42,sqrt(to_goal))))
 	if m.turn.post>=0 and not m.settled:speed=minf(speed,1.65+sqrt(to_goal)*.86)
 	if m.edge!=0:speed=minf(speed,2.34 if m.edge==behavior.Corner.OUT else 2.87)
 	if evading:
@@ -1216,7 +1219,6 @@ func follow(u,m,index):
 		m.face=m.edge_view.angle()
 	elif m.turn.post>=0 and to_goal<1.45 and not m.avoiding():
 		m.face=(-behavior.normals[m.seat]).angle()
-	if m.parapet.sliding and m.seat>=0:m.face=(-behavior.normals[m.seat]).angle()
 	var moving=m.at.distance_squared_to(m.prev)>.001
 	m.energy=clampf(m.energy+(.009 if not moving else -.0029/m.stamina),.17,1.)
 	var kneel=attending or stressed or evading or m.settled or u.dug or u.entrench>0. or (u.shock>tick and m.nerve<1.1) or (m.mind.aware(m,tick) and (m.nerve<1.02 or m.cover or m.seek_after>=0))
@@ -1235,6 +1237,7 @@ func follow(u,m,index):
 		elif m.decision.action==Orders.Action.OBSERVE and m.decision.squad==u.id:
 			m.face=u.facing+m.decision.sector
 		else:m.face=Response.observe(u,m,index,tick)
+	if m.parapet.sliding and m.seat>=0:m.face=m.parapet.front
 	m.parapet.scan_yaw=.0
 	# Search from a stable post. A sweep must not turn a runner, break a
 	# burst or interrupt the last few frames of a shouldered follow-through.

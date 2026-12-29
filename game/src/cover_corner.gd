@@ -105,6 +105,13 @@ static func rest_direction(s,u,m)->float:
 		m.pending_view=bearing
 		m.pending_since=s.tick
 	m.rest_tick=s.tick
+	# A report behind a solid lip should not drag a planted knee from
+	# one bearing to the next. Resume orienting on the first look up.
+	if m.barrier and not m.expose_at and m.rise<=EYE_LINE and m.rival<0:
+		m.rest_view=m.heading
+		m.pending_view=m.heading
+		m.pending_since=s.tick
+		return m.heading
 	if absf(angle_difference(m.rest_view,bearing))<.087:
 		m.pending_view=m.rest_view
 		m.pending_since=s.tick
@@ -125,7 +132,7 @@ static func blind_post(m)->int:
 	return -1
 
 static func can_show(m):
-	if m.barrier and m.rise<GUN_LINE:return false
+	if m.parapet.sliding or (m.barrier and m.rise<GUN_LINE):return false
 	return m.edge==FREE or (m.edge==LOOK and absf(m.peek)>.74)
 
 # A shared focus is just a hint. The actual sight check still occurs at
@@ -262,7 +269,7 @@ static func low_pose(s,u,m,_index):
 	var b=s.behavior
 	var t=s.tick
 	if m.parapet.sliding:
-		if m.settled or m.avoiding() or m.preference!=s.Pose.FREE or not m.parapet.along_face(s,m):
+		if m.settled or m.avoiding() or m.preference!=s.Pose.FREE or not m.parapet.along_face(s,m) or not b.screens(m.seat,m.at,m.shelter_focus):
 			m.parapet.sliding=false
 			m.parapet.sidestep=false
 			m.rest_until=t+2
@@ -319,6 +326,6 @@ static func screened(s,m,from:Vector2):
 		return s.behavior.screens(m.seat,m.at,from)
 	if not m.barrier or m.rise>EYE_LINE or m.seat<0:return false
 	if not m.settled:
-		return m.parapet.along_face(s,m) and s.behavior.screens(m.seat,m.at,from)
+		return m.parapet.tucked(s,m,from)
 	if s.behavior.pits.has(m.seat):return s.behavior.faces(m,from)
 	return s.behavior.bounds[m.seat].intersects_segment(Vector3(m.at.x,0.,m.at.y),Vector3(from.x,0.,from.y))!=null

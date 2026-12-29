@@ -104,9 +104,14 @@ func start(m,kind:int,t:int,span:int):
 # unit. A light cue only affects the upper body. While down, further cues
 # postpone the next look without replaying the initial flinch.
 static func under_cover(s,u,m)->bool:
-	if not u.auto or not m.settled or m.seat<0 or m.avoiding() or m.preference!=s.Pose.FREE:return false
-	if not (s.behavior.low_cover(m.seat) or s.behavior.corner.exits.has(m.seat)):return false
-	if not s.behavior.faces(m,m.near_from):return false
+	if not u.auto or m.seat<0 or m.avoiding() or m.preference!=s.Pose.FREE:return false
+	# Passing fire should deepen a protected sidestep, not turn it
+	# into a second emergency dash. A shot from behind still interrupts.
+	if not m.settled:
+		if not m.parapet.tucked(s,m,m.near_from):return false
+	else:
+		if not (s.behavior.low_cover(m.seat) or s.behavior.corner.exits.has(m.seat)):return false
+		if not s.behavior.faces(m,m.near_from):return false
 	var t=s.tick
 	var hidden=t<m.hide_until
 	var pressure=m.pressure.pinned or m.pressure.swept(s,m) or m.near_peak>.84*m.nerve or m.near_load>.82*m.nerve

@@ -23,9 +23,58 @@ var caution:=false
 var alternate_until:=-1
 var scan_yaw:=.0
 var sidestep:=false
-var last_shift:=-100
+const EXPOSED_TICKS=120
+var last_shift:=-EXPOSED_TICKS
+var exposed_post:=Vector2.INF
+var exposed_from:=Vector2.ZERO
 var reaction:=Vector4.ZERO
 var previous:=Vector4.ZERO
+
+# Travel along a single, checked face. Keep the same tangent through
+# a stop and a change of gaze. One cycle opens and closes the stance.
+var origin:=Vector2.ZERO
+var axis:=Vector2.ZERO
+var front:=.0
+var travel_distance:=.0
+var pairs:=0
+var launch:=-1
+var step_weight:=.0
+var old_weight:=.0
+
+func start_slide(s,m,point:Vector2,normal:Vector2):
+	sliding=true
+	origin=m.at
+	axis=origin.direction_to(point)
+	front=(-normal).angle()
+	travel_distance=origin.distance_to(point)
+	pairs=maxi(1,ceili(travel_distance/.59))
+	launch=s.tick+1+int(m.rise>.34 or m.lift>.69)
+	step_weight=.0
+	old_weight=.0
+
+func tucked(s,m,from:Vector2)->bool:
+	return m.barrier==1 and m.rise<=s.behavior.Corner.EYE_LINE and along_face(s,m) and s.behavior.screens(m.seat,m.at,from)
+
+# Shift the weight before leaving the old position. The route has to
+# screen the current feet as well as the destination. Never hold a runner
+# in the open because a reservation exists somewhere ahead.
+func gathering(s,m)->bool:
+	return sliding and (s.tick<launch or m.rise>.22) and along_face(s,m) and s.behavior.screens(m.seat,m.at,m.shelter_focus)
+
+# Evaluate the cycle from interpolated world distance, including the
+# camera's motion correction. Stops do not advance an unloaded boot.
+func write_step(data:PackedByteArray,w:int,alpha:float,p:Vector2,yaw:float,width:float):
+	var blend=lerpf(old_weight,step_weight,alpha)
+	data[w]=roundi(255.*blend)
+	if blend<=.0:return
+	var part=clampf((p-origin).dot(axis)/travel_distance,.0,1.)*pairs
+	if not sliding and (p-origin).dot(axis)>=travel_distance-.055:
+		part=lerpf(part,float(pairs),1.-blend)
+	var length=travel_distance/(pairs*width)
+	var direction=signf(Vector2.from_angle(front).cross(axis))
+	data[w+1]=roundi(255.*fposmod(part,1.))
+	data[w+2]=127+roundi(127.*direction*minf(length/.64,1.))
+	data[w+3]=127+roundi(127.*clampf(angle_difference(yaw,front),-1.,1.))
 
 func end_check():
 	probing=false
@@ -94,10 +143,19 @@ func sample(s,u,m):
 	var turn=.0
 	var bank=.0
 	var free=not (m.lost or m.wounded>0. or m.down>.0 or m.vault or m.hand or m.job or m.cast or m.helping or m.yielding or m.escape or m.refill_left or u.aboard or u.waiting)
+	old_weight=step_weight
+	var moving=sliding and free and m.motion.y<.35
+	step_weight=move_toward(step_weight,1. if moving else .0,.5 if moving else .32)
 	if free and m.motion.y<.35:
 		var gun_free=1.-smoothstep(.54,.91,m.lift)
 		var age=s.tick-m.pressure.last
-		if m.barrier and m.settled and not sliding:
+		if moving:
+			# Lead the shoulders with a look along the route and bring
+			# attention back to the firing lane before the feet close.
+			var remaining=travel_distance-(m.at-origin).dot(axis)
+			turn=.51*Vector2.from_angle(front).cross(axis)*smoothstep(.0,.53,remaining)
+			tuck=.78 if m.hide_until>s.tick or m.pressure.pinned else .43
+		elif m.barrier and m.settled:
 			if m.hide_until>s.tick or m.pressure.pinned:
 				tuck=1. if m.pressure.pinned or m.pressure.swept(s,m) else .74
 			elif age<9:tuck=.36*(1.-smoothstep(2.,9.,age))
@@ -114,18 +172,18 @@ func sample(s,u,m):
 		tuck*=gun_free
 		look*=gun_free
 		turn*=gun_free
-		if tuck>.0:bank=m.evade_side*tuck
+		if tuck>.0 and (not moving or age<5):bank=m.evade_side*tuck
 	reaction.x=move_toward(reaction.x,tuck,.51 if tuck>reaction.x else .18)
 	reaction.y=move_toward(reaction.y,look,.40 if probing else .28)
 	reaction.z=move_toward(reaction.z,turn,.17)
 	reaction.w=move_toward(reaction.w,bank,.26)
 
 func write(pixels:PackedByteArray,w:int,alpha:float):
-	var weight=previous.lerp(reaction,alpha)
-	pixels[w+132]=roundi(255.*weight.x)
-	pixels[w+133]=roundi(255.*weight.y)
-	pixels[w+134]=127+roundi(127.*weight.z)
-	pixels[w+135]=127+roundi(127.*weight.w)
+	var response=previous.lerp(reaction,alpha)
+	pixels[w+132]=roundi(255.*response.x)
+	pixels[w+133]=roundi(255.*response.y)
+	pixels[w+134]=127+roundi(127.*response.z)
+	pixels[w+135]=127+roundi(127.*response.w)
 
 func leave():
 	end_check()
@@ -230,6 +288,11 @@ func shift_bearing(s,u,m)->Vector2:
 		focus=m.at+Vector2.from_angle(snappedf(hits.bearing.angle(),TAU/24.))*32.
 	return focus
 
+# Two nearby bays can alternately come under fire. Remember only this
+# soldier's last abandoned footprint, never a target or an entire wall.
+func recently_hit(t:int,p:Vector2,bearing:Vector2,radius:float)->bool:
+	return t-last_shift<EXPOSED_TICKS and exposed_from.dot(bearing)>.76 and p.distance_squared_to(exposed_post)<(2.*radius+.22)**2
+
 # Look a short distance along this same continuous front. The whole
 # trip must be screened, on foot and clear of neighbours.
 func adjust(s,u,m,focus:Vector2)->bool:
@@ -285,7 +348,7 @@ func adjust(s,u,m,focus:Vector2)->bool:
 			if (not widen and d<.72) or d>=best:continue
 			var p=face.center+face.along*y
 			if shift.is_finite():
-				if d<1.18 or not s.sight.observed(p,shift):continue
+				if d<1.18 or recently_hit(s.tick,p,m.pressure.bearing,radius) or not s.sight.observed(p,shift):continue
 				if m.movement.impact_tick>=m.pressure.struck and p.distance_squared_to(m.movement.impact)<m.at.distance_squared_to(m.movement.impact)+.6:continue
 			if (obstructed or shift.is_finite()) and not s.Assault.Command.clear_lane(s,u,m,p,INF,focus):continue
 			if not safe_slide(s,u,m,focus,id,p,radius,gap):continue
@@ -314,9 +377,13 @@ func adjust(s,u,m,focus:Vector2)->bool:
 	m.barrier=1
 	s.spacing.claim(u.team,m.identity,dest)
 	s.contact_system.release(m,s.tick+1)
-	sliding=true
+	m.shoulder_until=-1
+	start_slide(s,m,dest,face.normal)
 	sidestep=shift.is_finite()
-	if sidestep:last_shift=s.tick
+	if sidestep:
+		last_shift=s.tick
+		exposed_post=m.at
+		exposed_from=m.pressure.bearing
 	if sidestep or opening:handoff(s,u,m)
 	next_move=s.tick+64
 	moves+=1
