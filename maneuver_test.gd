@@ -36,6 +36,8 @@ func fixture(team,axis):
 	for member in u.people:
 		member.at=O
 		member.prev=O
+		# The local warning is oriented by the caller, including on a rotated approach.
+		member.heading=axis.angle()
 		member.slot=Vector2.ZERO
 		member.stamina=1.
 	s.spacing.prepare(s)

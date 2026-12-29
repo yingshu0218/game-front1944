@@ -1144,7 +1144,10 @@ func follow(u,m,index):
 	# A formation correction is not permission to start another bound.
 	# Guards keep a firing stance while the existing runners finish.
 	if u.element.active and not evading and not m.edge and not m.bypass and m.turn.post<0 and not m.tracking_step and m.seat<0 and not m.cast and not stressed and not attending and m.at.distance_squared_to(q)>1.:
-		if not u.element.depart(self,u,m,false):
+		if not spreading:
+			q=u.spread.follow_step(self,u,m,q)
+			spreading=m.spread_until>tick
+		if m.seat<0 and (q==m.at or not u.element.depart(self,u,m,false)):
 			q=m.at
 			m.on_route=false
 			m.detour.clear()

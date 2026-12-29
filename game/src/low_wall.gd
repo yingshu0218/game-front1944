@@ -412,11 +412,26 @@ func constrain(s,m):
 		var distance=m.prev.distance_to(m.at)
 		var shift=old.dot(w.along)
 		var tangent=(m.at-m.prev).dot(w.along)
-		var dir=signf(tangent) if absf(tangent)>.055 else (1. if shift>=0. else -1.)
+		var motion=m.movement
+		var request=motion.intended_step
+		var intent=request.dot(w.along)
+		var dir=signf(intent) if absf(intent)>.035 else (1. if shift>=0. else -1.)
+		# Separate the navigation decision from the lateral push of the
+		# crowd solver. Otherwise two touching bodies can make the same
+		# walker slide left, right, left while still aiming at one exit.
+		if m.bypass and m.bypass.wall==w:
+			dir=signf((m.bypass.point()-m.prev).dot(w.along))
+		elif motion.slide_wall==w.at and s.tick-motion.slide_tick<=3 and not m.avoiding() and absf(intent)<.52*request.length():
+			dir=motion.slide_side
 		var along=dir*minf(distance,maxf(absf(tangent),distance*.71))
 		# A correction at a firing slot may slide up to its target, never
 		# manufacture a sideways stride and overshoot it every other tick.
 		if m.settled or (m.arrival_gap<1. and not m.bypass and m.detour.is_empty()) or (m.seat>=0 and m.prev.distance_squared_to(s.behavior.spots[m.seat])<2.56):along=tangent
+		elif not request.is_zero_approx():
+			along=clampf(along,-request.length(),request.length())
+			motion.slide_wall=w.at
+			motion.slide_side=dir
+			motion.slide_tick=s.tick
 		var outward=maxf(.0,limit-absf(old.dot(w.normal)))
 		var p=m.prev+w.along*along+w.normal*side*minf(.079,outward)
 		m.at=p if s.valid(p) and s.sight.clear(m.prev,p) else m.prev

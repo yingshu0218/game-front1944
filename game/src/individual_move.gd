@@ -81,6 +81,12 @@ var last_delta=Vector2.ZERO
 var turned_at=-100
 var passing_tick=-100
 var passing_side=.0
+# Keep the requested stride separate from the displacement after the
+# other bodies have been resolved. A shove is not a new waypoint.
+var intended_step=Vector2.ZERO
+var slide_wall=Vector2.INF
+var slide_side=.0
+var slide_tick=-100
 var failed_post=Vector2.INF
 var failed_until=-1
 var prior_failure=Vector2.INF

@@ -237,11 +237,17 @@ func reset_unit(u,t,keep_reaction=false):
 			m.turn.cleared=-1
 			m.movement.last_walk=-100
 			m.movement.passing_tick=-100
+			m.movement.slide_tick=-100
 			m.movement.failed_until=-1
 			m.movement.prior_until=-1
 			m.movement.left_at=-100
 		if keep_reaction and m.avoiding():continue
 		if keep_reaction and m.turn.post>=0 and u.mission and not u.mission.defending and not u.mission.direct:continue
+		# A squad reroute changes the next leg. Finish a short screened
+		# crossing already in progress, keeping its original deadline.
+		# An actual new order clears the element before resetting the men.
+		if keep_reaction and m.seat<0 and m.spread_at<=t and t<m.spread_until and u.element.active and u.element.movers.has(m.identity):
+			if u.mission and not u.mission.direct and not u.mission.defending and not u.mission.catch_up and not u.link.breach and m.at.distance_squared_to(m.spread_goal)<9.**2:continue
 		if keep_reaction and m.seat>=0 and (u.contact or u.alert>t) and u.mission and not u.mission.direct and not u.mission.defending and not u.mission.catch_up:
 			# Same objective, different squad route. Keep a short final
 			# approach that is still making progress, not just the sentry.
@@ -984,6 +990,7 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 			if s.tick>=m.recheck and s.Default.attacking(u):
 				m.recheck=s.tick+5
 				if choose(s,u,m,m.at+s.Assault.direction(u)*7.,false,Vector2.INF,false,MARCH):return spots[m.seat]
+			if u.element.keep_cover(s,u,m):return p
 			release(m)
 			m.recheck=s.tick+2
 			return q
@@ -1026,6 +1033,7 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 				# Try one reachable intermediate shelter before an open
 				# catch-up step. Never give up the old slot during a check.
 				if choose(s,u,m,q,false,Vector2.INF,false,FOLLOW):return spots[m.seat]
+			if not outside and not stale and u.element.keep_cover(s,u,m):return p
 			release(m)
 			m.recheck=s.tick+3+index%4
 			if stale and not outside:

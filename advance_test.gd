@@ -153,6 +153,15 @@ func separate(side):
 	v.link.center+=Vector2.DOWN*18.
 	assert(not Link.occupied_approach(s,u,[u,v]))
 	v.link.center=p+front*12.
+	v.link.permitted=false
+	for t in 80:
+		s.tick+=1
+		assert(Link.occupied_approach(s,u,[u,v])==(t<49))
+	v.link.blocked=true
+	assert(Link.occupied_approach(s,u,[u,v]))
+	v.link.blocked=false
+	v.link.permitted=true
+	assert(Link.occupied_approach(s,u,[u,v]))
 	u.mission.direct=true
 	assert(not Link.occupied_approach(s,u,[u,v]))
 	assert(u.mission.corridor(s,u,q,straight)==straight)

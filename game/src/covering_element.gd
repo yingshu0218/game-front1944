@@ -114,6 +114,18 @@ func kneeling(s,m)->bool:
 func posted(s,u,m)->bool:
 	return eligible(s,u,m) and guards.has(m.identity) and m.settled and m.seat>=0 and m.at.distance_squared_to(u.pos)<s.behavior.KEEP_COVER**2
 
+# Do not release the current wall for a formation correction that the
+# team could not start. Real replacement slots are still tried first.
+func keep_cover(s,u,m)->bool:
+	if not eligible(s,u,m) or not s.Default.covered(s,m):return false
+	if m.at.distance_squared_to(u.pos)>s.behavior.KEEP_COVER**2:return false
+	if not room(s,u,m) or m.pressure.pinned or m.refill_left or m.cast:return true
+	if s.Relay.in_burst(s,m) or m.sense.holding(s,u,m) or m.cover_for>=0:return true
+	if m.notice_until>s.tick or m.pressure.value>=s.Suppression.ALERT:return true
+	if m.aim_at.is_finite() or s.tick-m.fired<=12:
+		return m.decision.gun or not supported(s,u,m)
+	return false
+
 func supported(s,u,m)->bool:
 	if screened.has(m.identity):return screened[m.identity]
 	var focus=s.behavior.cover_focus(s,u,m)
@@ -170,16 +182,22 @@ func reserve(s,m,shelter:bool,backed:bool):
 # ahead and end short of him, leaving room for his next movement.
 func return_point(s,u,m,backed:bool)->Vector2:
 	var toward=m.at.direction_to(u.pos)
+	var eye=s.behavior.Corner.origin(s,m)
 	var anchor=.0
+	var distance=INF
 	for mate in u.people:
 		if mate==m or movers.has(mate.identity) or not s.Coordination.standing(mate):continue
 		if mate.job or mate.hand or mate.at.distance_squared_to(mate.prev)>.003:continue
 		var delta=mate.at-m.at
 		var ahead=delta.dot(toward)
-		if ahead<7. or ahead<=anchor or absf(delta.cross(toward))>10.:continue
-		if delta.length_squared()>40.**2 or not s.sight.clear(m.at,mate.at):continue
+		if ahead<7. or absf(delta.cross(toward))>maxf(10.,ahead*.38):continue
+		# A gunner can fall well behind while covering the last rush.
+		# Use his own sight, including smoke and the far side of a wall.
+		if delta.length_squared()>=distance or not s.Mind.can_look(s,m,eye,mate.at):continue
+		if s.behavior.Corner.screened(s,mate,eye) or not s.sight.observed(eye,mate.at):continue
+		distance=delta.length_squared()
 		anchor=ahead
-	if anchor<7.:return Vector2.INF
+	if not is_finite(distance):return Vector2.INF
 	var reach=minf(anchor-3.,minf(m.at.distance_to(u.pos)-4.,8.5 if backed else 6.))
 	var best=Vector2.INF
 	var score=-INF

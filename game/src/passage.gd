@@ -94,6 +94,7 @@ func begin(s):
 func admit(s,u,m):
 	if m.lost or m.on_bed or m.dragged:return
 	var v:Vector2=m.at-m.prev
+	m.movement.intended_step=v
 	m.bias=Vector2.ZERO
 	m.avoidance=Vector2.ZERO
 	m.free_step=1. if v.length_squared()>.0004 else .18
@@ -178,7 +179,10 @@ static func outer_angle(cones:PackedVector2Array,side:float)->float:
 	return INF
 
 func skirt(s,m,other)->void:
-	if m.free_step<.95 or m.seat<0 or m.settled or m.edge or m.bypass:return
+	if m.free_step<.95 or m.settled or m.edge or m.bypass:return
+	# A man catching up can meet the same row of planted bodies as
+	# a runner going to a reserved slot. Give him a passing side too.
+	if m.seat<0 and (m.movement.gait==m.movement.WALK or m.avoiding() or m.arrival_gap<2.25):return
 	if not other.settled and other.wounded<=0. and other.motion.y<.45:return
 	var walk=m.at-m.prev
 	if walk.length_squared()<.0049 or walk.dot(other.at-m.prev)<=.0:return

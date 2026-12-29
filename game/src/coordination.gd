@@ -46,7 +46,7 @@ class Link:
 	var advanced=0
 	var remaining=INF
 	var entrants=0
-	var yielding_since=-1
+	var yielding_to={}
 	var patient=-1
 
 var next_entry=0
@@ -308,7 +308,12 @@ static func next_section(u)->Vector2:
 	return from
 
 static func occupied_approach(s,u,peers)->bool:
+	# Preserve the queue for each actual neighbour across consecutive
+	# checks. Otherwise one permitted tick restarts the entire wait.
+	var prior=u.link.yielding_to
+	u.link.yielding_to={}
 	if u.mission.direct or u.mission.defending or u.link.breach or u.mission.entered or u.mission.catch_up or u.path.is_empty():return false
+	var wait=false
 	var ahead=next_section(u)
 	var gap=u.link.center.distance_to(u.mission.center)
 	for other in peers:
@@ -323,14 +328,14 @@ static func occupied_approach(s,u,peers)->bool:
 		# Always allow a diverging route, including squads regrouping
 		# on the same patch after an interruption.
 		if separation>=limit or separation>=dist-.25:continue
-		if other.mission.entered and (other.mission.secured or other.mission.progress>.2):return true
-		if u.link.yielding_since<0:u.link.yielding_since=s.tick
-		if other.link.permitted or other.link.breach or s.tick-u.link.yielding_since<49:return true
+		var since=prior.get(other.id,s.tick)
+		u.link.yielding_to[other.id]=since
+		if other.mission.entered and (other.mission.secured or other.mission.progress>.2):wait=true
+		if other.link.permitted or other.link.breach or s.tick-since<49:wait=true
 		# A stationary neighbour can be passed on the outside. An
 		# occupied passage stays reserved while both units would overlap.
-		if separation<8. and other.link.blocked and not other.mission.entered:return true
-	u.link.yielding_since=-1
-	return false
+		if separation<8. and other.link.blocked and not other.mission.entered:wait=true
+	return wait
 
 # A support assignment expires as soon as its last shooter has to
 # relocate, take cover, reload or attend to someone.

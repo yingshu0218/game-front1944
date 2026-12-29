@@ -271,6 +271,65 @@ static func rush(s,u,m,p:Vector2,delay:int):
 	s.contact_system.release(m,s.tick+1)
 
 
+# Commit a supported formation correction to one real landing. A
+# moving slot is only a direction, never a new destination each frame.
+# Take an available shelter first. Across bare ground the man must see
+# a clear leg with space at its end, still within the current stop line.
+func follow_step(s,u,m,slot:Vector2)->Vector2:
+	var team=u.element
+	if not team.eligible(s,u,m) or m.relay_role!=s.Relay.FREE or m.spread_until>s.tick:return slot
+	if m.avoiding() or m.cover_for>=0 or m.refill_left or m.cast or s.Relay.in_burst(s,m):return m.at
+	if not team.room(s,u,m):return m.at
+	# A move into real protection can start before a covering burst.
+	# Let the existing local search rate-limit bids across both passes.
+	if alternative(s,u,m):
+		var post=s.behavior.spots[m.seat]
+		rush(s,u,m,post,0)
+		return post
+	if team.guards.has(m.identity) or m.decision.gun or not s.Relay.available(m,s.tick):return m.at
+	if not team.supported(s,u,m):return m.at
+	if not m.decision.willing(s,m,false):return m.at
+	var next=m.movement.next_leg(s,m,slot)
+	var axis=s.Assault.direction(u)
+	if axis.is_zero_approx():axis=u.pos.direction_to(u.mission.center)
+	var forward=m.at.direction_to(next)
+	var gap=m.at.distance_to(next)
+	var waiting=u.link.hold or u.link.blocked or u.contact_hold
+	var leader=(m.at-u.pos).dot(axis)
+	# A member already abreast of the line can extend through a gap
+	# while under cover, without returning to his old marching slot.
+	if not waiting and leader<3. and (gap<3. or forward.dot(axis)<.18) and next==slot:
+		forward=(axis+.34*forward).normalized()
+		gap=4.5
+	if gap<1.6:return slot
+	var landing=Vector2.INF
+	var best=-INF
+	var across=flank(u,m,forward)
+	for length in [minf(gap,7.5),minf(gap*.68,4.2)]:
+		for offset in [.0,2.4,-2.4]:
+			var p=m.at+length*forward+offset*across
+			if length<1.55 or not s.valid(p) or not s.Assault.corridor(u,p):continue
+			if waiting and (p-u.pos).dot(axis)>maxf(2.,leader):continue
+			if u.link.blocked and (p-u.pos).dot(u.line_dir)>3.4:continue
+			if m.rival>=0 and p.distance_squared_to(m.rival_pos)<s.Assault.buffer(u,s.Coordination.BUFFER)**2:continue
+			if not s.spacing.clear_landing(p,s.traffic.landing_radius(s,u,m,false)):continue
+			var room=s.spacing.room(u.team,m.identity,p,true,m.collision_radius(),2.3**2)
+			if room<2.3**2:continue
+			var risk=m.movement.risk(s.tick,m.at,p)
+			var score=length+.16*minf(room,16.)-.42*absf(offset)-risk
+			if score<=best or risk>2. or not s.walls.clear_leg(s,m.at,p):continue
+			landing=p
+			best=score
+	# Never stall on an obstacle. A grid bend, bypass or vault may be
+	# required before any of the short straight legs become reachable.
+	if not landing.is_finite():return slot
+	if not team.depart(s,u,m,false):return m.at
+	s.spacing.claim(u.team,m.identity,landing)
+	m.field_offset=(landing-u.pos).limit_length(8.6)
+	rush(s,u,m,landing,0)
+	m.space_after=m.spread_until+5
+	return landing
+
 func dispatch(s,u,m,first:bool)->bool:
 	if not u.element.room(s,u,m):return false
 	var side=flank(u,m,axis(s,u,m))
