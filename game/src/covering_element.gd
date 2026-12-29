@@ -184,7 +184,7 @@ func return_point(s,u,m,backed:bool)->Vector2:
 	var toward=m.at.direction_to(u.pos)
 	var eye=s.behavior.Corner.origin(s,m)
 	var anchor=.0
-	var distance=INF
+	var blocking=INF
 	for mate in u.people:
 		if mate==m or movers.has(mate.identity) or not s.Coordination.standing(mate):continue
 		if mate.job or mate.hand or mate.at.distance_squared_to(mate.prev)>.003:continue
@@ -193,11 +193,14 @@ func return_point(s,u,m,backed:bool)->Vector2:
 		if ahead<7. or absf(delta.cross(toward))>maxf(10.,ahead*.38):continue
 		# A gunner can fall well behind while covering the last rush.
 		# Use his own sight, including smoke and the far side of a wall.
-		if delta.length_squared()>=distance or not s.Mind.can_look(s,m,eye,mate.at):continue
+		if not s.Mind.can_look(s,m,eye,mate.at):continue
 		if s.behavior.Corner.screened(s,mate,eye) or not s.sight.observed(eye,mate.at):continue
-		distance=delta.length_squared()
-		anchor=ahead
-	if not is_finite(distance):return Vector2.INF
+		# A visible man in another file confirms our line, but do
+		# not stop abreast of him if our own route is still open.
+		anchor=maxf(anchor,ahead)
+		if absf(delta.cross(toward))<2.2:blocking=minf(blocking,ahead)
+	anchor=minf(anchor,blocking)
+	if anchor<7.:return Vector2.INF
 	var reach=minf(anchor-3.,minf(m.at.distance_to(u.pos)-4.,8.5 if backed else 6.))
 	var best=Vector2.INF
 	var score=-INF

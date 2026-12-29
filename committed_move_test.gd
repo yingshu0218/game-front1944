@@ -131,6 +131,22 @@ func distant_gun(team,axis):
 	s.spacing.prepare(s)
 	var q=u.element.return_point(s,u,m,false)
 	assert(q.is_finite() and (q-m.at).dot(axis)>3. and m.at.distance_to(q)<7.)
+	# Leave room behind a man standing in our file. The same
+	# man off to the side should not shorten a clear step.
+	var mate=u.people[0]
+	mate.at=m.at+axis*8.
+	mate.prev=mate.at
+	s.spacing.prepare(s)
+	var direct=u.element.return_point(s,u,m,false)
+	assert(direct.is_finite() and (direct-m.at).dot(axis)<=5.01)
+	mate.at+=axis.orthogonal()*5.
+	mate.prev=mate.at
+	s.spacing.prepare(s)
+	var clear=u.element.return_point(s,u,m,false)
+	assert(clear.is_finite() and (clear-m.at).dot(axis)>5.5)
+	mate.at=O
+	mate.prev=mate.at
+	s.spacing.prepare(s)
 	m.heading=(-axis).angle()
 	assert(not u.element.return_point(s,u,m,false).is_finite())
 	m.heading=axis.angle()
