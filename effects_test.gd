@@ -67,12 +67,16 @@ func run():
 	s.events.append(event)
 	mixer.render(v,s,true)
 	assert(mixer.pending.size()==1 and mixer.variations.is_empty())
-	mixer.advance(1.2,true)
+	# The remote muzzle is 70 m from the listener at t=0.9 s. Pause
+	# just before the wave arrives, then cross its deadline while held.
+	var arrival=.9+70./343.
+	assert(is_equal_approx(mixer.pending[0][0],arrival))
+	mixer.advance(arrival-.005,true)
 	mixer.pause(true)
-	mixer.advance(1.29,true)
+	mixer.advance(arrival+.005,true)
 	assert(mixer.pending.size()==1)
 	mixer.pause(false)
-	mixer.advance(1.29,true)
+	mixer.advance(arrival+.005,true)
 	assert(mixer.pending.is_empty() and mixer.variations.size()==1)
 	mixer.render(v,s,true)
 	mixer.advance(1.3,false)

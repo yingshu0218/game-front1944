@@ -16,11 +16,11 @@
     tone.type = 'lowpass';
     tone.frequency.value = 18500;
     tone.Q.value = -3;
-    compressor.threshold.value = -13;
+    compressor.threshold.value = -11.5;
     compressor.ratio.value = 3;
     compressor.knee.value = 6;
     compressor.attack.value = 0.003;
-    compressor.release.value = 0.16;
+    compressor.release.value = 0.13;
     // Leave space for the independently playing weather and interface.
     // No waveshaping below the knee, including very quiet decays.
     safety.curve = Float32Array.from({length: 4097}, (_, i) => {
@@ -44,7 +44,7 @@
     walls.type = 'lowpass';
     walls.frequency.value = 3100;
     room.connect(walls);
-    for (const [seconds, level, side] of [[.034, .135, 2], [.078, .098, 15]]) {
+    for (const [seconds, level, side] of [[.027, .102, 2], [.067, .078, 15]]) {
       const bounce = ctx.createDelay(.1), send = ctx.createGain();
       bounce.delayTime.value = seconds;
       send.gain.value = level;
@@ -64,7 +64,37 @@
       param.setValueAtTime(param.value, t);
       param.linearRampToValueAtTime(target, t + seconds);
     }
+    // Unlike a burst of short events, a moving tank needs a single
+    // continuous source whose phase survives speed and camera changes.
+    let drive = null;
+    function stopEngine() {
+      if (!drive) return;
+      ramp(drive.gain.gain, 0, .028);
+      drive.src.stop(ctx.currentTime + .035);
+      drive = null;
+    }
+    function engine(key, volume, rate, side) {
+      if (held || muted || ctx.state !== 'running' || !clips.has(key)) return;
+      if (!(volume > 0)) { stopEngine(); return; }
+      if (!drive) {
+        const src = ctx.createBufferSource(), gain = ctx.createGain();
+        const pan = ctx.createStereoPanner();
+        src.buffer = clips.get(key);
+        src.loop = true;
+        src.playbackRate.value = rate;
+        gain.gain.value = 0;
+        pan.pan.value = side * .82;
+        src.connect(gain).connect(pan).connect(input);
+        src.onended = () => { src.disconnect(); gain.disconnect(); pan.disconnect(); };
+        src.start();
+        drive = {src, gain, pan};
+      }
+      ramp(drive.gain.gain, volume, .035);
+      ramp(drive.src.playbackRate, rate, .05);
+      ramp(drive.pan.pan, side * .82, .035);
+    }
     function reset() {
+      stopEngine();
       bursts.clear();
       // Fade each current voice. A new round can start immediately on a
       // different node, without reviving any of these tails.
@@ -77,6 +107,7 @@
       }
     }
     globalThis.West1944Combat = {
+      engine,
       put(key, data, rate) {
         const bytes = atob(data);
         const buffer = ctx.createBuffer(1, bytes.length / 2, rate);
@@ -102,7 +133,8 @@
         const last = burst && bursts.get(gun);
         // Keep pressure, reflections and direct fire on the same lead.
         // A near miss or a surface strike already has its own flight time.
-        let start = now + (layer <= 2 ? 0.047 : 0.012) + delay;
+        const muzzle = layer <= 2 || (layer === 5 && !key.includes('dive'));
+        let start = now + (muzzle ? 0.047 : 0.012) + delay;
         if (last && last.step + 1 === step && last.period === period &&
             start - last.start - period < 0.45) {
           start = Math.max(now + 0.007, last.start + period);
@@ -151,6 +183,7 @@
       reset,
       close() {
         clearTimeout(timer);
+        reset();
         for (const type of gestures) globalThis.removeEventListener(type, interact, true);
         ctx.close();
         delete globalThis.West1944Combat;

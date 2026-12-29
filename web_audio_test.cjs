@@ -131,5 +131,38 @@ function cadence() {
   console.log('Interleaved gunners, late frames, time scale, reset and mute PASS');
 }
 
+// A moving vehicle must modulate the same source through turns and
+// acceleration. Its fade and pause must not steal an unrelated voice.
+async function driveBy() {
+  const ctx = new OfflineAudioContext(2, 48000, 48000);
+  let clock = 0;
+  Object.defineProperties(ctx, {
+    state: {value:'running'},
+    currentTime: {get:()=>clock}
+  });
+  const original = ctx.createBufferSource.bind(ctx);
+  const voices = [];
+  ctx.createBufferSource = () => {
+    const v = original();
+    voices.push(v);
+    return v;
+  };
+  const bus = mixer(ctx);
+  bus.engine('tread.wav', .5, .8, -1);
+  clock = .22;
+  bus.engine('tread.wav', .6, 1.08, 1);
+  clock = .5;
+  bus.engine('tread.wav', 0, 1, 1);
+  assert.equal(voices.length, 1);
+  assert(voices[0].loop);
+  const rendered = await ctx.startRendering();
+  const energy = (i, start, stop) => rendered.getChannelData(i)
+    .subarray(start * 48000, stop * 48000).reduce((n,s) => n+s*s, 0);
+  assert(energy(0,.06,.2) > 4*energy(1,.06,.2));
+  assert(energy(1,.28,.46) > 4*energy(0,.28,.46));
+  assert(energy(0,.65,.95)+energy(1,.65,.95) < 1e-6);
+  console.log('Single moving engine, stereo crossing and clean stop PASS');
+}
+
 cadence();
-output().then(stall).catch(e=>{console.error(e);process.exitCode=1;});
+output().then(driveBy).then(stall).catch(e=>{console.error(e);process.exitCode=1;});

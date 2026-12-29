@@ -631,3 +631,10 @@ done
 - `lookout.gdshaderinc` 在近景和远景共用头、肩的转动和偏移。人停稳后才会跟看经过的可见同伴，或按自己的观察和记忆查看一侧。跟拍时，`front.gd` 用插值后的头部位置计算擦弹声，`field_audio.gd` 按距离和镜头方向调整音量和声像。
 - `brass.gd` 使用已显示的射击和拉栓事件。抛壳口根据枪型和枪口位置推算，弹壳的位置和翻滚由战斗时钟求出，落地后短暂保留。近景共用一批实例，最多保留 192 枚。重开清除残留，战争迷雾遮住的动作不抛壳。
 - 运行 `godot --headless --path game --script "$PWD/lookout_test.gd"` 检查两军四向来弹、遮挡、卧姿、动作衔接、声像、抛壳时机和战斗随机序列。
+
+## 0.123.0　交火的远近和方位
+
+- `field_audio.gd` 以真实射击和爆炸事件安排播放。按每秒 343 个游戏米估算声音到达时间，三米内同步播放。爆点有直接声、低频余响和按材质选择的碎屑声。近爆会使战斗声暂时变闷，随后恢复。
+- `battle_acoustics.gd` 根据跟拍头部、视角、建筑轮廓和地形选择听感。机枪以实际射击节奏发声，墙后使用较暗的录音。附近仍在下降的迫击炮弹可触发一次掠空声。最近一辆完好的坦克使用独立的连续播放通道，车速、方位和遮挡影响声音。
+- `combat_audio.js` 和 Godot 共用 103 个单声道 16 位 PCM 音效，战斗时不需要网络音频服务。音频模块只读战斗状态，不给部队提供额外情报。制作来源见 `game/assets/WEAPON-AUDIO.txt`。
+- 可用 `godot --headless --path game --script "$PWD/battle_acoustics_test.gd"` 检查传播、遮挡、机动和重开。另有 `mix_output_test.gd` 覆盖音库格式、连射和峰值。安装 `node-web-audio-api` 后运行 `node web_audio_test.cjs` 检查网页播放。

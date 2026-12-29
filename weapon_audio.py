@@ -1,4 +1,6 @@
-"""Rebuild the infantry sound bank from CC0 field recordings.
+"""Rebuild the base infantry takes from CC0 field recordings.
+The game ships the finished mix. This utility produces the earlier dry
+inputs and will overwrite local rifle takes. See game/assets/WEAPON-AUDIO.txt.
 Pass the path of Prepared SFX Library.7z and optionally a directory of mechanical WAVs.
 Requires libarchive-c, NumPy and SciPy only when regenerating audio.
 """

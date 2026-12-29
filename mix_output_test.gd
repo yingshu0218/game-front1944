@@ -39,7 +39,8 @@ func run():
 	var mix=Mixer.new()
 	mix.setup(host)
 	var clips=mix.combat_clips()
-	assert(clips.size()==99)
+	assert(clips.size()==103)
+	for extra in [Mixer.MORTAR,Mixer.GRAVEL,Mixer.Acoustics.TREAD,Mixer.Acoustics.DIVE]:assert(clips.count(extra)==1)
 	for clip in clips:
 		assert(not clip.stereo and clip.format==AudioStreamWAV.FORMAT_16_BITS)
 		assert(clip.data.size()>0 and clip.data.decode_s16(0)==0 and clip.data.decode_s16(clip.data.size()-2)==0,clip.resource_path)

@@ -1,6 +1,13 @@
 extends RefCounted
 ## There are separate voices for the foreground and for the surrounding field.
 ## Events, never a looping audio timeline, determine the start of every sound.
+const Acoustics=preload("res://src/battle_acoustics.gd")
+const MORTAR=preload("res://assets/foley/mortar.wav")
+const GRAVEL=preload("res://assets/foley/gravel.wav")
+var field=Acoustics.new()
+var arrivals=[]
+var last_return=-10.
+var last_shower=-10.
 const Gear=preload("res://src/gear.gd")
 const CLIP=preload("res://assets/foley/enbloc.wav")
 const Materials=preload("res://src/grenades.gd")
@@ -9,17 +16,18 @@ const ROOT="res://assets/foley/"
 const PAN=[-.84,-.63,-.42,-.21,.0,.21,.42,.63,.84]
 const FORE=12
 const VOICES=44
-const RETURNS=6
+const RETURNS=8
 const MIX="Field_Combat"
 const OUTPUT_CEILING=-2.
-const COMBAT_TRIM=-1.8
+const COMBAT_TRIM=-1.1
 # Never spend the last impact or flyby slots on background rifles.
 # The same limits apply to Godot and Web Audio.
 const DETAILS=VOICES+RETURNS
 const NEAR_MISS=DETAILS+11
-const TOTAL=NEAR_MISS+4
-const FIRST=[0,FORE,VOICES,DETAILS,NEAR_MISS]
-const LIMIT=[FORE,VOICES,DETAILS,NEAR_MISS,TOTAL]
+const HEAVY=NEAR_MISS+4
+const TOTAL=HEAVY+9
+const FIRST=[0,FORE,VOICES,DETAILS,NEAR_MISS,HEAVY]
+const LIMIT=[FORE,VOICES,DETAILS,NEAR_MISS,HEAVY,TOTAL]
 const PRESSURE=preload("res://assets/foley/film_press.wav")
 const TAILS=[preload("res://assets/foley/film_tail0.wav"),preload("res://assets/foley/film_tail1.wav")]
 const THUNDER=[preload("res://assets/foley/steel0.wav"),preload("res://assets/foley/steel1.wav")]
@@ -68,7 +76,7 @@ var facades=[]
 var variations={}
 var far_voice={}
 # Per-shot trims compensate for the different transient densities.
-const LOUDNESS=[.3,.8,-1.6,-1.2,-1.4,-6.0,-1.5,-2.2]
+const LOUDNESS=[.4,1.,-1.4,-1.1,-1.3,-4.4,-1.4,-2.]
 const TAKES=[5,5,4,6,5,7,6,5]
 
 # A compressor does not catch the first few samples of a volley. Limit
@@ -83,7 +91,7 @@ static func protect_output():
 	AudioServer.add_bus_effect(0,ceiling)
 
 func combat_clips():
-	var clips=[WOOD,BRUSH,PRESSURE,BURST,ECHO,CLIP,CLINK,THROW]+PASSES+TAILS+THUNDER+CHIPS+DETONATION+FABRIC+accents+falls
+	var clips=[MORTAR,GRAVEL,Acoustics.TREAD,Acoustics.DIVE,WOOD,BRUSH,PRESSURE,BURST,ECHO,CLIP,CLINK,THROW]+PASSES+TAILS+THUNDER+CHIPS+DETONATION+FABRIC+accents+falls
 	for k in 8:clips.append_array(bank[k]+distant[k]+loading[k])
 	return clips
 
@@ -105,7 +113,12 @@ func prepare_web():
 
 func mute(value:bool):
 	muted=value
-	if muted:pending.clear()
+	if muted:
+		pending.clear()
+		arrivals.clear()
+		field.silence()
+		pressure=.0
+		recover(.0)
 	if web!=null:web.mute(value)
 
 func close():
@@ -136,10 +149,10 @@ func setup(parent):
 		AudioServer.add_bus()
 		AudioServer.set_bus_name(combat_bus,MIX)
 		var dynamics=AudioEffectCompressor.new()
-		dynamics.threshold=-11.
+		dynamics.threshold=-10.5
 		dynamics.ratio=3.
 		dynamics.attack_us=1150.
-		dynamics.release_ms=165.
+		dynamics.release_ms=128.
 		dynamics.gain=0.
 		AudioServer.add_bus_effect(combat_bus,dynamics)
 		AudioServer.add_bus_effect(combat_bus,AudioEffectLowPassFilter.new())
@@ -148,6 +161,7 @@ func setup(parent):
 	muffler.resonance=.3
 	recover(.0)
 	if web!=null:return
+	field.install(parent)
 	for i in PAN.size():
 		var label="Field_%d"%i
 		bus_names.append(label)
@@ -169,6 +183,7 @@ func setup(parent):
 # Use each house's rotated footprint, also for the ends of the street.
 func set_site(s):
 	facades=s.sight.hulls if s.scenario==s.VILLAGE else []
+	field.set_site(s,facades)
 
 func near_wall(point:Vector2)->bool:
 	for house in facades:
@@ -179,6 +194,10 @@ func near_wall(point:Vector2)->bool:
 	return false
 
 func stop():
+	field.reset()
+	arrivals.clear()
+	last_return=-10.
+	last_shower=-10.
 	if web!=null:web.reset()
 	facades=[]
 	presentation_clock=.0
@@ -208,6 +227,7 @@ func pause(held):
 	if held==mix_paused:return
 	mix_paused=held
 	if web!=null:web.pause(held)
+	elif field.transmission:field.transmission.stream_paused=held
 	for c in channels:c.stream_paused=held
 
 # Do not replace a live waveform with a new attack. Find a finished
@@ -227,7 +247,8 @@ func free_voice(layer:int):
 func emit(fore,clip,volume,pitch,pan,reflection=false,gun=-1,period=.0,step=0):
 	if mix_paused or muted:return null
 	var layer=2 if reflection else (0 if fore else 1)
-	if layer==1:
+	if clip in [BURST,MORTAR,GRAVEL,Acoustics.DIVE] or clip in DETONATION:layer=5
+	elif layer==1:
 		if clip in PASSES:layer=4
 		elif clip==WOOD or clip==BRUSH or clip in CHIPS or clip in FABRIC or clip in falls or clip in accents or clip==CLINK or clip==THROW:layer=3
 	if web!=null:
@@ -254,11 +275,15 @@ func recover(amount:float):
 func advance(clock:float,enabled:bool):
 	if not enabled:
 		pending.clear()
+		arrivals.clear()
 		if pressure>.0:
 			pressure=.0
 			recover(.0)
 		return
 	if mix_paused:return
+	while not arrivals.is_empty() and arrivals[0][0]<=clock:
+		var sound=arrivals.pop_front()
+		if clock-sound[0]<.35:emit(sound[1],sound[2],sound[3],sound[4],sound[5],sound[6])
 	if pressure>.0:
 		var age=clock-blast_at
 		recover(pressure*smoothstep(.045,.128,age)*(1.-smoothstep(.18,1.23,age)))
@@ -270,30 +295,91 @@ func advance(clock:float,enabled:bool):
 			i+=1
 			continue
 		pending.remove_at(i)
-		if clock-echo[0]<.35:voice_report(echo[1],echo[2],echo[3],echo[4],echo[5])
+		if clock-echo[0]<.35:voice_report(echo[1],echo[2],echo[3],echo[4],echo[5],echo[6])
+
+# Delayed cues live in the battle clock on both backends. Web Audio
+# receives one timestamp and schedules the attack on its audio thread.
+func at_time(stamp:float,fore:bool,clip,db:float,pitch:float,pan:float,tail=false):
+	var delay=stamp-presentation_clock
+	if delay<-.35:return
+	if web!=null:
+		var was=onset
+		onset=maxf(.0,delay/clock_rate)
+		emit(fore,clip,db,pitch,pan,tail)
+		onset=was
+	elif delay<=.001:
+		emit(fore,clip,db,pitch,pan,tail)
+	elif arrivals.size()<64:
+		var i=arrivals.size()
+		while i>0 and arrivals[i-1][0]>stamp:i-=1
+		arrivals.insert(i,[stamp,fore,clip,db,pitch,pan,tail])
+
+func concussion(when:float,d:float,radius:float,screened:bool):
+	var strength=(1.-smoothstep(2.,radius,d))*(.45 if screened else 1.)
+	if strength<=.0:return
+	pressure=maxf(strength,pressure*(1.-smoothstep(.18,1.23,when-blast_at)))
+	blast_at=when
+
+func explosion(view,e,heavy:bool):
+	var offset=e[1]-Acoustics.position(view)
+	var d=offset.length()
+	if d>370.:return
+	var pan=clampf(offset.rotated(view.yaw).x/maxf(7.,d),-1.,1.)
+	var stamp=(e[6]*.1 if e.size()>6 else presentation_clock)+Acoustics.travel(d)
+	var screened=field.blocked(e[1])
+	var shell=heavy and e[2]
+	var material=e[8] if heavy and e.size()>8 else (e[7] if not heavy and e.size()>7 else -1)
+	var solid=material in [Acoustics.Surface.TIMBER,Acoustics.Surface.MASONRY]
+	var far=smoothstep(26.,136.,d)
+	var pitch=(.89 if shell else 1.04) if heavy else (.95+.021*(e[6]%5))
+	var loss=11.7*log(1.+d/14.)/log(10.)+.037*maxf(.0,d-120.)
+	var power=(-1.1 if heavy else -3.3)-loss-(5. if screened else .0)
+	var direct=BURST if heavy else DETONATION[e[3]]
+	if d<156.:
+		at_time(stamp,true,direct,power-8.*far,pitch*(.84 if screened else 1.),pan)
+	# The low, diffuse return reaches the listener after the initial crack.
+	if stamp-last_return>.18 or d<32.:
+		at_time(stamp+.065+.067*far,false,ECHO,power+lerpf(-7.,1.,far),pitch*(.88 if heavy else 1.38),-.48*pan,true)
+		last_return=stamp
+	if d<38. and stamp-last_shower>.23:
+		var debris=GRAVEL if solid else CHIPS[0]
+		at_time(stamp+.14,false,debris,power-(5. if solid else 8.),.87 if solid else .66,pan*.81)
+		if heavy:at_time(stamp+.35,false,GRAVEL,power-(9. if solid else 14.),.81 if solid else .65,-pan*.65)
+		last_shower=stamp
+	concussion(stamp,d,29. if heavy else 17.,screened)
 
 func armor_mix(view,e):
-	var offset=e[1]-view.focus
-	var range0=offset.length()
-	if range0>155.:return
-	var front=range0<13. and view.zoom<32.
-	var pan=0. if front else offset.rotated(view.yaw).x/maxf(5.,maxf(view.zoom*.55,range0))
-	var loss=clampf(.23*range0,.0,23.)+(0. if front else 3.5)
 	if e[0]=="tank_bloom":
 		armor_counts[2]+=1
-		emit(front,BURST if range0<63. else ECHO,-6.45-loss,1.02 if e[2] else .929,pan)
-	elif e[7]=="mortar":
-		armor_counts[0]+=1
-		emit(front,THUNDER[e[3]] if range0<44. else ECHO,-9.8-loss,1.33+.012*(e[6]%6),pan)
-	elif e[7]=="main":
-		armor_counts[0]+=1
-		emit(front,THUNDER[e[3]] if range0<52. else ECHO,-3.15-loss,.975+.011*((e[6]+e[3])%6),pan)
-	else:
+		explosion(view,e,true)
+		return
+	var origin=e[8] if e.size()>8 and e[8] is Vector2 else e[1]
+	var offset=origin-Acoustics.position(view)
+	var d=offset.length()
+	var machine=e[7]=="mount"
+	if d>(186. if machine else 369.):return
+	var pan=clampf(offset.rotated(view.yaw).x/maxf(7.,d),-1.,1.)
+	var stamp=(e[6]-1)*.1+Acoustics.travel(d)
+	var screened=field.blocked(origin)
+	var loss=12.7*log(1.+d/13.)/log(10.)+.041*maxf(.0,d-125.)+(5.4 if screened else .0)
+	if machine:
 		var kit=7 if e[3]==0 else 5
 		var takes=bank[kit]
-		var clip=takes[armor_counts[1]%takes.size()] if range0<33. else distant[kit][armor_counts[1]%2]
+		var clip=takes[armor_counts[1]%takes.size()] if d<39. and not screened else distant[kit][armor_counts[1]%2]
 		armor_counts[1]+=1
-		emit(front,clip,-10.34-loss,.836+.013*((e[6]*7)%9),pan)
+		at_time(stamp,d<10.,clip,-7.4-loss,.87+.013*((e[6]*7)%9),pan)
+		return
+	armor_counts[0]+=1
+	var tube=e[7]=="mortar"
+	var shot=MORTAR if tube else THUNDER[e[3]]
+	var pitch=(1.03 if tube else .94)+.012*((e[6]+e[3])%6)
+	var volume=(-3.9 if tube else -1.25)-loss
+	var distance=smoothstep(19.,140.,d)
+	if d<181.:
+		at_time(stamp,d<12.,shot,volume-7.*distance,pitch*(.81 if screened else 1.),pan)
+	if not tube and d<22.:
+		at_time(stamp+.009,false,PRESSURE,volume-6.,.73,pan*.68)
+	at_time(stamp+.064,false,TAILS[1] if tube else ECHO,volume+lerpf(-8.,-1.,distance),pitch*(.87 if tube else 1.09),pan*.6,true)
 
 # The flight clock triggers the sonic pass and the surface sound separately.
 # A single close impact cannot silence all passing rounds in the same tick.
@@ -304,12 +390,12 @@ func flyby(view,clock,path,near):
 	var lateral=Vector2(path.end.x-path.muzzle.x,path.end.z-path.muzzle.z).rotated(view.yaw).normalized().x
 	var pan=clampf(axis.x*.78+lateral*.32,-1.,1.)
 	var gap=near.distance_to(ear)
-	var gain=-10.8-7.5*smoothstep(.15,2.5,gap)
+	var gain=-6.7-11.5*smoothstep(.15,2.5,gap)
 	emit(false,PASSES[path.seed_value&1],gain,.92+.027*(path.seed_value%8),pan)
 	last_pass=clock
 
 func strike(view,clock,path):
-	var delta=Vector2(path.end.x,path.end.z)-view.focus
+	var delta=Vector2(path.end.x,path.end.z)-Acoustics.position(view)
 	var gap=delta.length()
 	if gap>minf(18.,view.zoom*.49+4.):return
 	var side=clampf(delta.rotated(view.yaw).x/maxf(2.4,gap),-1.,1.)
@@ -321,31 +407,32 @@ func strike(view,clock,path):
 	if clock-last_chip<.064:return
 	var hard=path.material in [Materials.STONE,Materials.HOUSE]
 	var pitch=[.84,1.02,.88,.94,.94][path.material]+.019*(path.seed_value%10)
-	var gain=-10.7 if hard else (-16. if path.material==Materials.LEAVES else -12.7)
+	var gain=-8.6 if hard else (-14.5 if path.material==Materials.LEAVES else -10.3)
 	var surface=CHIPS[int(hard)]
 	if path.material==Materials.TIMBER:surface=WOOD
 	elif path.material==Materials.LEAVES:surface=BRUSH
-	emit(false,surface,gain-.73*gap,pitch,side)
+	emit(false,surface,gain-.76*gap,pitch,side)
+	if hard and gap<7. and clock-last_shower>.48 and path.seed_value%3==0:
+		at_time(clock+.062,false,GRAVEL,-16.-gap,1.14+.037*(path.seed_value%6),side*.85)
+		last_shower=clock
 	last_chip=clock
 
 func thrown_sound(view,e):
-	var offset=e[1]-view.focus
+	var offset=e[1]-Acoustics.position(view)
 	var d=offset.length()
 	var pan=offset.rotated(view.yaw).x/maxf(5.,maxf(view.zoom*.5,d))
 	if e[0]=="blast":
-		emit(true,DETONATION[e[3]] if d<56. else ECHO,-5.7-minf(22.,d*.245),.955+.027*(e[6]%5),pan)
-		var strength=1.-smoothstep(2.,17.,d)
-		if strength>.0:
-			var now=e[6]*.1
-			pressure=maxf(strength,pressure*(1.-smoothstep(.18,1.23,now-blast_at)))
-			blast_at=now
+		explosion(view,e,false)
 	elif e[0]=="bounce" and d<32.:
 		emit(false,CLINK if e[3] else CHIPS[0],-12.-.38*d,1.08 if e[3] else .72,pan)
 	elif e[0]=="toss" and d<19.:
 		emit(false,THROW,-10.-d*.65,1.23,pan)
 
 func render(view,sim,enabled):
-	if not enabled or sim.events.is_empty():return
+	if not enabled or muted or mix_paused:return
+	field.listen(view)
+	field.track(self,sim)
+	if sim.events.is_empty():return
 	# A delayed frame can contain more than one simulation step. Use the
 	# first tick of the batch as the origin so even overdue MG rounds
 	# retain their 50 ms spacing instead of collapsing into one attack.
@@ -354,7 +441,7 @@ func render(view,sim,enabled):
 			if shot[0]=="shot":presentation_clock=minf(presentation_clock,(shot[6]-1)*.1)
 	var room=[]
 	var follow=view.actor if view.zoom<16. else null
-	var focus=view.focus
+	var focus=field.ear
 	for e in sim.events:
 		var kind=e[0]
 		if kind=="tank_bloom" or (kind=="vehicle_shot" and e.size()>7):
@@ -370,7 +457,7 @@ func render(view,sim,enabled):
 		var gap=offset.length()
 		# Keep distant reports audible from the receiving end too. A
 		# far-off fight elsewhere still leaves the local voices free.
-		if not front and gap>minf(126.,view.zoom+82.):
+		if not front and gap>minf(241.,view.zoom+140.):
 			if kind!="shot" or e[2].distance_squared_to(focus)>22.*22.:continue
 		var pan=0. if front else offset.rotated(view.yaw).x/maxf(5.,maxf(view.zoom*.55,gap))
 		if kind=="reload":
@@ -396,7 +483,7 @@ func render(view,sim,enabled):
 	room.sort_custom(func(a,b):return a[0]<b[0])
 	var sides=[0,0]
 	var limit=2
-	var level=-15. if follow!=null else -12.1
+	var level=-12.7 if follow!=null else lerpf(-9.7,-5.1,field.overhead)
 	var chosen={}
 	var kinds=[{},{}]
 	for pass_id in 2:
@@ -419,16 +506,19 @@ func schedule(e,gap,pan,front,level):
 	# reports instead of triggering an entire line on a single sample.
 	if Gear.PERIOD[e[7]]==0 and e.size()>12 and e[12]!=null and e[12].lead>.0:
 		delay=clampf(.1-e[12].lead,.0,.09)
-	delay+=minf(.56,maxf(.0,gap-3.)*.00335+.086*smoothstep(8.,62.,gap))
+	# Capture the acoustic path when the shot occurs. A camera cut
+	# before a delayed arrival cannot open or close a wall retroactively.
+	var screened=not front and field.blocked(e[1])
+	delay+=Acoustics.travel(gap)+(.017 if screened else .0)
 	if web!=null:
 		# Submit the full event now. The audio clock separates even two
 		# rounds arriving in one frame, independently of the frame rate.
 		onset=maxf(.0,((e[6]-1)*.1+delay-presentation_clock)/clock_rate)
-		voice_report(e,gap,pan,front,level)
+		voice_report(e,gap,pan,front,level,screened)
 		onset=.0
 		return
 	if delay<=.0:
-		voice_report(e,gap,pan,front,level)
+		voice_report(e,gap,pan,front,level,screened)
 		return
 	# A tick spans [(tick-1)*STEP, tick*STEP] on the interpolated clock.
 	if pending.size()>=72:
@@ -436,10 +526,10 @@ func schedule(e,gap,pan,front,level):
 			if not pending[i][4]:
 				pending.remove_at(i)
 				break
-	pending.append([(e[6]-1)*.1+delay,e,gap,pan,front,level])
+	pending.append([(e[6]-1)*.1+delay,e,gap,pan,front,level,screened])
 
-func voice_report(e,gap,pan,front,level):
-	var voice=play_report(e,gap,pan,front,level)
+func voice_report(e,gap,pan,front,level,screened):
+	var voice=play_report(e,gap,pan,front,level,screened)
 	if front:
 		last_front=voice
 		last_pulse=e[6]
@@ -449,7 +539,7 @@ func voice_report(e,gap,pan,front,level):
 	if e[7]==Roster.SEMI and e.size()>13 and e[13] and gap<13.:
 		emit(front,CLIP,-6.5 if front else -12.-gap,.995+.003*(e[9]%4),pan)
 
-func play_report(event,gap,pan,front,level):
+func play_report(event,gap,pan,front,level,screened=false):
 	var k=event[7]
 	var tag=event[9]
 	# Per-actor and per-costume, so even a costume change is safe.
@@ -462,7 +552,12 @@ func play_report(event,gap,pan,front,level):
 	# Keep the tone of a particular gun steady through a burst. Other
 	# weapons in the same volley retain slightly different tuning.
 	var pitch=1.+.005*((tag*5+k*7)%9-4)+.003*((event[6]+idx*3)%5-2)
-	var vol=(-5.1 if front else level-12.5*log(1.+gap/14.)/log(10.)-.075*maxf(.0,gap-68.))+LOUDNESS[k]
+	var loss=11.6*log(1.+gap/13.)/log(10.)+.041*maxf(.0,gap-101.)
+	var vol=(-3.25 if front else level-loss)+LOUDNESS[k]
+	if screened:
+		vol-=6.3
+		pan*=.72
+		pitch*=.923
 	# Let the first strong report carry the low end without multiplying it
 	# by every member of a volley. Reflections have dedicated voices.
 	# Accentuate the opening crack only. The old pulse every few ticks
@@ -470,17 +565,16 @@ func play_report(event,gap,pan,front,level):
 	var automatic=Gear.PERIOD[k]>0
 	var opening=not automatic or event[8]==1
 	if automatic:vol+=1.15 if opening else -.35
-	if opening and gap<12. and event[6]-last_weight>=2:
+	if opening and not screened and gap<15. and event[6]-last_weight>=2:
 		var small=k in [Roster.COMPACT,Roster.US_COMPACT]
-		emit(false,PRESSURE,vol-(25. if small else 19.)-gap*.24,pitch*(1.24 if small else .95),pan*.68)
+		emit(false,PRESSURE,vol-(15. if small else 9.6)-gap*.24,pitch*(1.24 if small else .95),pan*.68)
 		last_weight=event[6]
-	if opening and gap<42. and event[6]-last_tail>=3:
-		# Web Audio already sends the close report into two short delays.
-		# Adding a second hard slap there sounded like an extra round.
-		var stone=near_wall(event[1])
-		var trim=(20. if web!=null else 16.) if stone else 11.
+	if opening and gap<116. and event[6]-last_tail>=3:
+		var stone=near_wall(event[1]) or field.reflection!=Vector2.ZERO
+		var trim=(8.7 if stone else 10.6)+(2. if screened else .0)
 		var return_pan=clampf(-.75*pan+(.42 if tag&1 else -.42),-1.,1.)
-		emit(false,TAILS[int(stone)],vol-trim-gap*.085,pitch+.024*(tag%5-2),return_pan,true)
+		if field.reflection!=Vector2.ZERO:return_pan=field.pan(field.reflection,2.)
+		emit(false,TAILS[int(stone)],vol-trim-gap*.018,pitch+.024*(tag%5-2),return_pan,true)
 		last_tail=event[6]
 	# Select one perspective per shot. Blending two phase-related cracks
 	# used to double the voice cost and comb-filter the middle distance.
@@ -490,7 +584,7 @@ func play_report(event,gap,pan,front,level):
 	var far=gap>=cut
 	if far_voice.has(key):far=gap>cut+(-3. if far_voice[key] else 3.)
 	far_voice[key]=far
-	var clip=remote if far else bank[k][idx]
+	var clip=remote if far or screened else bank[k][idx]
 	if web!=null and automatic:
 		var period=Gear.PERIOD[k]/(300.*clock_rate)
 		return emit(front,clip,vol,pitch,pan,false,key,period,event[8])

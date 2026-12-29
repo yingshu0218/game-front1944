@@ -18,3 +18,14 @@ original modeled en-bloc ringing and environmental reflections. These are
 interpretations of the in-game weapons, not archival recordings of their
 specific models. The recordings used for each profile, extraction offsets
 and source hashes are in weapon_audio.py.
+
+0.123.0  Outdoor combat mix
+
+The original CC0 microphone takes and action sounds remain the foundation.
+Additional original sounds made with OpenAI Sound include a rifle and its
+outdoor reflections, a shell detonating in soil, distant low rumble, stone
+fragments, a passing crack, an approaching shell and a tracked vehicle.
+These were edited, filtered and layered into the shipped PCM files. The
+vehicle loop has a crossfaded seam. The mix contains no third-party game
+audio. Use the checked-in WAVs directly for both native and web exports.
+weapon_audio.py describes the dry inputs, before this finishing pass.
