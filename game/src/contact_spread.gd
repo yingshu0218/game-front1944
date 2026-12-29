@@ -381,7 +381,9 @@ func begin(s,u):
 		options.sort_custom(func(a,b):return a[0]<b[0] if a[0]!=b[0] else a[1].identity<b[1].identity)
 		for item in options:
 			if dispatch(s,u,item[1],true):count+=1
-	if not fresh and s.tick>=until:follow_fire(s,u)
+	if not fresh and s.tick>=until:
+		follow_fire(s,u)
+		u.element.reconnect(s,u)
 	# A late warning can reach the first runner several ticks after
 	# contact. Record the actual dispatch, without restarting the halt.
 	if pending and count>0:

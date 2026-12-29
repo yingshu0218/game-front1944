@@ -438,7 +438,7 @@ func advance(s,u):
 		if busy:
 			if m.mark!=NONE or m.watching!=NONE:release(m,maxi(s.tick,m.rest))
 			Gear.advance(m,s.tick,s.events)
-		var allow=not busy and not m.mind.resting(s,u,m) and m.ammo>0 and m.spread_until<=s.tick and m.hide_until<=s.tick and eligible(u,m) and s.tick>=m.hit_tick+6 and s.tick>=m.stagger_until and (not mobile or m.at.distance_squared_to(u.pos)<82.)
+		var allow=not busy and not m.mind.resting(s,u,m) and m.ammo>0 and m.spread_until<=s.tick and m.hide_until<=s.tick and eligible(u,m) and s.tick>=m.hit_tick+6 and s.tick>=m.stagger_until and (not mobile or u.element.firing_position(s,u,m))
 		var nearby=m.rival!=NONE and m.at.distance_squared_to(m.rival_pos)<CLOSE*CLOSE and not masked(s,m,m.rival)
 		if nearby and allow and m.rival not in [m.mark,m.watching] and m.aim_at.is_finite() and urgent(m):
 			# Keep a burst intact but stop watching a distant actor when a
@@ -617,6 +617,9 @@ func advance(s,u):
 		elif Landing.masked(s,tip,m.aim_at,origin):
 			level=-1.
 		if level<.0:
+			# A blocked muzzle belongs to this position, even if the
+			# next scan selects a different man behind the same obstacle.
+			if m.seat<0 and dist>Landing.DIRECT:m.sense.remember_lane(s.tick,m)
 			m.blocked_aim[m.mark]=BlockedLine.new(s.tick,m,target)
 			m.recheck=mini(m.recheck,s.tick+1)
 			release(m,s.tick+1)

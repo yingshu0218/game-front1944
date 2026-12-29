@@ -137,21 +137,29 @@ static func intercept(s,target,tip:Vector3,hit:Vector4,ratio:float)->Vector4:
 	return Vector4(point.x,point.y,point.z,WALL)
 
 static func incline(s,m,dist:float)->float:
-	return clampf(atan2(s.site.ground(m.aim_at)-s.site.ground(m.at),maxf(1.,dist)),-.32,.32)
+	return pitch(s,m.at,m.aim_at,dist)
+
+static func pitch(s,feet:Vector2,aim:Vector2,dist:float)->float:
+	return clampf(atan2(s.site.ground(aim)-s.site.ground(feet),maxf(1.,dist)),-.32,.32)
 
 # The same socket feeds the sweep, flash, smoke and both arms. The barrel
 # has its full length even at close range. Never project it through cover.
-static func muzzle(s,m,origin:Vector2,dist:float,pose:float)->Vector3:
-	var dir=origin.direction_to(m.aim_at)
+# A trial position is on open ground without a rest. Do not move the
+# actor or substitute a target in his live weapon state to test a lane.
+static func muzzle(s,m,origin:Vector2,dist:float,pose:float,trial=Vector2.INF)->Vector3:
+	var testing=trial.is_finite()
+	var aim=trial if testing else m.aim_at
+	var feet=origin if testing else m.at
+	var dir=origin.direction_to(aim)
 	var model=Gear.build_id(m)
 	var width=Gear.width(model)
 	var prone=smoothstep(1.12,2.46,pose)
-	var axis=incline(s,m,dist)
+	var axis=pitch(s,feet,aim,dist)
 	var length=Gear.BARREL[m.kit]
 	var grip=.351+.498*prone
 	var tip=origin+dir*((grip+length*cos(axis))*width)-dir.orthogonal()*(.114*width)
-	var cap=s.walls.support(m)
-	var level=s.site.ground(m.at)+(1.72-.48*pose)*Gear.height(model)/1.14
+	var cap=.0 if testing else s.walls.support(m)
+	var level=s.site.ground(feet)+(1.72-.48*pose)*Gear.height(model)/1.14
 	if cap>.0:
 		# On a rest, pitch about the supporting edge. Only the section
 		# beyond that edge drops below the supported line on a downslope.

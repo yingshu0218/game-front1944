@@ -1080,7 +1080,7 @@ func follow(u,m,index):
 			m.tracking_step=false
 			m.detour.clear()
 			watching_position=true
-	var planted=not evading and m.relay_role==Relay.FREE and not m.tracking_step and m.mark!=-1 and tick<m.until and contact_system.eligible(u,m) and (u.path.is_empty() or m.at.distance_squared_to(u.pos)<82.)
+	var planted=not evading and m.relay_role==Relay.FREE and not m.tracking_step and m.mark!=-1 and tick<m.until and contact_system.eligible(u,m) and u.element.firing_position(self,u,m)
 	# Looking for the next target during recovery may turn the upper
 	# body but cannot delay a planned bound before the weapon is ready.
 	if m.sequence_left==Gear.TRAIN[m.kit] and tick<m.rest:planted=false

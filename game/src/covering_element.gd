@@ -13,12 +13,19 @@ var backed_runs=0
 var shelter_runs=0
 var takeovers=0
 var screened={}
+var waiting_since={}
+var returning=-1
+var retry=-1
+var returns=0
 
 func reset():
 	active=false
 	movers.clear()
 	guards.clear()
 	screened.clear()
+	waiting_since.clear()
+	returning=-1
+	retry=-1
 	braced.clear()
 	landed.clear()
 
@@ -36,6 +43,7 @@ func prepare(s,u):
 	capacity=clampi(u.alive/3,1,4)
 	screened.clear()
 	var running={}
+	var idle={}
 	var candidates=[]
 	for m in u.people:
 		if not s.Coordination.standing(m) or m.job or m.hand:continue
@@ -52,7 +60,13 @@ func prepare(s,u):
 			if not m.settled:braced[m.identity]=s.tick+12+m.number%7
 		if not eligible(s,u,m) or m.pressure.pinned or m.refill_left or not m.ammo or m.cast or m.avoiding():continue
 		var score=s.Relay.fire_value(s,m)
-		if m.decision.gun:score+=5.
+		# A man actually covering the crossing outranks a silent gun.
+		if s.Coordination.provides_fire(s,u,m):score+=7.
+		if m.decision.gun:score+=5. if m.aim_at.is_finite() or s.tick-m.fired<=15 else 1.
+		if m.seat<0 and m.relay_role==s.Relay.FREE and m.at.distance_squared_to(m.prev)<.002 and s.tick-m.fired>10:
+			var trailing=m.at.distance_squared_to(u.pos)>100. and m.mark<0 and m.watching<0
+			if trailing or m.sense.obstructed(s,m):
+				idle[m.identity]=waiting_since.get(m.identity,s.tick)
 		if s.Default.covered(s,m):
 			score+=7.
 			if landed.get(m.identity,-1)>s.tick:score+=4.
@@ -62,6 +76,8 @@ func prepare(s,u):
 		if m.relay_role==s.Relay.WAIT:score-=3.
 		candidates.append([score,m.identity])
 	movers=running
+	waiting_since=idle
+	if not movers.has(returning):returning=-1
 	var prior=guards
 	guards={}
 	candidates.sort_custom(func(a,b):return a[0]>b[0] if a[0]!=b[0] else a[1]<b[1])
@@ -79,6 +95,16 @@ func prepare(s,u):
 		if not braced.has(id):braced[id]=s.tick+12+roundi(12.*m.decision.initiative)
 		if not guards.has(id):waiting+=1
 		if waiting>=2:break
+
+# A moving squad marker does not move a rifleman's feet. Outside the
+# usual formation allow a scan only after actually taking a firing stance.
+# This never supplies a target, line of sight or permission to fire.
+func firing_position(s,u,m)->bool:
+	if u.path.is_empty() or m.at.distance_squared_to(u.pos)<82.:return true
+	if not eligible(s,u,m) or m.seat>=0 or m.tracking_step or movers.has(m.identity):return false
+	if m.spread_until>s.tick or m.relay_role in [s.Relay.WAIT,s.Relay.TRAVEL]:return false
+	var step=m.at.distance_squared_to(m.prev)
+	return step<.0016 and s.Default.can_act(s,u,m,step)
 
 func kneeling(s,m)->bool:
 	return active and braced.get(m.identity,-1)>s.tick and not movers.has(m.identity) and m.seat<0 and not m.avoiding() and m.motion.y<.31 and not m.pressure.pinned and m.pressure.value<s.Suppression.ALERT and m.near_peak<.6 and m.hide_until<=s.tick
@@ -130,8 +156,108 @@ func depart(s,u,m,shelter:bool,emergency=false)->bool:
 		if not shelter and not emergency:return false
 		if movers.size()>=mini(2,capacity):return false
 	if not shelter and not emergency and (m.decision.gun or m.pressure.pinned):return false
+	reserve(s,m,shelter,cover)
+	return true
+
+func reserve(s,m,shelter:bool,backed:bool):
 	movers[m.identity]=s.tick+4
 	departures+=1
 	if shelter:shelter_runs+=1
-	elif cover:backed_runs+=1
-	return true
+	elif backed:backed_runs+=1
+
+# One short return to the rear of the line, never a new advance. A
+# formation marker alone is insufficient. Find a real, stationary member
+# ahead and end short of him, leaving room for his next movement.
+func return_point(s,u,m,backed:bool)->Vector2:
+	var toward=m.at.direction_to(u.pos)
+	var anchor=.0
+	for mate in u.people:
+		if mate==m or movers.has(mate.identity) or not s.Coordination.standing(mate):continue
+		if mate.job or mate.hand or mate.at.distance_squared_to(mate.prev)>.003:continue
+		var delta=mate.at-m.at
+		var ahead=delta.dot(toward)
+		if ahead<7. or ahead<=anchor or absf(delta.cross(toward))>10.:continue
+		if delta.length_squared()>40.**2 or not s.sight.clear(m.at,mate.at):continue
+		anchor=ahead
+	if anchor<7.:return Vector2.INF
+	var reach=minf(anchor-3.,minf(m.at.distance_to(u.pos)-4.,8.5 if backed else 6.))
+	var best=Vector2.INF
+	var score=-INF
+	var radius=m.collision_radius()
+	var side=toward.orthogonal()
+	var focus=s.behavior.cover_focus(s,u,m)
+	for length in [reach,reach*.7]:
+		for offset in [.0,2.4,-2.4]:
+			var p=m.at+length*toward+offset*side
+			if not s.Assault.corridor(u,p) or not s.valid(p):continue
+			if not s.spacing.clear_landing(p,radius):continue
+			var space=s.spacing.room(u.team,m.identity,p,true,radius,2.2**2)
+			if space<2.2**2:continue
+			var risk=m.movement.risk(s.tick,m.at,p)
+			if risk>(1.6 if backed else .5):continue
+			var value=length+.14*minf(space,16.)-risk-absf(offset)*.25
+			if focus.is_finite() and not s.sight.clear(p,focus):value+=3.
+			if value>score and s.walls.clear_leg(s,m.at,p):
+				best=p
+				score=value
+	return best
+
+# Recheck the same patch from each candidate. Looking above an obstacle
+# is insufficient if a prone weapon would still fire into it or a friend.
+func clear_shot(s,u,m,p:Vector2,aim:Vector2)->bool:
+	var tip=s.Contact.Landing.muzzle(s,m,p,p.distance_to(aim),m.action.depth(m),aim)
+	if s.Contact.Landing.masked(s,tip,aim,p):return false
+	return s.Assault.Command.clear_lane(s,u,m,Vector2(tip.x,tip.z),tip.y,aim,1.04,p)
+
+func shift_point(s,u,m,aim:Vector2)->Vector2:
+	var across=u.spread.flank(u,m,m.at.direction_to(aim))
+	var radius=m.collision_radius()
+	for gap in [1.7,-1.7,2.8,-2.8,3.7,-3.7]:
+		var p=m.at+across*gap
+		if not s.Assault.corridor(u,p) or not s.spacing.clear_landing(p,radius):continue
+		if s.spacing.room(u.team,m.identity,p,true,radius,2.2**2)<2.2**2:continue
+		if m.movement.risk(s.tick,m.at,p)>.5 or not s.walls.clear_leg(s,m.at,p):continue
+		if s.sight.clear(p,aim) and clear_shot(s,u,m,p,aim):return p
+	return Vector2.INF
+
+# Only after normal shelter and fire-team assignments. A rear gun with
+# no shot can change position. A gun watching a partner, reloading or
+# still engaging a target is not idle even between bursts.
+func reconnect(s,u):
+	if not active or s.tick<retry or waiting_since.is_empty() or returning>=0 or movers.size()>=capacity:return
+	retry=s.tick+4
+	var forward=s.Assault.direction(u)
+	if forward.is_zero_approx():forward=u.pos.direction_to(u.mission.center)
+	for id in waiting_since:
+		var m=s.contact_system.actors.get(id)
+		if not m or s.tick-waiting_since[id]<14+m.number%6 or not room(s,u,m):continue
+		if m.seat>=0 or movers.has(id) or m.relay_role!=s.Relay.FREE or m.cover_for>=0 or m.tracking_step:continue
+		if m.movement.bound_after>s.tick or s.tick-m.fired<=10:continue
+		var behind=m.at.distance_squared_to(u.pos)>100. and (u.pos-m.at).dot(forward)>=6.
+		var aim=m.aim_at if m.aim_at.is_finite() else m.sense.obstruction
+		var masked=m.sense.obstructed(s,m) and not clear_shot(s,u,m,m.at,aim)
+		if not masked and (not behind or m.aim_at.is_finite()):continue
+		if m.pressure.value>=s.Suppression.ALERT or m.notice_until>s.tick or m.pressure.last>=s.tick-9:continue
+		if not s.Relay.available(m,s.tick) or not m.decision.willing(s,m,false) or s.Assault.posted(s,u,m):continue
+		if m.rival>=0 and m.at.distance_squared_to(m.rival_pos)<s.Coordination.BUFFER**2:continue
+		var intent=s.behavior.FOLLOW if behind else s.behavior.REFUGE
+		if s.behavior.choose(s,u,m,u.pos if behind else m.at,false,Vector2.INF,false,intent):
+			u.spread.rush(s,u,m,s.behavior.spots[m.seat],0)
+		else:
+			var backed=supported(s,u,m)
+			# Never send a man alone across a known active lane.
+			if not backed and s.tick-m.pressure.last<24:continue
+			var p=shift_point(s,u,m,aim) if masked else Vector2.INF
+			if not p.is_finite() and behind:
+				var seen=s.tick-m.sense.observed<=20 and m.at.distance_to(m.sense.source)<=s.Gear.effective_reach(m)
+				if not backed and (m.rival>=0 or seen):continue
+				p=return_point(s,u,m,backed)
+			if not p.is_finite():continue
+			reserve(s,m,false,backed)
+			s.spacing.claim(u.team,id,p)
+			u.spread.rush(s,u,m,p,0)
+		guards.erase(id)
+		returning=id
+		returns+=1
+		m.movement.bound_after=m.spread_until+9
+		return
