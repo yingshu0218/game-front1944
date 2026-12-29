@@ -19,7 +19,17 @@ const SECTIONS=[
 ]
 const TIMBER=[
 	Vector3i(6,18,2),Vector3i(3,-14,2),Vector3i(-56,-15,1),
-	Vector3i(-65,32,3),Vector3i(-64,36,3)
+	Vector3i(-65,32,3),Vector3i(-64,36,3),
+	# Outcrops break through the spurs. Fallen trunks sit off the crater lips.
+	Vector3i(-273,-12,7),Vector3i(-268,-9,9),Vector3i(-259,18,6),
+	Vector3i(-253,-29,7),Vector3i(-249,-32,9),Vector3i(-244,4,6),
+	Vector3i(-237,32,7),Vector3i(-227,-12,7),Vector3i(-223,-8,9),
+	Vector3i(-210,12,6),Vector3i(-197,-4,7),Vector3i(-191,31,9),
+	Vector3i(-182,-26,6),Vector3i(-179,18,7),Vector3i(-175,22,9),
+	Vector3i(-165,-4,6),Vector3i(-148,-22,7),Vector3i(-143,14,6),
+	Vector3i(-129,27,7),Vector3i(-121,-19,6),Vector3i(-116,-25,9),
+	Vector3i(-111,-4,7),Vector3i(-106,14,6),Vector3i(-94,24,7),
+	Vector3i(-86,-20,7),Vector3i(-82,-16,9),Vector3i(-80,2,6)
 ]
 # Blast scars, unconnected stands of broken trunks and the access roads.
 const CRATERS=[
@@ -52,7 +62,23 @@ const PATHS=[
 # The terrain, stationary feet and projectile sweeps all use this profile.
 # Only immutable map geometry is shared between games. Occupancy is local.
 const Holes=preload("res://src/shellholes.gd")
-const RIM=Holes.RIM
+const Survey=preload("res://src/rolling_ground.gd")
+const FOOT=Survey.WEST
+const CREST=Survey.EAST
+const RIM=4.8
+# A broken spine and two oblique spurs fall away towards the old trench.
+# Negative strokes cut shallow gullies between them.
+static var survey=Survey.new([
+	[-309,26,49,37,.34,1.43],[-304,-16,48,22,-.55,-.74],
+	[-273,-30,54,25,.83,2.86],[-266,10,39,15,-.6,-.94],
+	[-245,27,39,28,-.92,2.97],[-243,-9,29,9,.48,-.53],
+	[-217,-26,24,53,-.39,2.25],[-208,21,34,18,.52,-1.18],
+	[-190,-2,30,12,-.82,-.79],[-166,21,30,59,.53,2.73],
+	[-176,-34,37,19,-.28,1.84],[-152,-12,29,18,-.37,-1.03],
+	[-134,21,21,43,-.26,.98],[-123,-35,31,38,.28,2.82],
+	[-115,8,18,28,-.34,-.67],[-96,29,32,44,-.73,2.02],
+	[-86,-11,17,41,.2,1.34],[-80,24,17,20,-.15,-.67]
+])
 # A scattered artillery fall across the western clearing.
 const OUTER=[
 	Vector3(-271,-26,3.45),Vector3(-276,-18,2.25),Vector3(-264,-21,2.),
@@ -65,15 +91,31 @@ const OUTER=[
 	Vector3(-162,31,3.),Vector3(-146,1,2.7),Vector3(-137,-20,2.4)]
 static var bowls=Holes.new(CRATERS+OUTER)
 
+static func grade(p:Vector2)->float:
+	return survey.grade(p) if p.x<CREST else .0
+
+static func horizon(a:Vector2,b:Vector2,eye:float,head:float)->float:
+	return survey.horizon(a,b,eye,head)
+
+static func survey_ground(s):
+	s.sight.terrain=s.site
+
 static func ground(p:Vector2)->float:
-	if p.x< -281. or p.x>22. or absf(p.y)>49.:return .0
+	if p.x<CREST:
+		var base=survey.grade(p)
+		if p.x< -281. or absf(p.y)>49.:return base
+		if p.x>=-62.:
+			var cut=Works.height_at(p,SECTIONS)
+			if cut<.0:return base+cut
+		return base+bowls.bowl(p)
+	if p.x>22. or absf(p.y)>49.:return .0
 	if p.x>=-62. and p.x<=14.1:
 		var trench=Works.height_at(p,SECTIONS)
 		if trench<.0:return trench
 	return bowls.bowl(p)
 
 static func earth_hit(a:Vector3,b:Vector3):
-	return Holes.earth_hit(a,b,ground)
+	return survey.impact(a,b,ground,Holes.RIM)
 
 static func seats(s,b):
 	bowls.seats(s,b)
@@ -90,4 +132,4 @@ static func terrain()->Dictionary:
 		"support":[[Vector2(-74,11),Vector2(-100,-13),Vector2(-105,5),Vector2(-71,6)],
 			[Vector2(-5,-10),Vector2(25,22),Vector2(40,-6),Vector2(8,-7)]],
 		"roadside":TIMBER,"roof_height":2.85,"attached_gun":1,
-		"earth":true,"extra_cover":seats}
+		"earth":true,"extra_cover":seats,"relief":true,"rolling":true,"index_ground":survey_ground}

@@ -13,6 +13,23 @@ const SECTIONS=[
 const SECTORS=[Vector2(-28.75,-16.55),Vector2(-5.,0.),Vector2(-27.,22.9)]
 const ATTACK=[Vector2(-98,-24),Vector2(-94,0),Vector2(-98,30),Vector2(-110,0)]
 const REAR=Vector2(9,0)
+const Survey=preload("res://src/rolling_ground.gd")
+const FOOT=Survey.WEST
+const CREST=Survey.EAST
+const RIM=4.8
+# Low fields along the cart track. Preserve the yards, shelter belts and
+# the approaches to the gates, including the farm north of the road.
+static var survey=Survey.new([
+	[-298,-34,55,27,.52,1.48],[-291,14,39,21,-.26,-.74],
+	[-270,31,59,25,-.53,1.87],[-260,-5,44,8,-.15,-.46],
+	[-243,-25,28,47,-.4,1.69],[-230,23,31,19,.87,-.86],
+	[-220,55,63,22,-.18,1.14],[-207,-11,22,15,-.48,-.52],
+	[-195,11,32,18,.68,1.35],[-179,36,46,16,-.56,.81],
+	[-164,-18,13,48,.23,1.45],[-155,18,27,16,.0,-.6],
+	[-137,4,33,9,-.15,.52],[-95,7,31,17,.38,1.19],
+	[-85,-14,21,12,-.21,-.53],[-102,22,17,9,.06,-.39]
+],[Rect2(-205,-36,29,23),Rect2(-130,-19,18,38),Rect2(-146,-76,89,50),
+	Rect2(-146,30,89,54),Rect2(-73,-29,14,59)])
 const WIDTH=.48
 const STAND=1.31
 const DEPTH=2.78
@@ -31,7 +48,20 @@ static func wall(row:Vector4)->Rect2:
 static func cut(row:Vector4)->Rect2:
 	return Rect2(row.x+.28,row.y-row.z*.5-.31,DEPTH,row.z+.62)
 
+static func grade(p:Vector2)->float:
+	return survey.grade(p) if p.x<CREST else .0
+
+static func horizon(a:Vector2,b:Vector2,eye:float,head:float)->float:
+	return survey.horizon(a,b,eye,head)
+
+static func survey_ground(s):
+	s.sight.terrain=s.site
+
+static func earth_hit(a:Vector3,b:Vector3):
+	return survey.impact(a,b,ground,.0)
+
 static func ground(p:Vector2)->float:
+	if p.x<CREST:return survey.grade(p)
 	if p.x< -32. or p.x>1.2 or absf(p.y)>33.:return .0
 	return height_at(p,SECTIONS)
 
@@ -112,17 +142,29 @@ static func deploy(s,u):
 
 static func terrain()->Dictionary:
 	var data=JSON.parse_string(FileAccess.get_file_as_string("res://assets/land.json"))
+	data.trees.append_array(preload("res://src/field_margins.gd").ORCHARD)
+	data.relief=true
+	data.rolling=true
+	data.earth=true
+	data.index_ground=survey_ground
 	data.roadside=preload("res://src/roadside.gd").SECTIONS+[
 		Vector3i(-44,15,2),Vector3i(39,7,2),
 		Vector3i(-55,-24,3),Vector3i(-54,-28,3),
 		# Gaps at field entrances, split rails and stacked cordwood.
-		Vector3i(-289,-28,3),Vector3i(-288,-24,3),Vector3i(-279,4,1),
-		Vector3i(-285,31,3),Vector3i(-286,35,3),Vector3i(-263,-6,3),
-		Vector3i(-260,-19,1),Vector3i(-249,23,3),Vector3i(-249,19,3),
-		Vector3i(-229,-26,1),Vector3i(-226,-21,3),Vector3i(-225,7,3),
-		Vector3i(-224,3,3),Vector3i(-232,31,1),Vector3i(-201,-12,3),
-		Vector3i(-200,-8,3),Vector3i(-196,21,1),Vector3i(-180,-34,1),
-		Vector3i(-168,3,3),Vector3i(-167,7,3),Vector3i(-158,30,3)]
+		Vector3i(-289,-29,5),Vector3i(-288,-23,4),Vector3i(-279,5,1),
+		Vector3i(-281,-9,4),Vector3i(-284,-12,8),Vector3i(-274,8,8),
+		Vector3i(-285,30,3),Vector3i(-286,36,5),Vector3i(-263,-6,5),
+		Vector3i(-266,15,4),Vector3i(-271,18,8),Vector3i(-263,-27,5),
+		Vector3i(-260,-19,1),Vector3i(-254,21,5),Vector3i(-255,15,4),
+		Vector3i(-229,-26,1),Vector3i(-226,-21,4),Vector3i(-225,9,5),
+		Vector3i(-224,-8,4),Vector3i(-219,-11,8),Vector3i(-221,19,4),
+		Vector3i(-224,4,3),Vector3i(-232,31,1),Vector3i(-201,-13,4),
+		Vector3i(-200,-7,5),Vector3i(-196,21,1),Vector3i(-180,-34,1),
+		Vector3i(-196,13,5),Vector3i(-191,10,8),Vector3i(-185,29,4),
+		Vector3i(-168,4,3),Vector3i(-167,10,5),Vector3i(-158,30,5),
+		Vector3i(-161,-20,4),Vector3i(-162,-14,5),Vector3i(-156,26,8),
+		Vector3i(-144,8,4),Vector3i(-138,-10,5),Vector3i(-94,17,4),
+		Vector3i(-88,-15,5),Vector3i(-85,-11,8)]
 	data.support=[[Vector2(-81,-7),Vector2(-105,12),Vector2(-110,0),Vector2(-36,0)],
 		[Vector2(-5,-1),Vector2(44,17),Vector2(47,0),Vector2(8,0)]]
 	return data

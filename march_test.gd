@@ -201,7 +201,11 @@ func opening(scenario:int,seed_value:int,reinforced:bool):
 			var fast=0
 			for m in u.people:
 				if not Sim.Coordination.standing(m):continue
-				assert(s.valid(m.at))
+				# A real vault may cross a solid navigation cell above the cap.
+				if m.vault:
+					assert(m.vault in s.walls.lanes and m.vault.top>0. and s.valid(m.vault.end))
+					assert(Geometry2D.get_closest_point_to_segment(m.at,m.vault.start,m.vault.end).distance_to(m.at)<.05)
+				else:assert(s.valid(m.at))
 				if m.seat>=0:
 					assert(s.behavior.taken.has(m.seat) and not places.has(m.seat))
 					places[m.seat]=true

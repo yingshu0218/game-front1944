@@ -60,6 +60,13 @@ static func deviation(d:float,scatter:float,lateral:float,depth:float,m,rest=.0)
 	if p.y>-.46 and absf(p.x)<.39:p.x=.39 if p.x>=0. else -.39
 	return p
 
+# Only defer wall clipping to the three-dimensional sweep on a path that
+# can cross a slope. Preserve the original planar impact on level streets.
+static func over_relief(s,a:Vector2,b:Vector2)->bool:
+	if not s.land.has("relief"):return false
+	if not s.land.has("rolling"):return true
+	return minf(a.x,b.x)<s.site.CREST and maxf(a.x,b.x)>s.site.FOOT and minf(a.y,b.y)<s.site.Survey.SOUTH and maxf(a.y,b.y)>-s.site.Survey.SOUTH
+
 static func sample(s,origin:Vector2,focus:Vector2,score:float,draw:float,key:int,height:float,large:bool=false,m=null,rest=.0) -> Vector4:
 	var delta=focus-origin
 	var d=delta.length()
@@ -91,7 +98,7 @@ static func sample(s,origin:Vector2,focus:Vector2,score:float,draw:float,key:int
 	point=origin+leg*maxf(.0,span)
 	# A height-aware sweep resolves all the real obstructions on a bluff.
 	# A 2D footprint would prematurely end a round above a stranded boat.
-	var contact=point if s.land.has("relief") else s.sight.clip(origin,point)
+	var contact=point if over_relief(s,origin,point) else s.sight.clip(origin,point)
 	if contact.distance_squared_to(point)>.000001:
 		var wall_y=lerpf(1.27,y,origin.distance_to(contact)/maxf(.001,origin.distance_to(point)))
 		return Vector4(contact.x,maxf(.36,wall_y),contact.y,WALL)
@@ -212,7 +219,8 @@ static func flight(s,m,tip:Vector3,hit:Vector4,level:float=-1.)->Flight:
 	var arc=smoothstep(DIRECT,DIRECT+5.,d)
 	var lift=1.72+float((f.seed_value>>15)&255)*.0018
 	var lead=lift
-	if s.land.has("relief"):
+	var sloped=over_relief(s,m.at,Vector2(hit.x,hit.z))
+	if sloped:
 		# Both ends of the high arc stay relative to the firing line.
 		# A rising shot must not dive below the plateau in the last metres.
 		var low=s.elevation(m.at)
@@ -223,7 +231,7 @@ static func flight(s,m,tip:Vector3,hit:Vector4,level:float=-1.)->Flight:
 	if hit.w==FLOOR and level>.0 and d<DIRECT+5. and m.aim_at.is_finite():
 		carry_miss(s,f,m.aim_at,level)
 	f.rise=f.muzzle.lerp(f.shoulder,minf(1.,6./maxf(.001,f.muzzle.distance_to(f.shoulder))))
-	if not s.land.has("relief"):lead=f.shoulder.y
+	if not sloped:lead=f.shoulder.y
 	f.rise.y=lerpf(f.rise.y,lead,arc)
 	var impact=s.grenades.obstruction(f.muzzle,f.rise)
 	if impact!=null:

@@ -65,7 +65,9 @@ func index_scene(s):
 	var tops=s.land.get("tops",{})
 	for r in s.blockers:add(r,tops.get(r,s.land.get("roof_height",11.)),HOUSE,s.sight.turned.get(r))
 	for site in s.roadside:
-		add(Rect2(Vector2(site.x,site.y)-Road.SIZE*.5,Road.SIZE),1.198 if site.z==0 else 1.074,STONE if site.z==0 else TIMBER)
+		var bounds=Road.footprint(site)
+		var base=s.elevation(bounds.get_center())
+		add(bounds,base+Road.HEIGHTS[site.z],STONE if Road.hard(site) else TIMBER,null,base-1.)
 	for item in s.land.shelter:
 		var p=Vector2(item[0],item[1])
 		var span=Vector2(item[2],item[3])
@@ -81,7 +83,9 @@ func index_scene(s):
 			base[axis]+=size[axis]*i
 			add(Rect2(base,size),caps[i],STONE)
 	for tree in s.land.trees:
-		add(Rect2(Vector2(tree[0],tree[1])-Vector2.ONE*.31,Vector2.ONE*.62),5.,TIMBER)
+		var foot=Vector2(tree[0],tree[1])
+		var base=s.elevation(foot)
+		add(Rect2(foot-Vector2.ONE*.31,Vector2.ONE*.62),base+5.,TIMBER,null,base-1.)
 
 # One collider per cap stone, including the taller end posts. Test the
 # full segment in each cell so that fast items cannot skip a narrow post.
@@ -228,7 +232,7 @@ func advance(s):
 		if s.tick>=g.due:
 			explode(s,g)
 			live.remove_at(i)
-		elif not g.warned and g.due-s.tick<=9 and g.position.y<1.75:
+		elif not g.warned and g.due-s.tick<=9 and g.position.y<s.field_level(g.flat())+1.75:
 			g.warned=true
 
 func clear_zone(s,u,m,p:Vector2)->bool:

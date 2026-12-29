@@ -11,7 +11,7 @@ var goal:Vector2
 
 static func exposed(s,g,m)->float:
 	var d=m.at.distance_squared_to(g.flat())
-	if d>42. or g.position.y>1.75:return .0
+	if d>42. or g.position.y>s.field_level(g.flat())+1.75:return .0
 	var through=s.grenades.transmission(s,g,m)
 	if through==.0:return .0
 	return through*(1.-d/55.)
@@ -45,7 +45,7 @@ static func route(s,u,m,g,low:bool)->Vector2:
 	var length=1.12 if low else 2.92
 	var best=m.at
 	var score=.0
-	var from=Vector3(m.at.x,.48,m.at.y)
+	var from=Vector3(m.at.x,s.field_level(m.at)+.48,m.at.y)
 	var gap=m.at.distance_to(risk)
 	for i in 9:
 		var side=preferred if i%2 else -preferred
@@ -55,7 +55,7 @@ static func route(s,u,m,g,low:bool)->Vector2:
 			if limited and not u.mission.contains(p):continue
 			if not s.valid(p) or not s.valid(m.at.lerp(p,.5)):continue
 			# Test actual wall and post geometry as well as the navigation grid.
-			var end=Vector3(p.x,.48,p.y)
+			var end=Vector3(p.x,s.field_level(p)+.48,p.y)
 			if s.grenades.obstruction(from,end)!=null:continue
 			if m.rival_pos.is_finite() and s.Coordination.limit_step(s,u,m,p).distance_squared_to(p)>.04:continue
 			var room=s.spacing.room(u.team,m.identity,p)

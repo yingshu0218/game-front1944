@@ -71,8 +71,11 @@ var village=Node3D.new()
 var ridge=Node3D.new()
 var coast=Node3D.new()
 var soil=MeshInstance3D.new()
+var border=MeshInstance3D.new()
 var village_ground
 var ridge_ground
+var edges=[null,null]
+var surveys=[null,null]
 var ridge_data
 var coast_ground
 var coast_data
@@ -95,6 +98,12 @@ func prepare_materials(components,open_field:bool):
 		component.material_override=detail
 		detail.set_shader_parameter("on_ridge",open_field)
 		detail.set_shader_parameter("concrete",component.name=="Breakwater")
+		if component.name=="GardenWalls" and component.get_parent()!=coast:
+			detail.set_shader_parameter("raised",true)
+			var id=Model.RIDGE if open_field else Model.VILLAGE
+			if not surveys[id]:
+				surveys[id]=Model.Ridge.survey.texture() if open_field else Model.Works.survey.texture()
+			detail.set_shader_parameter("relief_map",surveys[id])
 		# Follow cameras cut through the roof, never the trench floor,
 		# sandbags or sill that the soldier is resting the weapon on.
 		if component.get_parent()==coast:
@@ -121,7 +130,7 @@ func refresh_damage():
 		maker.barriers(broken)
 		nodes.SeaObstacles.mesh=maker.tool.commit()
 	else:
-		var road=preload("res://src/roadside.gd").build(model.roadside,broken)
+		var road=preload("res://src/roadside.gd").build(model.roadside,broken,model.site,scene==Model.VILLAGE)
 		nodes.GardenWalls.mesh=road.mesh
 		road.free()
 
@@ -139,7 +148,7 @@ func select_terrain(s):
 		var maker=preload("res://src/ridge_mesh.gd").new()
 		ridge.add_child(maker.build(s))
 		forest_feet=maker.forest_feet
-		ridge.add_child(preload("res://src/roadside.gd").build(s.roadside))
+		ridge.add_child(preload("res://src/roadside.gd").build(s.roadside,{},s.site))
 		ridge.add_child(FieldMesh.new().build(s.site))
 		prepare_materials(ridge.get_children(),true)
 		ridge_ground=FieldMesh.terrain(s.site)
@@ -149,12 +158,19 @@ func select_terrain(s):
 	village.visible=not field_battle and not on_coast
 	ridge.visible=field_battle
 	coast.visible=on_coast
+	border.position.y=-1.35 if on_coast else -3.5
 	soil.mesh=[village_ground,ridge_ground,coast_ground][s.scenario]
 	soil_mat.set_shader_parameter("ground_data",[preload("res://assets/ground_data.png"),ridge_data,coast_data][s.scenario])
 	soil_mat.set_shader_parameter("on_ridge",field_battle or on_coast)
 	soil_mat.set_shader_parameter("surf_limit",Model.Coast.SEA_LIMIT)
 	soil_mat.set_shader_parameter("coast",on_coast)
+	if not on_coast:
+		if not edges[s.scenario]:
+			edges[s.scenario]=preload("res://src/field_margins.gd").new().bake(s)
+		soil_mat.set_shader_parameter("verge",edges[s.scenario])
 	meadow.shader.set_shader_parameter("on_ridge",field_battle)
+	meadow.shader.set_shader_parameter("rolling",not on_coast)
+	if not on_coast:meadow.shader.set_shader_parameter("relief_map",surveys[s.scenario])
 	meadow.shader.set_shader_parameter("earth",ridge_data if field_battle else preload("res://assets/earth.jpg"))
 	for i in flag_cloth.size():
 		flag_cloth[i].get_parent().position.y=2.65+s.elevation(Model.POSTS[i])
@@ -176,7 +192,7 @@ func _ready():
 	village.add_child(scene)
 	var ornament=preload("res://assets/trim.glb").instantiate()
 	village.add_child(ornament)
-	ornament.add_child(preload("res://src/roadside.gd").build(Model.Works.terrain().roadside))
+	ornament.add_child(preload("res://src/roadside.gd").build(Model.Works.terrain().roadside,{},Model.Works,true))
 	ornament.add_child(FieldMesh.new().build())
 	prepare_materials(scene.get_children()+ornament.get_children(),false)
 	var plane=FieldMesh.terrain()
@@ -194,7 +210,6 @@ func _ready():
 	add_child(meadow)
 	meadow.shader.set_shader_parameter("pressure",tracks.pressure)
 	ranks.ground_trace=tracks
-	var border=MeshInstance3D.new()
 	var field=PlaneMesh.new()
 	field.size=Vector2(1450,1450)
 	field.material=paint("80804d")
@@ -335,7 +350,13 @@ func plane(p):
 
 func ground(p):
 	var low=plane(p)
-	if not coast.visible:return low
+	if not coast.visible:
+		if not model or low.x>model.site.CREST+12.:return low
+		var direction=camera.project_ray_normal(p)
+		var slope=Vector2(direction.x,direction.z)/direction.y
+		var at=low
+		for j in 5:at=low+slope*model.elevation(at)
+		return at
 	# Intersect the first terrain face under the cursor, not a sea-level
 	# plane several metres behind the soldier selected on the bluff.
 	var ray=camera.project_ray_normal(p)
@@ -620,7 +641,7 @@ func set_view(dt,paused_view=false):
 	update_silhouettes()
 	var n=Vector3(sin(yaw)*cos(tilt),sin(tilt),cos(yaw)*cos(tilt))
 	var at_height=focus_height*(1.-smoothstep(7.,20.,zoom))
-	if coast.visible and not menu:
+	if model and not menu:
 		var base=model.elevation(focus)
 		at_height+=base*(smoothstep(7.,20.,zoom) if actor else 1.)
 	camera.position=point(focus,at_height)+n*185.

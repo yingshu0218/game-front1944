@@ -3,6 +3,9 @@ render_mode cull_disabled, specular_disabled;
 uniform sampler2D flecks: repeat_enable,filter_linear_mipmap;
 uniform float breeze=0.;
 uniform float winter=0.;
+uniform bool raised=false;
+uniform sampler2D relief_map:filter_linear,repeat_disable;
+varying float datum;
 uniform bool on_ridge=false;
 uniform bool concrete=false;
 uniform float keep_below=.12;
@@ -19,6 +22,12 @@ varying vec3 out_normal;
 void vertex(){
 	if(winter>.5 && (herb || meadow))VERTEX.y*=herb?.53:.27;
 	world_pos=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
+	datum=0.;
+	if(raised){
+		vec2 grid=((world_pos.xz+vec2(348.,84.))*.5+.5)/vec2(145.,85.);
+		vec2 h=textureLod(relief_map,grid,.0).rg;
+		datum=(dot(h,vec2(256.,1.))*255.-32768.)/4096.;
+	}
 	if((meadow || herb) && subject.w>.01){
 		float weight=(1.-smoothstep(8.,16.,distance(world_pos.xz,subject.xz)))*subject.w;
 		VERTEX.y-=weight*(herb?.76:.366);
@@ -36,7 +45,7 @@ float h2(vec2 p){
 	return fract(52.982*fract(dot(p,vec2(.06711,.005837))));
 }
 void fragment(){
-	if(subject.w>.01 && world_pos.y>keep_below){
+	if(subject.w>.01 && world_pos.y-datum>keep_below){
 		vec3 rel=(VIEW_MATRIX*vec4(world_pos-subject.xyz,0.)).xyz;
 		float shade=(1.-smoothstep(.68,1.06,length(rel.xy/vec2(6.7,3.8))))*smoothstep(.25,1.2,rel.z);
 		// A narrow post can intersect the tracked actor's plane even
@@ -45,7 +54,7 @@ void fragment(){
 		shade=max(shade,portrait*smoothstep(-1.02,-.22,rel.z));
 		// Keep the cap visible at the point of contact. Distant foreground
 		// obstacles can still fade to reveal the tracked actor.
-		if(low_wall && world_pos.y<1.62)shade*=smoothstep(2.08,3.15,rel.z);
+		if(low_wall && world_pos.y-datum<1.62)shade*=smoothstep(2.08,3.15,rel.z);
 		if(h2(floor(FRAGCOORD.xy))<shade*subject.w)discard;
 	}
 	vec2 uv=world_pos.xz+world_pos.y*vec2(.65,-.83);
@@ -54,7 +63,7 @@ void fragment(){
 	float fines=texture(flecks,grain*.0085).r-.5;
 	float tooth=texture(flecks,grain*.195).r-.5;
 	vec3 tint=pow(max(COLOR.rgb,vec3(.0001)),vec3(.4545));
-	float y=world_pos.y;
+	float y=world_pos.y-datum;
 	float rain=skies.y;
 	float sun=skies.x;
 	float moving=texture(flecks,world_pos.xz*.00081+vec2(.0013,-.00068)*breeze).r;

@@ -151,7 +151,10 @@ func build(s):
 		brush(a+Vector2.RIGHT*1.8,b+Vector2.RIGHT*1.8,2.83,Color(.86,.42,.69,.0))
 	for st in Map.TIMBER:
 		var a=Vector2(st.x,st.y)
-		brush(a-Vector2.DOWN*1.9,a+Vector2.DOWN*1.9,1.37,Color(.72,.86,.4,.0))
+		var span=Road.SPANS[st.z]
+		var dir=Vector2.DOWN if span.x<span.y else Vector2.RIGHT
+		var edge=dir*(maxf(span.x,span.y)*.5-.175)
+		brush(a-edge,a+edge,1.37,Color(.72,.86,.4,.0))
 	for i in s.blockers.size():shelter(s,i)
 	for row in Map.CRATERS:crater(row)
 	for row in Map.STUMPS:trunk(Vector2(row[0],row[1]),false)

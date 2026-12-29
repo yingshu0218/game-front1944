@@ -80,7 +80,9 @@ func run():
 	var count=[0,0,0,0,0,0]
 	var peak=0
 	var listen_until=-1
-	for i in 160:
+	# Cover and the approach grade change which material a missed round
+	# reaches first. Keep the full 16 s pass and wait for all six surfaces.
+	for i in 360:
 		s.step()
 		if i==listen_until:v.focus=anchor
 		for e in s.events:
@@ -107,12 +109,13 @@ func run():
 		var once=[fx.next_scar,sounds[0],sounds[1]]
 		fx.sync(v,t)
 		assert(once==[fx.next_scar,sounds[0],sounds[1]] and rng==s.rng.state)
+		if i>=159 and count.min()>0:break
 	assert(count.min()>0 and peak>0 and sounds.min()>0)
-	fx.sync(v,18.)
+	fx.sync(v,s.tick*Sim.STEP+2.)
 	assert(fx.active.is_empty() and fx.traces.visible_instance_count==0 and fx.clouds.visible_instance_count==0)
 	fx.reset()
 	assert(fx.scars.visible_instance_count==0 and fx.next_scar==0)
-	print("16s earth/stone/wood/hedge/building/hit ",count," passes/impacts ",sounds," peak chips ",peak," reset PASS")
+	print(s.tick," ticks. Earth/stone/wood/hedge/building/hit ",count," passes/impacts ",sounds," peak chips ",peak," reset PASS")
 	fx.free()
 	quit()
 

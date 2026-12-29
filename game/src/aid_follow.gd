@@ -96,10 +96,10 @@ static func status(u)->String:
 # A hedge, the wrong face of a wall or a distant obstruction is not a post.
 static func protects(s,i:int,p:Vector2,source:Vector2,margin=.0)->bool:
 	if not s.behavior.screens(i,p,source):return false
-	if s.behavior.pits.has(i):return s.site.ground(p)<-.55
+	if s.behavior.pits.has(i):return s.site.ground(p)-(s.elevation(p) if s.land.has("rolling") else .0)<-.55
 	var side=p.direction_to(source).orthogonal()*(.28+margin)
 	for q in [p,p-side,p+side]:
-		if not Evac.screened(s,q,source,.61+s.site.ground(q)):return false
+		if not Evac.screened(s,q,source,.61 if s.land.has("rolling") else .61+s.site.ground(q)):return false
 	return true
 
 static func available_site(s,u,m,p:Vector2)->bool:

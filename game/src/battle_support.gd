@@ -180,10 +180,10 @@ func deploy(s):
 			v.title=TITLES[team][2]
 			armor.append(v)
 	for site in s.roadside:
-		if site.z==0:continue
+		if Road.hard(site):continue
 		var pt=Vector2(site.x,site.y)
 		if site.z==2:stores[pt]=true
-		weak[pt]=[Rect2(pt-Road.SIZE*.5,Road.SIZE),.47,false]
+		weak[pt]=[Road.footprint(site),.47,false]
 	for i in s.site.SECTIONS.size():
 		var r=s.site.SECTIONS[i]
 		if i in s.land.get("bunkers",[]):

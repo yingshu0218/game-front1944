@@ -43,6 +43,12 @@ static func terrain(site=Site):
 			for i in range(-edge,edge+1):
 				if not xs.has(row.x+i*.5):xs.append(row.x+i*.5)
 				if not zs.has(row.y+i*.5):zs.append(row.y+i*.5)
+	var rolling=site!=preload("res://src/coast.gd")
+	if rolling:
+		for x in range(int(site.FOOT),int(site.CREST)+1,2):
+			if not xs.has(float(x)):xs.append(float(x))
+		for z in range(-84,85,2):
+			if not zs.has(float(z)):zs.append(float(z))
 	xs.sort()
 	zs.sort()
 	var st=SurfaceTool.new()
@@ -56,6 +62,9 @@ static func terrain(site=Site):
 			var normal=Vector3.UP
 			if site==preload("res://src/coast.gd") and x>site.FOOT and x<site.CREST:
 				normal=Vector3(site.grade(p-Vector2(.19,0))-site.grade(p+Vector2(.19,0)),.38,site.grade(p-Vector2(0,.19))-site.grade(p+Vector2(0,.19))).normalized()
+			if rolling and x<=site.CREST:
+				normal=Vector3(site.grade(p-Vector2.RIGHT)-site.grade(p+Vector2.RIGHT),2.,site.grade(p-Vector2.DOWN)-site.grade(p+Vector2.DOWN)).normalized()
+			if rolling:st.set_uv2(Vector2(site.grade(p),.0))
 			st.set_normal(normal)
 			st.add_vertex(Vector3(x,site.ground(p),z))
 			if i==0 or j==0:continue

@@ -87,7 +87,11 @@ func index_scene(s):
 	for site in s.roadside:
 		var p=Vector2(site.x,site.y)
 		# The solid timber piles have a usable top, but no crossing lane.
-		centers[p]=add(p,Road.SIZE,.53,[1.198]) if site.z==0 else add(p,Road.SIZE,.436,[1.074],false)
+		var span=Road.SPANS[site.z]
+		var width=minf(span.x,span.y)*.5
+		if site.z<4:width=.53 if site.z==0 else .436
+		centers[p]=add(p,span,width,[Road.HEIGHTS[site.z]],site.z in [0,4])
+		centers[p].base=s.elevation(p)
 	for item in s.land.shelter:
 		var p=Vector2(item[0],item[1])
 		var top=Caps.TOP.get(Vector2i(p))
@@ -370,8 +374,11 @@ func advance(s,m):
 	m.work_pose=.0
 	m.cover=false
 	var air=smoothstep(.06,.42,t)*(1.-smoothstep(.62,.939,t))
-	var height=(lane.top-.19)*air
-	m.arc=Vector4(t,height,(lane.center-m.at).dot(lane.axis),lane.top)
+	var top=lane.top
+	if s.land.has("rolling") and m.at.x<s.site.CREST:
+		top+=s.elevation(lane.center)-s.elevation(m.at)
+	var height=(top-.19)*air
+	m.arc=Vector4(t,height,(lane.center-m.at).dot(lane.axis),top)
 	if s.tick>=lane.until:
 		lanes.erase(lane)
 		m.vault=null

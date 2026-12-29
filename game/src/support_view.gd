@@ -155,7 +155,19 @@ func vehicle(view,s,v,alpha,clock):
 	var spring=Steel.spring(travel,lerpf(v.old_speed,v.speed,alpha),kick)
 	fleet.display(idx,p,turn,travel,.0,lerpf(v.old_spin,v.spin,alpha),spring,Vector2.ONE*travel,view.zoom<62.)
 	r.node.position.y+=s.site.ground(p)
-	r.crown.rotation.y=-angle_difference(turn,head)
+	r.node.basis=Basis(Vector3.UP,-turn)
+	r.crown.basis=Basis(Vector3.UP,-angle_difference(turn,head))
+	if s.land.has("rolling") and p.x<s.site.CREST:
+		# Seat the tracks on the surveyed slope. Rotate about the sprung
+		# ring and counter-rotate the crown to preserve both muzzle sockets.
+		var dx=s.elevation(p-Vector2.RIGHT*1.6)-s.elevation(p+Vector2.RIGHT*1.6)
+		var dz=s.elevation(p-Vector2.DOWN*1.6)-s.elevation(p+Vector2.DOWN*1.6)
+		var lean=Basis(Quaternion(Vector3.UP,Vector3(dx,3.2,dz).normalized()))
+		var anchor=r.node.basis*(r.cab.transform*r.crown.position)
+		var ring=r.node.basis*r.cab.basis
+		r.node.position+=anchor-lean*anchor
+		r.node.basis=lean*r.node.basis
+		r.crown.basis=ring.inverse()*lean.inverse()*ring*r.crown.basis
 	r.sliding.transform=Steel.barrel(lerpf(v.old_pitch,v.pitch,alpha),kick)
 	r.roof.transform=Steel.mount_frame(lerp_angle(v.old_mount,v.mount,alpha)-head,lerpf(v.old_mg_pitch,v.mg_pitch,alpha))
 	r.paint.set_shader_parameter("scorch",1.-v.hp)

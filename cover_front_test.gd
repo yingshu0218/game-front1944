@@ -210,7 +210,7 @@ func layout():
 		var s=Sim.new(scene)
 		for site in s.roadside:
 			var at=Vector2(site.x,site.y)
-			var bounds=Rect2(at-Sim.Road.SIZE*.5,Sim.Road.SIZE)
+			var bounds=Sim.Road.footprint(site)
 			assert(not s.walls.room_for_feet(at))
 			var face=outline(bounds)
 			for r in s.blockers:

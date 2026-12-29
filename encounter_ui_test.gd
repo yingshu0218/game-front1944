@@ -173,7 +173,7 @@ func escape_camera():
 	g.actor=s.groups[1][0].people[0].identity
 	g.born=s.tick-18
 	g.due=s.tick+9
-	g.position=Vector3(p.x+1.,.09,p.y)
+	g.position=Vector3(p.x+1.,s.site.ground(p+Vector2.RIGHT)+.09,p.y)
 	g.previous=g.position
 	g.resting=true
 	s.grenades.live.append(g)

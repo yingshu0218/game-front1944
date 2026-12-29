@@ -64,8 +64,8 @@ static func clear(s,a:Vector2,b:Vector2)->bool:
 	if not s.sight.clear(a,b):return false
 	var side=a.direction_to(b).orthogonal()*.24
 	for shift in [Vector2.ZERO,side,-side]:
-		var start=Vector3(a.x+shift.x,.4,a.y+shift.y)
-		var end=Vector3(b.x+shift.x,.4,b.y+shift.y)
+		var start=Vector3(a.x+shift.x,s.field_level(a+shift)+.4,a.y+shift.y)
+		var end=Vector3(b.x+shift.x,s.field_level(b+shift)+.4,b.y+shift.y)
 		if s.grenades.obstruction(start,end)!=null:return false
 	var steps=maxi(1,ceili(a.distance_to(b)/.37))
 	for i in steps+1:
@@ -105,8 +105,8 @@ static func rear_axis(s,host,from:Vector2,source:Vector2)->Vector2:
 # the shooter or a hedge in front of the casualty cannot be a drop site.
 static func screened(s,p:Vector2,source:Vector2,height:float)->bool:
 	if not source.is_finite():return false
-	var a=Vector3(p.x,height,p.y)
-	var b=Vector3(source.x,1.32,source.y)
+	var a=Vector3(p.x,s.field_level(p)+height,p.y)
+	var b=Vector3(source.x,s.field_level(source)+1.32,source.y)
 	var hit=s.grenades.obstruction(a,a.move_toward(b,SCREEN_DISTANCE))
 	return hit!=null and hit[2]!=s.Grenades.LEAVES
 

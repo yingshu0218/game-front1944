@@ -10,21 +10,37 @@ const SECTIONS=[
 	Vector3i(19,-11,0),Vector3i(34,-7,0),Vector3i(36,12,1)
 ]
 const SIZE=Vector2(1.08,4.15)
+const Field=preload("res://src/field_debris.gd")
+const NAMES=["石墙旁","柴垛旁","弹药箱旁","木障旁","田界石墙","荆篱土堤","倒木","裸岩","荆篱土堤","倒木"]
+const SPANS=[SIZE,SIZE,SIZE,SIZE,Vector2(1.06,5.2),Vector2(1.34,6.3),Vector2(1.32,5.65),Vector2(1.62,3.7),Vector2(5.4,1.34),Vector2(4.8,1.32)]
+const HEIGHTS=[1.198,1.074,1.074,1.074,1.04,1.12,.98,1.18,1.12,.98]
+static func hard(site:Vector3i)->bool:
+	return site.z in [0,4,7]
+
+static func footprint(site:Vector3i)->Rect2:
+	var size=SPANS[site.z]
+	return Rect2(Vector2(site.x,site.y)-size*.5,size)
 
 static func index_scene(s):
 	for site in s.roadside:
-		var point=Vector2(site.x,site.y)
-		var r=Rect2(point-SIZE*.5,SIZE)
+		var r=footprint(site)
 		s._mark(r.grow(1.63),false)
 		s._mark(r.grow(.25),true)
 
 static func seats(s,b,unique):
 	for site in s.roadside:
-		var point=Vector2(site.x,site.y)
-		var r=Rect2(point-SIZE*.5,SIZE)
+		var r=footprint(site)
 		for side in [-1.,1.]:
-			var normal=Vector2.RIGHT*side
-			b.add_front(s,point+normal*1.38,normal,["石墙旁","柴垛旁","弹药箱旁","木障旁"][site.z],r,unique)
+			var normal=(Vector2.RIGHT if r.size.x<r.size.y else Vector2.DOWN)*side
+			var reach=minf(r.size.x,r.size.y)*.5+.84
+			var p=Vector2(site.x,site.y)+normal*reach
+			# A wide outcrop straddling two grid cells can cover both
+			# centres. Step clear of the blocked cell, still within arm's reach.
+			if site.z>=4 and not s.valid(p):
+				for i in 4:
+					p+=normal*.115
+					if s.valid(p):break
+			b.add_front(s,p,normal,NAMES[site.z],r,unique)
 
 # Bake the scenery in one vertex-coloured surface. No per-object draws.
 static func piece(tool,box,p:Vector3,size:Vector3,tint:Color,yaw=.0):
@@ -34,19 +50,26 @@ static func piece(tool,box,p:Vector3,size:Vector3,tint:Color,yaw=.0):
 		tool.set_normal(basis*box[Mesh.ARRAY_NORMAL][i])
 		tool.add_vertex(p+basis*(box[Mesh.ARRAY_VERTEX][i]*size))
 
-static func build(piles=SECTIONS,broken={}):
+static func build(piles=SECTIONS,broken={},map=null,orchard=false):
 	var tool=SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var box=BoxMesh.new().get_mesh_arrays()
 	var rng=RandomNumberGenerator.new()
 	rng.seed=9381
+	var debris=Field.new(tool,rng)
 	for site in piles:
-		var pt=Vector3(site.x,0.,site.y)
+		var center=Vector2(site.x,site.y)
+		var y=map.grade(center) if map else .0
+		var pt=Vector3(site.x,y,site.y)
 		rng.seed=9381+site.x*191+site.y
-		piece(tool,box,pt+Vector3.UP*.018,Vector3(1.22,.038,4.31),Color("403a30"))
+		if site.z>=4 and not broken.has(center):
+			debris.build(site.z,pt,SPANS[site.z],HEIGHTS[site.z])
+			continue
+		if not broken.has(center):piece(tool,box,pt-Vector3.UP*.14,Vector3(1.04,.31,4.096),Color("403a30"))
 		if broken.has(Vector2(site.x,site.y)):
 			for j in 21:
 				var v=pt+Vector3(rng.randf_range(-1.,1.),.066,rng.randf_range(-2.3,2.3))
+				if map:v.y=map.ground(Vector2(v.x,v.z))+.05
 				piece(tool,box,v,Vector3(.11,.12,rng.randf_range(.18,1.05)),Color("534130")*rng.randf_range(.48,1.45),j*.56)
 			continue
 		if site.z==3:
@@ -91,6 +114,10 @@ static func build(piles=SECTIONS,broken={}):
 					piece(tool,box,p,Vector3(rng.randf_range(.89,1.03),.27,length-.026),Color("938b79")*rng.randf_range(.77,1.09),rng.randf_range(-.053,.053))
 			for i in 5:
 				piece(tool,box,pt+Vector3(.0,1.153,(i-2)*.839),Vector3(1.059,.09,.826),Color("a09c8b"))
+	if map:
+		if orchard:debris.orchard(map)
+		for site in piles:
+			if site.z>=4:debris.fringe(map,site,SPANS[site.z],not orchard)
 	var mesh=MeshInstance3D.new()
 	mesh.name="GardenWalls"
 	mesh.mesh=tool.commit()

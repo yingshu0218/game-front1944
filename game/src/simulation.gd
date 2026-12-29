@@ -563,6 +563,11 @@ func _init(map_id:int=VILLAGE,battlefield=null):
 func elevation(p:Vector2)->float:
 	return site.grade(p) if land.has("relief") else .0
 
+# Ground under short local movements across a rolling field. Maps whose
+# response logic already works in a fixed reference plane keep that plane.
+func field_level(p:Vector2)->float:
+	return site.ground(p) if land.has("rolling") else .0
+
 func _mark(rect,solid,yaw=.0):
 	var center=rect.get_center()
 	var bounds=Transform2D(yaw,center)*Rect2(-rect.size*.5,rect.size)

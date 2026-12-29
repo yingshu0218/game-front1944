@@ -41,6 +41,8 @@ uniform float strength=1.;
 uniform float winter=0.;
 uniform bool on_ridge=false;
 uniform float rain=0.;
+uniform sampler2D relief_map:repeat_disable,filter_linear;
+uniform bool rolling=false;
 uniform sampler2D pressure:repeat_enable,filter_linear;
 uniform sampler2D earth: source_color, filter_linear_mipmap;
 varying vec3 tint;
@@ -65,6 +67,11 @@ void vertex(){
 	vec2 weighted=vec2(.79,.48)+.41*vec2(sin(samplePoint.y*5.7),cos(samplePoint.x*7.9));
 	VERTEX.xz+=weighted*VERTEX.y*press*fade;
 	VERTEX.y*=fade*(1.-.87*press)*(1.-winter*.45);
+	if(rolling){
+		vec2 grid=((samplePoint+vec2(348.,84.))*.5+.5)/vec2(145.,85.);
+		vec2 h=textureLod(relief_map,grid,.0).rg;
+		VERTEX.y+=(dot(h,vec2(256.,1.))*255.-32768.)/4096.;
+	}
 	VERTEX.x+=UV.x*fade*(.031+.043*rain)*sin(clock*1.93+samplePoint.x*1.5+samplePoint.y);
 	tint=color*(1.-press*.285)*mix(vec3(.98,.95,.842),vec3(.61,.76,.722),rain)*mix(vec3(.39,.46,.39),vec3(1.19,1.25,1.02),UV.x+UV.y);
 	if(winter>.5){

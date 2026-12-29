@@ -4,6 +4,7 @@ uniform float winter=0.;
 uniform bool on_ridge=false;
 uniform bool coast=false;
 uniform float surf_limit;
+uniform sampler2D verge:filter_linear_mipmap,repeat_disable;
 uniform sampler2D winter_data:filter_linear_mipmap,repeat_disable;
 uniform sampler2D earth: source_color,filter_linear_mipmap_anisotropic;
 uniform sampler2D ground_data:filter_linear_mipmap,repeat_disable;
@@ -14,11 +15,13 @@ uniform vec3 skies=vec3(1.,0.,0.);
 uniform float shower=0.;
 uniform vec4 glow=vec4(0.);
 varying vec3 world;
+varying float pasture;
+varying vec2 grade;
 // The ebb leaves a dark band under a thinner moving edge of foam.
 // Use the field clock so pausing, replay speed and surf stay together.
 vec3 shoreline(vec2 p,float t,float lump,float fine,float chips,vec3 inland){
 	float dune=smoothstep(-18.,-6.,p.x+6.*lump+2.*fine+1.35*sin(p.y*.22));
-	float grade=smoothstep(-25.,-18.,p.x)*(1.-smoothstep(-15.,-10.,p.x));
+	float surf_grade=smoothstep(-25.,-18.,p.x)*(1.-smoothstep(-15.,-10.,p.x));
 	float lane=(p.y<-17.?-34.:(p.y>17.?34.:0.))+(p.y<-17.?1.:-1.)*(clamp((p.x+28.)/18.,.0,1.)*4.-2.);
 	float pass=1.-smoothstep(2.5,3.5,abs(p.y-lane)+fine*.71+chips*.54);
 	float beach=p.x-surf_limit-12.-38.*smoothstep(7.,34.,p.y)+2.7*sin(.098*p.y)+1.12*sin(.248*p.y)+.92*lump;
@@ -28,7 +31,7 @@ vec3 shoreline(vec2 p,float t,float lump,float fine,float chips,vec3 inland){
 	float ripple=sin(6.9*p.x+4.*sin(.35*p.y)+5.*lump+fine*.95);
 	strand*=1.+.25*lump+.15*fine+.13*chips+.037*ripple*(1.-smoothstep(.14,.95,fwidth(p.x)));
 	vec3 chalk=vec3(.687,.598,.473)*(.92+.47*fine+.33*chips-.14*sin(7.*world.y+3.*lump));
-	vec3 color=mix(mix(strand,inland,dune),chalk,grade);
+	vec3 color=mix(mix(strand,inland,dune),chalk,surf_grade);
 	float rut=smoothstep(.14,.45,abs(abs(lane-p.y+fine*.33)-1.15));
 	color=mix(color,vec3(.541,.405,.255)*(.73+.31*rut+.29*fine+.26*chips),pass*smoothstep(-32.,-27.,p.x)*(1.-smoothstep(-10.,-8.,p.x)));
 	vec2 scroll=vec2(-.038,.013)*t;
@@ -47,7 +50,11 @@ vec3 shoreline(vec2 p,float t,float lump,float fine,float chips,vec3 inland){
 	vec3 frosted=mix(sea,vec3(.932,.965,.913),foam);
 	return mix(frosted,color,smoothstep(.1,.55,shore));
 }
-void vertex(){world=VERTEX;}
+void vertex(){
+	world=VERTEX;
+	pasture=coast ? 0. : UV2.x;
+	grade=coast ? vec2(0.) : NORMAL.xz;
+}
 float hash(vec2 p){
 	vec3 p3=fract(p.xyx*vec3(.1031,.103,.0973));
 	p3+=dot(p3,p3.yzx+33.33);
@@ -64,6 +71,12 @@ float rings(vec2 p){
 }
 void fragment(){
 	vec2 p=world.xz;
+	vec4 margins=vec4(0.);
+	float far_field=1.-smoothstep(-221.,-209.,p.x);
+	if(!coast){
+		vec2 fringe=texture(grit,p*.047).rg-.5;
+		margins=texture(verge,(p+vec2(352.,80.)+fringe*.91)/vec2(320.,160.));
+	}
 	vec2 mask_uv=on_ridge ? vec2((UV.x+.5)/1.5,UV.y) : UV;
 	vec4 fields=texture(ground_data,mask_uv);
 	vec3 base=texture(earth,UV).rgb;
@@ -136,9 +149,15 @@ void fragment(){
 	vec3 snow_light=vec3(0.);
 	if(winter>.5){
 		// Wind-carved ribs. Leave packed mud in wheel ruts and fresh powder on the banks.
-		float rut=cover_info.r;
+		float rut=on_ridge ? cover_info.r : mix(cover_info.r,0.,far_field);
+		rut=max(rut,margins.b*far_field*(.49+.17*clump+.18*detail));
 		float contact=cover_info.b;
 		float shade=cover_info.g;
+		if(!on_ridge){
+			contact*=1.-far_field;
+			shade*=1.-far_field;
+			road*=1.-far_field;
+		}
 		float crystals=texture(grit,p*.586).r-.5;
 		float ridge=texture(grit,vec2(grain.x*.0039,grain.y*.023+clump*.002)).r-.5;
 		float wind=clump*.618+detail*.36+ridge*.63+chips*.36;
@@ -173,7 +192,28 @@ void fragment(){
 	}
 	float lamp=glow.w*(1.-smoothstep(.0,glow.z,distance(glow.xy,p)));
 	// Freshly cut banks and approaches to the timber floor.
-	float depth=(coast && p.x>=-10.?4.5:0.)-world.y;
+	if(!coast){
+		// Grazing light across the folds and damp sediment at the foot of a slope.
+		float swale=smoothstep(.04,1.04,-pasture+.12*detail);
+		float shoulder=smoothstep(.16,2.15,pasture);
+		base*=1.+clamp(dot(grade,vec2(-1.12,-1.28)),-.26,.24);
+		base*=1.+shoulder*.065-swale*.127;
+		if(on_ridge)base=mix(base,vec3(.16,.156,.084),.25*swale);
+		float broken=smoothstep(.24,1.1,margins.r+.61*clump+.41*detail+.36*chips);
+		vec3 mulch=mix(vec3(.174,.134,.087),vec3(.39,.333,.21),.48+.52*clump+.49*chips);
+		base=mix(base,mulch,broken*(winter>.5?.32:.48));
+		base*=1.-margins.g*(.29+.12*detail+.06*skies.x);
+		if(on_ridge)base=mix(base,vec3(.262,.183,.118)*(.85+clump+.22*chips),margins.b*.52);
+		else{
+			// Drifts and exposed stubble stop at the last ploughed field.
+			float rows=.5+.5*cos((p.y+p.x*.052+.18*clump)*6.78);
+			float edge_rows=smoothstep(.14,.93,margins.a+.18*detail);
+			base*=1.-far_field*(.044+.064*rows)*smoothstep(-.31,.33,clump+.13*detail);
+			base*=1.-.048*edge_rows;
+			snow_light*=1.-margins.g;
+		}
+	}
+	float depth=(coast ? (p.x>=-10.?4.5:0.) : pasture)-world.y;
 	float bank=smoothstep(.0,.17,depth+(.077*detail+.066*chips)*smoothstep(.0,.04,depth));
 	base=mix(base,vec3(.332,.259,.19)*(.83+.48*chips+.42*detail+.31*clump),bank);
 	if(on_ridge)base*=1.-.19*smoothstep(.52,.88,depth);
