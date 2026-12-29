@@ -144,19 +144,27 @@ func guard_controls():
 	assert(s.tick==0 and s.rng.state==state and game.paused)
 	press(KEY_R)
 	press(KEY_ENTER)
-	# A longer opening can delay the first wound. Follow a real casualty
-	# as soon as one is available, without requiring a hit at six seconds.
-	for i in 600:
+	# Check both branches without tying the camera to a casualty rate.
+	# The live encounter can produce its first wound well after contact.
+	assert(game.s.injuries[game.team]==0 and not game.individual)
+	state=game.s.rng.state
+	await click("injury")
+	assert(not game.individual and game.s.tick==0 and game.s.rng.state==state)
+	assert(game.notice=="本方暂无倒地伤员")
+	for i in ceili(game.s.FIGHT_TIME/game.s.STEP)+500:
 		game.step_once()
 		game.s.events.clear()
-		if game.s.injuries[game.team]>0:break
+		if game.s.injuries[game.team]>0 or game.s.winner>=0:break
+	if not game.paused:press(KEY_SPACE)
 	var before_watch=game.s.tick
 	assert(game.s.injuries[game.team]>0)
 	var old=game.s.groups[game.team].map(func(u):return u.mission)
 	state=game.s.rng.state
 	await click("injury")
 	assert(game.individual and game.f.actor.wounded>0. and not game.f.actor.lost)
-	assert(game.s.tick==before_watch and game.s.rng.state==state)
+	assert(game.paused and game.s.tick==before_watch and game.s.rng.state==state)
+	assert(game.f.actor==game.unit().people[game.person])
+	print("Followed first live casualty at tick ",before_watch," for team ",game.team)
 	assert(old==game.s.groups[game.team].map(func(u):return u.mission))
 	press(KEY_R)
 	press(KEY_ENTER)
