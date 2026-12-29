@@ -16,6 +16,9 @@ func pace(s,u,m,goal:Vector2,committed:bool,speed:float)->float:
 	if m.job or m.hand or m.helping or m.escape or m.cast or m.yielding or m.vault:return speed
 	if m.edge or m.turn.post>=0 or m.settled or m.tracking_step or m.parapet.sliding:return speed
 	if m.avoiding() and m.evade!=s.Reflex.SEEK:return speed
+	if m.sense.lane.crawling(s,m):
+		gait=LOW_STEP
+		return speed
 	var attacking=s.Default.attacking(u)
 	var seeking=m.seat>=0 or m.evade==s.Reflex.SEEK
 	if not attacking and not seeking and not committed:return speed

@@ -638,3 +638,10 @@ done
 - `battle_acoustics.gd` 根据跟拍头部、视角、建筑轮廓和地形选择听感。机枪以实际射击节奏发声，墙后使用较暗的录音。附近仍在下降的迫击炮弹可触发一次掠空声。最近一辆完好的坦克使用独立的连续播放通道，车速、方位和遮挡影响声音。
 - `combat_audio.js` 和 Godot 共用 103 个单声道 16 位 PCM 音效，战斗时不需要网络音频服务。音频模块只读战斗状态，不给部队提供额外情报。制作来源见 `game/assets/WEAPON-AUDIO.txt`。
 - 可用 `godot --headless --path game --script "$PWD/battle_acoustics_test.gd"` 检查传播、遮挡、机动和重开。另有 `mix_output_test.gd` 覆盖音库格式、连射和峰值。安装 `node-web-audio-api` 后运行 `node web_audio_test.cjs` 检查网页播放。
+
+## 0.124.0　卧射受阻后的姿势和换位
+
+- `contact.gd` 区分看见敌人与枪口畅通。远距离卧射受阻时，`firing_lane.gd` 记录士兵自己的脚下位置和时间。重新选目标仍要通过个人视野、遮挡和烟雾检查。其他士兵的情报不会改变。
+- 跪姿预判复用枪口和友军检查。只有原本准备开火、当前安全且允许自主变换姿势的士兵才会尝试。实际射击要等下肢过渡完成，再检查此刻的枪口、射界、目标和武器周期。来弹、移动、装填和明确指令可以中断动作。
+- `covering_element.gd` 和 `contact_spread.gd` 共用横移落点检查。可用掩体优先。持续受阻的卧姿射手可在原有分散移动逻辑中匍匐横移，检查防守区域、落点、沿途友军、伤员和上个位置。换位不预订子弹或敌人。
+- 在项目根目录运行 `godot --headless --path game --script "$PWD/firing_lane_test.gd"`。脚本以双方和四个朝向检查低障碍、高障碍、过渡动作、压制、换弹、视野中断、命令变更、路径占用和落点预约。另有 `cover_handoff_test.gd` 和 `local_tactics_test.gd` 检查友军穿过、持续遮挡和交替掩护。

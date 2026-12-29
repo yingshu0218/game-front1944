@@ -36,6 +36,7 @@ var next_watch:=-1
 var blocked:=-100
 var blocked_since:=-100
 var lane_target:=-1
+var lane=preload("res://src/firing_lane.gd").new()
 var obstruction:=Vector2.INF
 var from_post:=Vector2.INF
 var denied:=-100
@@ -64,6 +65,11 @@ func regroup():
 	clear_assignment()
 	drop_report()
 	next_watch=-1
+	clear_lane()
+
+func clear_lane():
+	lane.reset()
+	blocked_since=-100
 	blocked=-100
 	lane_target=-1
 	denied=-100

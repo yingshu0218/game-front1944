@@ -166,7 +166,9 @@ func clear(u):
 	issued=-100
 	last_bound=-1
 	seen_contact=-100
-	for m in u.people:m.decision.forget()
+	for m in u.people:
+		m.decision.forget()
+		m.sense.clear_lane()
 
 func speaker(s,u):
 	if u.kind!=s.Roster.INF or not u.auto or u.waiting or u.aboard or u.alive<2 or u.lead<0 or u.lead>=u.people.size():return null

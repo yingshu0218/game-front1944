@@ -486,7 +486,8 @@ func advance(s,u):
 					p=point(s,u.team,pick,origin)
 			var observer=m if m.settled and m.seat>=0 and u.auto else null
 			var bearing=Vector2.from_angle(m.heading) if m.lift>.76 and m.action.keep_line(s,u,m) else Vector2.ZERO
-			if s.Mind.can_look(s,m,origin,p) and legal(s,origin,p,reach):
+			var low=m.sense.lane.screened(s,m)
+			if s.Mind.can_look(s,m,origin,p) and legal(s,origin,p,reach) and (not low or m.sense.lane.clear_low(s,u,m,p)):
 				var sector=screened_contact(s,u,m,origin,p,reach,salt,bearing) if nearby and pick==m.rival else NONE
 				m.mark=sector if sector!=NONE else pick
 			else:
@@ -496,7 +497,8 @@ func advance(s,u):
 				var local=m.mind.bearing(m,s.tick)
 				if u.auto and scan==Vector2.ZERO and local.is_finite():
 					scan=origin.direction_to(local)
-				m.mark=find_infantry(s,u.team,origin,reach,salt,observer,scan,m)
+				var lane_test=m.sense.lane.visible_lane.bind(s,u,m) if low else Callable()
+				m.mark=find_infantry(s,u.team,origin,reach,salt,observer,scan,m,lane_test)
 			if m.mark!=NONE and s.Default.guarding(u) and s.Default.hold_sector(s,u,m,point(s,u.team,m.mark,origin)):
 				m.mark=NONE
 			if m.mark==NONE:
@@ -578,7 +580,8 @@ func advance(s,u):
 		# Changing target, moving or ducking breaks the benefit. The
 		# first shot and subsequent rounds still use their own samples.
 		var turn=absf(angle_difference(m.heading,direction))
-		if m.lift>=.92 and m.stride<=.14 and turn<=.16 and m.at.distance_squared_to(m.prev)<.002:
+		var rising=m.sense.lane.raised(s.tick) and m.motion.y>=.08
+		if not rising and m.lift>=.92 and m.stride<=.14 and turn<=.16 and m.at.distance_squared_to(m.prev)<.002:
 			m.sight_ticks=mini(16,m.sight_ticks+1)
 		else:m.sight_ticks=0
 		if m.mark==NONE or s.tick<m.ready or m.sequence_left<=0 or m.bolt>=0:continue
@@ -619,7 +622,9 @@ func advance(s,u):
 		if level<.0:
 			# A blocked muzzle belongs to this position, even if the
 			# next scan selects a different man behind the same obstacle.
-			if m.seat<0 and dist>Landing.DIRECT:m.sense.remember_lane(s.tick,m)
+			if m.seat<0 and dist>Landing.DIRECT:
+				m.sense.remember_lane(s.tick,m)
+				if m.sense.lane.refused(s,u,m,height):continue
 			m.blocked_aim[m.mark]=BlockedLine.new(s.tick,m,target)
 			m.recheck=mini(m.recheck,s.tick+1)
 			release(m,s.tick+1)

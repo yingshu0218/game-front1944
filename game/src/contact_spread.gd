@@ -454,6 +454,11 @@ func begin(s,u):
 	if not fresh and s.tick>=until:
 		follow_fire(s,u)
 		u.element.reconnect(s,u)
+		# The assault element owns its moves. An independent sentry
+		# can also clear a blocked line after the normal cover search.
+		if not u.element.active and u.path.is_empty() and count==0:
+			for m in u.people:
+				if m.sense.lane.sentry(s,u,m):break
 	# A late warning can reach the first runner several ticks after
 	# contact. Record the actual dispatch, without restarting the halt.
 	if pending_at>=0 and count>0:

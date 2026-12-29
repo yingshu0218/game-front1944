@@ -81,6 +81,7 @@ static func sample(s,u,m,i):
 	var open_ground=free and s.Default.exposed(s,u,m)
 	if free and u.kind==s.Roster.AID and s.AidFollow.idle(u,m) and not moving and m.aid_post.is_finite() and m.seat<0:
 		open_ground=m.at.distance_squared_to(m.aid_post)<.36
+	m.sense.lane.update(s,u,m)
 	var ready_low=open_ground and u.element.kneeling(s,m)
 	if ready_low:open_ground=false
 	var ground=open_ground or (not on_task and (m.preference==GROUND or (free and s.tick<m.dip_until and not moving)))
@@ -167,6 +168,15 @@ static func sample(s,u,m,i):
 			ground=false
 			low=true
 			sit=1.
+	# The hands have found a clear line from the knee. Use the normal
+	# hip and leg blend and leave the original gait and orders intact.
+	if free and not reacting and m.sense.lane.crawling(s,m):
+		ground=true
+		low=true
+	if free and m.sense.lane.raised(s.tick):
+		ground=false
+		low=true
+		sit=1.
 	if ground or m.motion.y>.08:sit=1.
 	if dead:sit=0.
 	# Keep the swing leg in motion across a single short path correction.

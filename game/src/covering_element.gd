@@ -231,14 +231,17 @@ func clear_shot(s,u,m,p:Vector2,aim:Vector2)->bool:
 	return s.Assault.Command.clear_lane(s,u,m,Vector2(tip.x,tip.z),tip.y,aim,1.04,p)
 
 func shift_point(s,u,m,aim:Vector2)->Vector2:
+	if s.tick<m.sense.lane.shift_after or not s.sight.observed(m.at,aim):return Vector2.INF
 	var across=u.spread.flank(u,m,m.at.direction_to(aim))
 	var radius=m.collision_radius()
 	for gap in [1.7,-1.7,2.8,-2.8,3.7,-3.7]:
 		var p=m.at+across*gap
+		if u.mission and u.mission.restrict_position(u,m) and not u.mission.contains(p):continue
+		if not m.sense.lane.crossing_clear(s,u,m,p,radius):continue
 		if not s.Assault.corridor(u,p) or not s.spacing.clear_landing(p,radius):continue
 		if s.spacing.room(u.team,m.identity,p,true,radius,2.2**2)<2.2**2:continue
 		if m.movement.risk(s.tick,m.at,p)>.5 or not s.walls.clear_leg(s,m.at,p):continue
-		if s.sight.clear(p,aim) and clear_shot(s,u,m,p,aim):return p
+		if s.sight.observed(p,aim) and clear_shot(s,u,m,p,aim):return p
 	return Vector2.INF
 
 # Only after normal shelter and fire-team assignments. A rear gun with
@@ -269,14 +272,18 @@ func reconnect(s,u):
 			# Never send a man alone across a known active lane.
 			if not backed and s.tick-m.pressure.last<24:continue
 			var p=shift_point(s,u,m,aim) if masked else Vector2.INF
-			if not p.is_finite() and behind:
+			var lateral=p.is_finite()
+			if not lateral and behind:
 				var seen=s.tick-m.sense.observed<=20 and m.at.distance_to(m.sense.source)<=s.Gear.effective_reach(m)
 				if not backed and (m.rival>=0 or seen):continue
 				p=return_point(s,u,m,backed)
 			if not p.is_finite():continue
 			reserve(s,m,false,backed)
-			s.spacing.claim(u.team,id,p)
-			u.spread.rush(s,u,m,p,0)
+			if lateral:
+				m.sense.lane.shift(s,u,m,p)
+			else:
+				s.spacing.claim(u.team,id,p)
+				u.spread.rush(s,u,m,p,0)
 		guards.erase(id)
 		returning=id
 		returns+=1

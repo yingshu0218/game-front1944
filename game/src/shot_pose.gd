@@ -113,6 +113,9 @@ func resolve(s,u,m,i):
 		# At the end of a wall or behind a hedge there is no usable
 		# top under the hands. Keep the current planted body pose.
 		return chosen
+	if m.sense.lane.raised(t):
+		if m.motion.y>.27:return PRONE
+		return BOTH if m.decision.gun else KNEEL
 	if m.motion.y>.27 or (m.dip_until>t and not walking and m.preference==s.Pose.FREE):
 		return SIDE if (i+serial+u.id)%3==0 else PRONE
 	if walking:
