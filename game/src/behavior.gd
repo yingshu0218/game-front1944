@@ -194,6 +194,9 @@ func fit_posture(s,m,ground:bool)->bool:
 	return true
 
 func release(m):
+	# Reacquiring this spot later must not revive an earlier handover.
+	if m.seat>=0 and m.mind.exchange.goal==spots[m.seat]:
+		m.mind.exchange.goal=Vector2.INF
 	m.turn.leave()
 	if m.aid_post.is_finite():
 		m.aid_post=Vector2.INF
@@ -417,7 +420,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 		reach=minf(m.at.distance_to(emergency.point)+3.,11.)
 		dash_risk=m.movement.risk(s.tick,m.at,emergency.point)
 	if intent==ANGLE:reach=8.
-	if intent==RELIEF:reach=10.
+	if intent==RELIEF:reach=clampf(m.mind.exchange.limit+2.,10.,COVER_REACH)
 	if intent==OVERWATCH:reach=minf(reach,9. if u.aiming>=2 else 4.5)
 	var radius=COVER_REACH if deployed else (MARCH_REACH if marching or joining else sqrt(89.))
 	if refuge:radius=KEEP_COVER-.5
@@ -452,6 +455,10 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 		anchor=m.at
 		radius=reach
 	if intent==ANGLE:anchor=m.at
+	if intent==RELIEF:
+		# A straggler may close the gap from outside the normal radius.
+		# Do not let the step increase that separation.
+		radius=maxf(radius,minf(KEEP_COVER,m.at.distance_to(u.pos)))
 	var limited=u.mission and u.mission.restrict_position(u,m) and not joining and intent!=ANGLE
 	var separate=organized and not limited and not from_point.is_finite() and not (u.mission and (u.mission.defending or u.mission.direct))
 	var bound=(deployed or inbound) and s.Default.attacking(u) and not from_point.is_finite()
@@ -505,6 +512,8 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 				if i==m.turn.cleared and s.tick<m.turn.until and intent in [MARCH,FOLLOW] and not from_point.is_finite():continue
 				if i==m.blocked_slot and s.tick<m.retry_slot and not from_point.is_finite():continue
 				var p=spots[i]
+				if intent==OVERWATCH and m.settled and pits.has(i) and pits.get(m.seat)==pits[i] and s.Default.attacking(u):
+					if not m.mind.exchange.opens_lane(s,u,m,p,i,focus):continue
 				var window=windows.get(i)
 				var packing=.0
 				if window!=null:
@@ -546,7 +555,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 							if gain_here< -3. and (m.at.distance_squared_to(p)>36. or p.distance_squared_to(u.pos)>=m.at.distance_squared_to(u.pos)):continue
 						fallback=true
 					var depth=(p-anchor).dot(forward)
-					if depth< -6.8 and (not refuge or gain_here<1.) and not (fallback and ahead):continue
+					if depth< -6.8 and (not (refuge or intent==RELIEF) or gain_here<1.) and not (fallback and ahead):continue
 					# A long diagonal run can reach a flank. Do not let a
 					# single reservation outrun the whole supporting line.
 					if depth>(16. if supported or backed else 14.) and not u.link.breach and not crossing and not ahead:continue
@@ -783,6 +792,8 @@ func reserve(s,u,m,offer:Offer,from_point:Vector2,intent:int)->bool:
 		var deployed=u.spread.deployed(s,u)
 		# Swap a held position only after a viable forward slot is known.
 		if m.settled and m.seat>=0 and s.Default.attacking(u):
+			if not from_point.is_finite() and intent in [NORMAL,OVERWATCH,REJOIN,MARCH,COVER_BOUND,FOLLOW]:
+				m.mind.exchange.accompany(s,u,m,offer.point,focus)
 			m.movement.previous_post=m.at
 			m.movement.left_at=s.tick
 		if m.seat>=0:release(m)
@@ -897,6 +908,7 @@ func reconsider(s,u):
 			# crossing. React promptly to fire, allow a report to stabilise.
 			var report=assault and not m.settled and m.notice_until<=s.tick and not m.pressure.pinned and not m.aim_at.is_finite()
 			if s.tick-m.exposed_since<(8 if report else 3):continue
+			if report and m.mind.exchange.keep_leg(s,m,focus):continue
 		if m.edge in [Corner.LOOK,Corner.OUT]:
 			m.edge=Corner.BACK
 			m.edge_deadline=s.tick+24
@@ -1008,10 +1020,11 @@ func adjust(s,u,m,q:Vector2,index:int)->Vector2:
 		# A stuck member can rejoin the moving group after losing focus.
 		# Stagger releases, preserve reserved spaces for those still active.
 		if u.auto and not s.Default.guarding(u) and m.settled and m.mind.aware(m,s.tick) and u.shift_after<=s.tick and m.mark==-1 and m.watching==-1 and s.tick>m.seat_until+7 and s.tick-m.fired>39 and u.aiming>0 and s.tick>=m.hide_until and m.refill_left==0:
-			# Keep the old protection until a new firing position is free.
-			u.shift_after=s.tick+11
+			# An unsuccessful search delays this rifle only. Do not spend
+			# the squad's movement window without a reservation.
 			m.seat_until=s.tick+18+index%5
 			if m.edge in [Corner.FREE,Corner.TUCKED] and choose(s,u,m,m.at,false,Vector2.INF,false,OVERWATCH):
+				u.shift_after=s.tick+11
 				return spots[m.seat]
 		var stale=not m.settled and (s.tick>=m.stalled or s.tick>=m.seat_until)
 		var outside=u.mission and (u.mission.direct or u.mission.defending) and u.mission.restrict_position(u,m) and not u.mission.contains(p)

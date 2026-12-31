@@ -251,7 +251,12 @@ func explanation(s,u,m)->String:
 		if m.sense.task==s.Tactics.CROSSING:return "战友正在换位，掩护通路"
 		if m.sense.task==s.Tactics.RESCUE:return "有人正在救护，掩护伤员"
 	if m.refill_left>0:return "正在装填弹药"
-	if exchange.crossing(s,m):return "战友已接应，换到下一处掩体"
+	if exchange.crossing(s,m):
+		var helper=s.contact_system.actors.get(exchange.partner)
+		if helper and helper.mind.exchange.taking_over==m.identity:
+			return "战友留守警戒，按计划前进" if exchange.attached else "战友已接应，换到下一处掩体"
+		return "接应中断，继续进入掩体"
+	if s.tick<exchange.settle_until and not m.aim_at.is_finite():return "借坡沿遮挡，跪姿观察"
 	if exchange.shielding(s,u,m) and not m.aim_at.is_finite():
 		return "接替警戒，掩护战友换位" if exchange.taking_over>=0 else "看见战友前出，抬枪警戒"
 	var movement=terrain.explanation(s,m)

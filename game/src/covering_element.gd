@@ -54,7 +54,9 @@ func prepare(s,u):
 	var idle={}
 	var candidates=[]
 	for m in u.people:
-		if not s.Coordination.standing(m) or m.job or m.hand:continue
+		if not s.Coordination.standing(m) or m.job or m.hand:
+			m.mind.exchange.settle_until=-1
+			continue
 		m.mind.exchange.watch(s,m)
 		# A runner's place is occupied through his entire leg, including
 		# corners, reserved cover and the last steps after a handoff.
@@ -98,8 +100,13 @@ func prepare(s,u):
 		var runner=s.contact_system.actors.get(relieving)
 		if not runner or not s.Coordination.standing(runner) or not runner.mind.exchange.crossing(s,runner):
 			relieving=-1
+		var backed=false
 		for peer in u.people:
-			if peer.mind.exchange.covering(s,u,peer):guards[peer.identity]=true
+			if peer.mind.exchange.covering(s,u,peer):
+				guards[peer.identity]=true
+				backed=true
+		if relieving>=0 and not backed and runner.mind.exchange.partner>=0:
+			runner.mind.exchange.partner=-1
 	for id in guards:
 		var observer=s.contact_system.actors.get(id)
 		if observer:observer.mind.exchange.attend(s,u,observer)
@@ -125,7 +132,9 @@ func firing_position(s,u,m)->bool:
 	return step<.0016 and s.Default.can_act(s,u,m,step)
 
 func kneeling(s,m)->bool:
-	return active and braced.get(m.identity,-1)>s.tick and not movers.has(m.identity) and m.seat<0 and not m.avoiding() and m.motion.y<.31 and not m.pressure.pinned and m.pressure.value<s.Suppression.ALERT and m.near_peak<.6 and m.hide_until<=s.tick
+	if not active or m.seat>=0 or m.avoiding() or m.motion.y>=.31:return false
+	if m.pressure.pinned or m.pressure.value>=s.Suppression.ALERT or m.near_peak>=.6 or m.hide_until>s.tick:return false
+	return s.tick<m.mind.exchange.settle_until or (braced.get(m.identity,-1)>s.tick and not movers.has(m.identity))
 
 # A guard can take a nearer firing position. He cannot leave a real
 # parapet for an open lane just because his formation marker moved.
@@ -170,6 +179,7 @@ func supported(s,u,m)->bool:
 	return ok
 
 func room(s,u,m)->bool:
+	if s.tick<m.mind.exchange.settle_until:return false
 	if not eligible(s,u,m) or movers.has(m.identity):return true
 	return not posted(s,u,m) and movers.size()<capacity and (not m.settled or landed.get(m.identity,-1)<=s.tick)
 
@@ -334,14 +344,14 @@ func reconnect(s,u,overdue_only=false):
 func relieve(s,u):
 	if not active or relieving>=0 or s.tick<relief_after or movers.size()>=capacity:return
 	if not engaged(s,u) or u.gather>s.tick or u.spread.until>s.tick or u.shift_after>s.tick:return
-	var pick=null
-	var best=-INF
+	# One man's blocked lane must not waste a neighbour's opening.
+	# Only the successful claimant consumes this squad's turn.
+	var bids=[]
 	for m in u.people:
 		if not m.settled or m.seat<0:continue
 		var value=m.mind.exchange.urgency(s,u,m)
-		if value>best:
-			best=value
-			pick=m
-	if pick and pick.mind.exchange.try_step(s,u,pick):
-		relieving=pick.identity
-		relief_after=s.tick+15
+		if is_finite(value):bids.append([value,m])
+	bids.sort_custom(func(a,b):return a[0]>b[0] if a[0]!=b[0] else a[1].identity<b[1].identity)
+	for item in bids:
+		var pick=item[1]
+		if pick.mind.exchange.try_step(s,u,pick):return

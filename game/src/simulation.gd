@@ -1029,6 +1029,7 @@ func follow(u,m,index):
 	var hold_step=m.decision.hold_step(self,u,m)
 	if u.mission and u.mission.support.posting(self,u,m):hold_step=true
 	var spreading=u.spread.moving(self,u,m)
+	if tick<m.mind.exchange.settle_until:hold_step=true
 	var q = formation_point(u,m,index)
 	# A handover also releases the previous formation destinations. Keep
 	# local reactions and normal cover selection, without dragging the

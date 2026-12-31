@@ -491,6 +491,7 @@ func moving(s,u,m):
 		m.spread_until=-1
 		return false
 	if m.at.distance_squared_to(m.spread_goal)<m.arrival_sq(.18):
+		if m.seat<0 and m.mind.exchange.fold:m.mind.exchange.arrive(s,u,m)
 		if m.seat>=0 and not m.settled:
 			m.settled=true
 			s.behavior.count_arrived+=1

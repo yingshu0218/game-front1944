@@ -114,6 +114,7 @@ func decline(side,axis,reason):
 	var e=u.element
 	match reason:
 		"reloading":buddy.refill_left=12
+		"one left":buddy.ammo=1
 		"ducking":buddy.pressure.pinned=true
 		"smoke":s.sight.smoke.append({"at":m.at.lerp(buddy.at,.5),"radius":2.})
 		"turned":buddy.heading+=PI
@@ -218,12 +219,250 @@ func fleeting(side,axis):
 	assert(plan.rating<.0)
 	print("Transient and sustained obstruction distinguished PASS ",side," ",axis)
 
+# Missing a firing position is a personal retry, not a departure by the team.
+func failed_search(side,axis):
+	var q=section(side,axis)
+	var s=q[0]
+	var u=q[1]
+	var m=q[2]
+	u.path.clear()
+	u.aiming=1
+	u.shift_after=0
+	m.seat_until=0
+	s.behavior.taken[2]=true
+	s.behavior.adjust(s,u,m,m.at,m.number)
+	assert(m.settled and m.seat==0 and m.seat_until>s.tick)
+	assert(u.shift_after==0 and u.element.relieving<0)
+	print("Unsuccessful query keeps the squad window PASS ",side," ",axis)
+
+func existing_run(side,axis,loaded):
+	var q=section(side,axis)
+	var s=q[0]
+	var u=q[1]
+	var m=q[2]
+	var b=q[3]
+	u.element.guards.erase(m.identity)
+	if not loaded:b.refill_left=5
+	var choice=s.behavior.Offer.new()
+	choice.slot=2
+	choice.point=s.behavior.spots[2]
+	var ammo=b.ammo
+	var rng=s.rng.state
+	assert(s.behavior.reserve(s,u,m,choice,Vector2.INF,s.behavior.COVER_BOUND))
+	assert(m.seat==2 and not m.settled and s.behavior.spots[m.seat]==choice.point)
+	assert(m.spread_until<s.tick and not b.aim_at.is_finite() and b.ammo==ammo and s.rng.state==rng)
+	if loaded:
+		assert(m.mind.exchange.attached and u.element.relieving==m.identity)
+		assert(b.mind.exchange.taking_over==m.identity)
+		s.tick+=1
+		u.element.prepare(s,u)
+		assert(u.element.guards.has(b.identity) and b.mind.exchange.shielding(s,u,b))
+		b.pressure.pinned=true
+		s.tick+=1
+		u.element.prepare(s,u)
+		assert(b.mind.exchange.taking_over<0 and not b.mind.exchange.shielding(s,u,b))
+		assert(m.seat==2 and m.mind.exchange.crossing(s,m))
+		assert(m.mind.explanation(s,u,m).contains("中断"))
+	else:
+		assert(u.element.relieving<0 and b.mind.exchange.taking_over<0)
+	print("Ordered leg retains destination, local support ",loaded," PASS ",side," ",axis)
+
+func covered_arrival(side,axis,mode):
+	var q=section(side,axis)
+	var s=q[0]
+	var u=q[1]
+	var m=q[2]
+	s.behavior.taken[2]=true
+	var size=axis.abs()*.45+axis.orthogonal().abs()*2.1
+	var crest=O+axis*6.-axis.orthogonal()*2.5
+	s.grenades.add(Rect2(crest-size*.5,size),.88,S.Grenades.STONE)
+	u.element.relieve(s,u)
+	var ex=m.mind.exchange
+	assert(ex.fold and ex.crossing(s,m))
+	m.at=ex.goal
+	m.prev=m.at
+	if mode=="exposed":s.grenades.tiles.clear()
+	assert(not u.spread.moving(s,u,m))
+	assert(m.seat<0 and not m.settled)
+	if mode=="exposed":
+		assert(ex.settle_until<0)
+	else:
+		assert(ex.settle_until>s.tick and not u.element.room(s,u,m))
+		assert(u.element.kneeling(s,m))
+		var at=m.at
+		for j in 5:
+			s.tick+=1
+			m.sense.remember(u.dest,s.tick)
+			u.element.prepare(s,u)
+			s.follow(u,m,m.number)
+			s.Pose.sample(s,u,m,m.number)
+			assert(m.at==at and m.spread_until<s.tick and m.seat<0)
+		assert(m.motion.x>.7 and m.motion.y<.08)
+		match mode:
+			"destroyed":s.grenades.tiles.clear()
+			"flank":m.sense.remember(m.at+axis.orthogonal()*60.,s.tick)
+			"suppressed":m.pressure.pinned=true
+			"stand down":s.stand_by(u,side)
+			"time":s.tick=ex.settle_until
+		s.tick+=1
+		u.element.prepare(s,u)
+		assert(ex.settle_until<s.tick)
+	print("Real feet and changing protection ",mode," PASS ",side," ",axis)
+
+func active_flank(side,axis):
+	var q=section(side,axis)
+	var s=q[0]
+	var u=q[1]
+	var m=q[2]
+	var b=q[3]
+	# The same flank position can watch but cannot launch a forward
+	# movement until the rifle has actually covered this sector.
+	s.behavior.release(b)
+	var p=O+axis.orthogonal()*4.
+	add_slot(s,axis,p)
+	place(s,b,p,3,axis)
+	s.spacing.prepare(s)
+	u.element.relieve(s,u)
+	assert(m.settled and m.seat==0)
+	m.mind.exchange.next_check=-1
+	b.fired=s.tick-1
+	b.fired_at=u.dest
+	u.element.relieve(s,u)
+	assert(m.seat==2 and b.mind.exchange.taking_over==m.identity and not m.mind.exchange.attached)
+	print("Only active flank fire covers a forward bound PASS ",side," ",axis)
+
+func interruption(side,axis,visible):
+	var q=section(side,axis)
+	var s=q[0]
+	var u=q[1]
+	var m=q[2]
+	var b=q[3]
+	var e=u.element
+	e.relieve(s,u)
+	assert(e.relieving==m.identity)
+	var guard=u.people[1]
+	var spot=O+axis.orthogonal()*4.
+	add_slot(s,axis,spot)
+	place(s,guard,spot,3,axis)
+	b.refill_left=10
+	s.tick+=1
+	m.prev=m.at
+	m.at+=axis*.2
+	e.prepare(s,u)
+	assert(b.mind.exchange.taking_over<0 and m.mind.exchange.partner<0)
+	e.guards[guard.identity]=true
+	guard.sense.remember(u.dest,s.tick)
+	guard.mind.exchange.next_look=s.tick
+	if not visible:s.sight.smoke.append({"at":m.at.lerp(spot,.5),"radius":1.6})
+	var ammo=guard.ammo
+	guard.mind.exchange.attend(s,u,guard)
+	assert((guard.mind.exchange.taking_over==m.identity)==visible)
+	assert((m.mind.exchange.partner==guard.identity)==visible)
+	assert(guard.mark<0 and not guard.aim_at.is_finite() and guard.ammo==ammo)
+	print("Reserve observer needs own view ",visible," PASS ",side," ",axis)
+
+func changing_bearing(side,axis):
+	var q=section(side,axis)
+	var s=q[0]
+	var u=q[1]
+	var m=q[2]
+	u.element.relieve(s,u)
+	var ex=m.mind.exchange
+	assert(ex.crossing(s,m))
+	var distant=O+axis*235.+axis.orthogonal()*15.
+	s.tick+=10
+	assert(ex.keep_leg(s,m,distant))
+	assert(not ex.keep_leg(s,m,O+axis*11.))
+	assert(not ex.keep_leg(s,m,O+axis.orthogonal()*235.))
+	m.sense.remember(distant,s.tick)
+	assert(not ex.keep_leg(s,m,distant))
+	s.behavior.release(m)
+	place(s,m,s.behavior.spots[2],2,axis)
+	m.settled=false
+	assert(not ex.crossing(s,m))
+	print("Distant reports, direct observation and stale reservations PASS ",side," ",axis)
+
+func second_bid(side,axis):
+	var q=section(side,axis)
+	var s=q[0]
+	var u=q[1]
+	var m=q[2]
+	var b=q[3]
+	var first=u.people[0]
+	add_slot(s,axis,O+axis.orthogonal()*12.)
+	place(s,first,s.behavior.spots[3],3,axis)
+	first.sense.remember(O-axis*70.,s.tick)
+	var ex=first.mind.exchange
+	ex.watch(s,first)
+	ex.since=s.tick-90
+	ex.guarded=s.tick
+	s.spacing.prepare(s)
+	assert(ex.urgency(s,u,first)>m.mind.exchange.urgency(s,u,m))
+	u.element.relieve(s,u)
+	assert(ex.next_check>s.tick and first.seat==3 and first.settled)
+	assert(m.seat==2 and b.mind.exchange.taking_over==m.identity)
+	print("Invalid bid does not block another member PASS ",side," ",axis)
+
+func same_crater(side,axis):
+	var q=section(side,axis)
+	var s=q[0]
+	var u=q[1]
+	var m=q[2]
+	var p=s.behavior.spots[2]
+	var center=O.lerp(p,.5)
+	var bowl=Vector3(center.x,center.y,6.)
+	s.behavior.pits[0]=bowl
+	s.behavior.pits[2]=bowl
+	u.aiming=2
+	var offer=s.behavior.Offer.new()
+	m.mind.exchange.blind_since=s.tick-2
+	s.behavior.find_cover(s,u,m,m.at,false,Vector2.INF,false,s.behavior.OVERWATCH,offer)
+	assert(offer.slot<0)
+	m.mind.exchange.blind_since=s.tick-10
+	s.behavior.find_cover(s,u,m,m.at,false,Vector2.INF,false,s.behavior.OVERWATCH,offer)
+	assert(offer.slot==2)
+	s.grenades.tiles.clear()
+	offer=s.behavior.Offer.new()
+	s.behavior.find_cover(s,u,m,m.at,false,Vector2.INF,false,s.behavior.OVERWATCH,offer)
+	assert(offer.slot<0 and m.seat==0)
+	print("No shuffle around a crater without a better lane PASS ",side," ",axis)
+
+func watches_arrival(side,axis):
+	var q=section(side,axis)
+	var s=q[0]
+	var u=q[1]
+	var m=q[2]
+	var b=q[3]
+	var plan=m.mind.exchange
+	plan.watching=b.identity
+	plan.until=s.tick+11
+	plan.next_check=s.tick+25
+	plan.next_look=s.tick
+	b.refill_left=2
+	plan.attend(s,u,m)
+	assert(plan.watching==b.identity and plan.next_check>s.tick)
+	b.refill_left=0
+	s.tick+=6
+	plan.attend(s,u,m)
+	assert(plan.watching<0 and plan.next_check==s.tick)
+	assert(m.settled and m.seat==0 and not m.aim_at.is_finite())
+	print("Visible arrival triggers a check only when ready PASS ",side," ",axis)
+
 func _initialize():
 	for side in 2:
 		for axis in [Vector2.RIGHT,Vector2.DOWN,Vector2.LEFT,Vector2.UP]:
 			step(side,axis)
-			for reason in ["reloading","ducking","smoke","turned","moving","friend","occupied","direct","defend","manual","danger","aid","fire","clear","full"]:decline(side,axis,reason)
+			for reason in ["reloading","one left","ducking","smoke","turned","moving","friend","occupied","direct","defend","manual","danger","aid","fire","clear","full"]:decline(side,axis,reason)
 			dip(side,axis)
 			observe(side,axis)
 			fleeting(side,axis)
+			failed_search(side,axis)
+			for armed in [false,true]:existing_run(side,axis,armed)
+			for mode in ["exposed","destroyed","flank","suppressed","stand down","time"]:covered_arrival(side,axis,mode)
+			active_flank(side,axis)
+			for visible in [false,true]:interruption(side,axis,visible)
+			changing_bearing(side,axis)
+			second_bid(side,axis)
+			same_crater(side,axis)
+			watches_arrival(side,axis)
 	quit()

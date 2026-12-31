@@ -530,7 +530,7 @@ func advance(s,u):
 		var focused=m.mark!=NONE or m.watching!=NONE
 		# A lost target cancels all firing immediately. The pose has its
 		# own short, distance-limited follow-through across foot corrections.
-		var planted=allow and (m.settled or m.motion.y>.75) and m.stride<.15 and m.at.distance_squared_to(m.prev)<.002
+		var planted=allow and (m.settled or m.motion.y>.75 or (s.tick<m.mind.exchange.settle_until and m.motion.x>.7)) and m.stride<.15 and m.at.distance_squared_to(m.prev)<.002
 		m.action.remember(s,u,m,focused)
 		var holding=s.tick<m.shoulder_until
 		var drain=.34 if not allow or m.stride>.14 else .146
@@ -561,7 +561,7 @@ func advance(s,u):
 		elif m.relay_role!=Relay.FREE and not focused and not holding and not cycling and m.brace<.1:
 			lift_goal=.46
 			drain=.142
-		if planted and not focused and not busy and m.mind.exchange.shielding(s,u,m):
+		if planted and not focused and not busy and (m.mind.exchange.shielding(s,u,m) or s.tick<m.mind.exchange.settle_until):
 			# A watch has no aim point, shot timer or new target.
 			lift_goal=maxf(lift_goal,.79)
 		m.lift=move_toward(m.lift,lift_goal,.192 if m.relay_role!=Relay.FREE and focused else (.245 if focused or cycling else drain))
