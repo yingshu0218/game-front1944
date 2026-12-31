@@ -2,6 +2,7 @@ extends RefCounted
 ## The same people may be offered runs by several independent decisions.
 ## Count reservations when they are made, including delayed departures.
 ## Keep IDs only. Nothing here discovers or passes on a target.
+const LONG_WAIT=60
 var active=false
 var movers={}
 var guards={}
@@ -15,6 +16,7 @@ var takeovers=0
 var screened={}
 var waiting_since={}
 var returning=-1
+var route=preload("res://src/return_route.gd").new()
 var retry=-1
 var returns=0
 
@@ -180,7 +182,7 @@ func reserve(s,m,shelter:bool,backed:bool):
 # One short return to the rear of the line, never a new advance. A
 # formation marker alone is insufficient. Find a real, stationary member
 # ahead and end short of him, leaving room for his next movement.
-func return_point(s,u,m,backed:bool)->Vector2:
+func return_point(s,u,m,backed:bool,via=PackedVector2Array())->Vector2:
 	var toward=m.at.direction_to(u.pos)
 	var eye=s.behavior.Corner.origin(s,m)
 	var anchor=.0
@@ -221,6 +223,8 @@ func return_point(s,u,m,backed:bool)->Vector2:
 			if value>score and s.walls.clear_leg(s,m.at,p):
 				best=p
 				score=value
+	if not best.is_finite():
+		return route.around(s,u,m,toward,reach,backed,via)
 	return best
 
 # Recheck the same patch from each candidate. Looking above an obstacle
@@ -247,17 +251,33 @@ func shift_point(s,u,m,aim:Vector2)->Vector2:
 # Only after normal shelter and fire-team assignments. A rear gun with
 # no shot can change position. A gun watching a partner, reloading or
 # still engaging a target is not idle even between bursts.
-func reconnect(s,u):
+func reconnect(s,u,overdue_only=false):
 	if not active or s.tick<retry or waiting_since.is_empty() or returning>=0 or movers.size()>=capacity:return
-	retry=s.tick+4
+	if not overdue_only:retry=s.tick+4
 	var forward=s.Assault.direction(u)
 	if forward.is_zero_approx():forward=u.pos.direction_to(u.mission.center)
-	for id in waiting_since:
+	# A later roster entry can otherwise lose every opening to the
+	# same few men. Keep the normal reaction order for brief stops.
+	var waiting=waiting_since.keys()
+	if waiting.size()>1:
+		waiting.sort_custom(func(a,b):
+			var first=mini(waiting_since[a],s.tick-LONG_WAIT)
+			var second=mini(waiting_since[b],s.tick-LONG_WAIT)
+			return first<second if first!=second else a<b)
+	for id in waiting:
+		if overdue_only and s.tick-waiting_since[id]<LONG_WAIT:continue
 		var m=s.contact_system.actors.get(id)
 		if not m or s.tick-waiting_since[id]<14+m.number%6 or not room(s,u,m):continue
 		if m.seat>=0 or movers.has(id) or m.relay_role!=s.Relay.FREE or m.cover_for>=0 or m.tracking_step:continue
 		if m.movement.bound_after>s.tick or s.tick-m.fired<=10:continue
 		var behind=m.at.distance_squared_to(u.pos)>100. and (u.pos-m.at).dot(forward)>=6.
+		# Before dispatching another wave, give a straggler who cannot
+		# yet reach his own contact a chance to close the gap. Never
+		# interrupt a gun in action or reserve a place just for waiting.
+		if overdue_only:
+			if not behind or m.aim_at.is_finite() or m.rival>=0:continue
+			if s.tick-m.sense.observed>=15 or not m.sense.source.is_finite():continue
+			if m.at.distance_to(m.sense.source)<=s.Gear.effective_reach(m):continue
 		var aim=m.aim_at if m.aim_at.is_finite() else m.sense.obstruction
 		var masked=m.sense.obstructed(s,m) and not clear_shot(s,u,m,m.at,aim)
 		if not masked and (not behind or m.aim_at.is_finite()):continue
@@ -273,10 +293,11 @@ func reconnect(s,u):
 			if not backed and s.tick-m.pressure.last<24:continue
 			var p=shift_point(s,u,m,aim) if masked else Vector2.INF
 			var lateral=p.is_finite()
+			var via=PackedVector2Array()
 			if not lateral and behind:
 				var seen=s.tick-m.sense.observed<=20 and m.at.distance_to(m.sense.source)<=s.Gear.effective_reach(m)
 				if not backed and (m.rival>=0 or seen):continue
-				p=return_point(s,u,m,backed)
+				p=return_point(s,u,m,backed,via)
 			if not p.is_finite():continue
 			reserve(s,m,false,backed)
 			if lateral:
@@ -284,7 +305,9 @@ func reconnect(s,u):
 			else:
 				s.spacing.claim(u.team,id,p)
 				u.spread.rush(s,u,m,p,0)
+				route.commit(m,via)
 		guards.erase(id)
+		if overdue_only:retry=s.tick+4
 		returning=id
 		returns+=1
 		m.movement.bound_after=m.spread_until+9

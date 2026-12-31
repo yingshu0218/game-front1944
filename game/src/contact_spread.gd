@@ -407,7 +407,12 @@ func note_stride(t,m):
 	starts+=1
 
 func begin(s,u):
-	if u.mission and u.mission.approach:u.mission.approach.dispatch(s,u)
+	if u.mission and u.mission.approach:
+		# Initial dispersion has priority. During subsequent waves do
+		# not give every opening to the same men at the head of the file.
+		if s.tick-last_contact<=37 and s.tick>=until and s.tick>=u.mission.approach.next_check:
+			u.element.reconnect(s,u,true)
+		u.mission.approach.dispatch(s,u)
 	if not deployed(s,u):
 		until=-1
 		return

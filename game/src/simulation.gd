@@ -1052,6 +1052,7 @@ func follow(u,m,index):
 		m.tracking_step=false
 		m.on_route=false
 		q=m.at if tick<m.spread_at else m.spread_goal
+		if tick>=m.spread_at and u.element.returning==m.identity:q=u.element.route.waypoint(self,u,m)
 	elif m.relay_role!=Relay.FREE:
 		q=Relay.point(self,m)
 	elif hold_step or u.element.posted(self,u,m):
@@ -1196,6 +1197,10 @@ func follow(u,m,index):
 	# A normal stride can finish 16 cm short. The shoulder only clears
 	# the facade with a much smaller error on the last sidestep.
 	var stop_sq=.0025 if m.edge==behavior.Corner.OUT else m.arrival_sq(.027)
+	# At a tight bend stopping even a handspan short may keep the second
+	# leg blocked. Finish this stride before resuming normal tolerance.
+	if spreading and u.element.returning==m.identity and u.element.route.turning(m) and q==u.element.route.bend:
+		stop_sq=.0
 	if to_goal<stop_sq and not carrying and (evading or not m.slot.is_zero_approx()):
 		q=m.at
 		m.speed=0.
