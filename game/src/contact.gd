@@ -561,6 +561,9 @@ func advance(s,u):
 		elif m.relay_role!=Relay.FREE and not focused and not holding and not cycling and m.brace<.1:
 			lift_goal=.46
 			drain=.142
+		if planted and not focused and not busy and m.mind.exchange.shielding(s,u,m):
+			# A watch has no aim point, shot timer or new target.
+			lift_goal=maxf(lift_goal,.79)
 		m.lift=move_toward(m.lift,lift_goal,.192 if m.relay_role!=Relay.FREE and focused else (.245 if focused or cycling else drain))
 		m.kick=move_toward(m.kick,0.,1. if TRAIN[m.kit]>1 else .34)
 		if m.bolt>=0:Gear.cycle_bolt(s,m,cycling and m.lift>.92)

@@ -5,6 +5,7 @@ enum { IDLE, SEARCH, PRESS_ON, HOLD, BREATHE, SHELTER, STANDBY, AID, AVOID }
 const Roster=preload("res://src/roster.gd")
 const RANGE=16.
 const EARSHOT=46.
+var exchange=preload("res://src/post_relief.gd").new()
 var terrain=preload("res://src/terrain_choice.gd").new()
 var intent:=IDLE
 var changed:=-100
@@ -25,6 +26,7 @@ var attention_until:=-1
 var nearby_help:=false
 
 func reset():
+	exchange.clear()
 	terrain.clear()
 	intent=IDLE
 	changed=-100
@@ -249,6 +251,9 @@ func explanation(s,u,m)->String:
 		if m.sense.task==s.Tactics.CROSSING:return "战友正在换位，掩护通路"
 		if m.sense.task==s.Tactics.RESCUE:return "有人正在救护，掩护伤员"
 	if m.refill_left>0:return "正在装填弹药"
+	if exchange.crossing(s,m):return "战友已接应，换到下一处掩体"
+	if exchange.shielding(s,u,m) and not m.aim_at.is_finite():
+		return "接替警戒，掩护战友换位" if exchange.taking_over>=0 else "看见战友前出，抬枪警戒"
 	var movement=terrain.explanation(s,m)
 	if not movement.is_empty():return movement
 	if m.barrier and s.tick<m.parapet.alternate_until:return "邻兵正在探视，错开观察时机"

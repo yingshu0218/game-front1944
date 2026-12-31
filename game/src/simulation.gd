@@ -905,6 +905,7 @@ func march(u):
 		for m in u.people:
 			if not m.movement.watch_at.is_finite():m.movement.watch_at=m.at
 	u.spread.begin(self,u)
+	u.element.relieve(self,u)
 	if tick<u.spread.until:tempo*=.19
 	else:tempo*=Default.pace(self,u)
 	u.relay.update(self,u,braking)

@@ -15,6 +15,8 @@ var shelter_runs=0
 var takeovers=0
 var screened={}
 var waiting_since={}
+var relieving=-1
+var relief_after=-1
 var returning=-1
 var route=preload("res://src/return_route.gd").new()
 var retry=-1
@@ -26,6 +28,8 @@ func reset():
 	guards.clear()
 	screened.clear()
 	waiting_since.clear()
+	relieving=-1
+	relief_after=-1
 	returning=-1
 	retry=-1
 	braced.clear()
@@ -39,7 +43,9 @@ func eligible(s,u,m)->bool:
 
 func prepare(s,u):
 	if not engaged(s,u):
-		if active:reset()
+		if active:
+			for member in u.people:member.mind.exchange.clear()
+			reset()
 		return
 	active=true
 	capacity=clampi(u.alive/3,1,4)
@@ -49,6 +55,7 @@ func prepare(s,u):
 	var candidates=[]
 	for m in u.people:
 		if not s.Coordination.standing(m) or m.job or m.hand:continue
+		m.mind.exchange.watch(s,m)
 		# A runner's place is occupied through his entire leg, including
 		# corners, reserved cover and the last steps after a handoff.
 		var travelling=m.spread_until>s.tick or s.Default.seeking(m) or m.relay_role==s.Relay.TRAVEL
@@ -70,7 +77,7 @@ func prepare(s,u):
 			if trailing or m.sense.obstructed(s,m):
 				idle[m.identity]=waiting_since.get(m.identity,s.tick)
 		if s.Default.covered(s,m):
-			score+=7.
+			score+=7.+m.mind.exchange.watch_value(s,u,m)
 			if landed.get(m.identity,-1)>s.tick:score+=4.
 		if m.fired>=s.tick-9:score+=4.
 		if guards.has(m.identity):score+=2.
@@ -87,6 +94,15 @@ func prepare(s,u):
 		var id=candidates[i][1]
 		if not prior.is_empty() and not prior.has(id):takeovers+=1
 		guards[id]=true
+	if relieving>=0:
+		var runner=s.contact_system.actors.get(relieving)
+		if not runner or not s.Coordination.standing(runner) or not runner.mind.exchange.crossing(s,runner):
+			relieving=-1
+		for peer in u.people:
+			if peer.mind.exchange.covering(s,u,peer):guards[peer.identity]=true
+	for id in guards:
+		var observer=s.contact_system.actors.get(id)
+		if observer:observer.mind.exchange.attend(s,u,observer)
 	# Men about to move can take a knee briefly and shoot. An actor
 	# already prone stays down until his own run actually begins.
 	var waiting=0
@@ -312,3 +328,20 @@ func reconnect(s,u,overdue_only=false):
 		returns+=1
 		m.movement.bound_after=m.spread_until+9
 		return
+
+# First reaction and exposed runners get priority. Only one guard can
+# hand over at a time, and only to a man already watching the approach.
+func relieve(s,u):
+	if not active or relieving>=0 or s.tick<relief_after or movers.size()>=capacity:return
+	if not engaged(s,u) or u.gather>s.tick or u.spread.until>s.tick or u.shift_after>s.tick:return
+	var pick=null
+	var best=-INF
+	for m in u.people:
+		if not m.settled or m.seat<0:continue
+		var value=m.mind.exchange.urgency(s,u,m)
+		if value>best:
+			best=value
+			pick=m
+	if pick and pick.mind.exchange.try_step(s,u,pick):
+		relieving=pick.identity
+		relief_after=s.tick+15

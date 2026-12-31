@@ -348,7 +348,7 @@ func allow_space(s,u):
 	u.contact_hold=not axis.is_zero_approx()
 	return u.contact_hold
 
-enum { NORMAL, OVERWATCH, REJOIN, MARCH, COVER_BOUND, FOLLOW, ANGLE, REFUGE, DODGE, APPROACH }
+enum { NORMAL, OVERWATCH, REJOIN, MARCH, COVER_BOUND, FOLLOW, ANGLE, REFUGE, DODGE, APPROACH, RELIEF }
 const CoverPath=preload("res://src/cover_path.gd")
 const REFUGE_REACH=22.
 const MARCH_REACH=13.
@@ -417,6 +417,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 		reach=minf(m.at.distance_to(emergency.point)+3.,11.)
 		dash_risk=m.movement.risk(s.tick,m.at,emergency.point)
 	if intent==ANGLE:reach=8.
+	if intent==RELIEF:reach=10.
 	if intent==OVERWATCH:reach=minf(reach,9. if u.aiming>=2 else 4.5)
 	var radius=COVER_REACH if deployed else (MARCH_REACH if marching or joining else sqrt(89.))
 	if refuge:radius=KEEP_COVER-.5
@@ -437,7 +438,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 		if axis!=Vector2.ZERO:focus=m.at+axis*35.
 	# A protected fire-and-movement bid requires a known sector.
 	if not focus.is_finite() and intent==COVER_BOUND:return -1
-	var advance=(joining or marching or arrival) and not relief and not from_point.is_finite() and s.Default.attacking(u) and not u.mission.catch_up
+	var advance=(joining or marching or arrival or intent==RELIEF) and not relief and not from_point.is_finite() and s.Default.attacking(u) and not u.mission.catch_up
 	var checks=0
 	var direction=m.at.direction_to(focus) if focus.is_finite() else Vector2.from_angle(m.heading)
 	var organized=u.kind==0 and u.auto
@@ -753,6 +754,7 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 							busy=true
 							break
 					if busy:continue
+				if intent==RELIEF and not m.mind.exchange.usable(s,u,m,p,i,focus):continue
 				selected=i
 				if offer!=null:
 					offer.screened_from=focus

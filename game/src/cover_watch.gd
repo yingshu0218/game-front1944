@@ -101,7 +101,7 @@ func stagger(s,u,m)->bool:
 	return false
 
 func begin_check(s,u,m)->bool:
-	if urgent(s,m) or m.rise>=GLIMPSE or m.relay_role==s.Relay.SUPPORT:return true
+	if urgent(s,m) or m.mind.exchange.shielding(s,u,m) or m.rise>=GLIMPSE or m.relay_role==s.Relay.SUPPORT:return true
 	caution=m.pressure.value>=s.Suppression.ALERT or s.tick-m.pressure.last<=34 or s.tick-m.movement.loss_tick<=24
 	if stagger(s,u,m):return false
 	probing=true
@@ -114,7 +114,7 @@ func exposure(s,u,m)->float:
 	if not probing:return 1.
 	# A single valid report is a reason to look. Only an actual
 	# observation or covering duty commits the weapon.
-	if urgent(s,m) or m.relay_role==s.Relay.SUPPORT:
+	if urgent(s,m) or m.mind.exchange.shielding(s,u,m) or m.relay_role==s.Relay.SUPPORT:
 		end_check()
 		m.next_scan=mini(m.next_scan,s.tick+1)
 		return 1.

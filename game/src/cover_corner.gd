@@ -297,7 +297,7 @@ static func low_pose(s,u,m,_index):
 		m.rest_until=maxi(t+1+lag,m.rest_until)
 		m.parapet.alternate_until=-1
 		m.expose_at=0
-	elif not m.parapet.observe(s,m):
+	elif not m.mind.exchange.shielding(s,u,m) and not m.parapet.observe(s,m):
 		m.expose_at=0
 	elif t>=m.rest_until and m.expose_at==0 and m.parapet.begin_check(s,u,m):
 		m.parapet.alternate_until=-1
