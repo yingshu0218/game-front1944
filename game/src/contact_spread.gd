@@ -9,6 +9,7 @@ var placed=0
 var arrivals=0
 var next_support=-1
 var next_pair=-1
+var next_fold=-1
 
 # Snapshot both feet and intended destinations before anyone moves. A new
 # claim is visible immediately, including to other squads on the same team.
@@ -248,6 +249,8 @@ static func break_route(s,u,m,impact=false)->Vector2:
 			weight-=m.movement.risk(s.tick,m.at,p)
 			if not s.sight.clear(p,source):weight+=6.
 			if weight<=score or not s.walls.clear_leg(s,m.at,p):continue
+			weight-=m.mind.terrain.exposure(s,m,p,source)
+			if weight<=score:continue
 			best=p
 			score=weight
 	if best!=m.at:
@@ -304,6 +307,7 @@ func follow_step(s,u,m,slot:Vector2)->Vector2:
 	if gap<1.6:return slot
 	var landing=Vector2.INF
 	var best=-INF
+	var danger=m.mind.terrain.bearing(s,m)
 	var across=flank(u,m,forward)
 	for length in [minf(gap,7.5),minf(gap*.68,4.2)]:
 		for offset in [.0,2.4,-2.4]:
@@ -318,6 +322,8 @@ func follow_step(s,u,m,slot:Vector2)->Vector2:
 			var risk=m.movement.risk(s.tick,m.at,p)
 			var score=length+.16*minf(room,16.)-.42*absf(offset)-risk
 			if score<=best or risk>2. or not s.walls.clear_leg(s,m.at,p):continue
+			score-=m.mind.terrain.exposure(s,m,p,danger)
+			if score<=best:continue
 			landing=p
 			best=score
 	# Never stall on an obstacle. A grid bend, bypass or vault may be
@@ -429,7 +435,11 @@ func begin(s,u):
 		var reacting=fresh or (s.Default.attacking(u) and s.tick-m.movement.alerted>37)
 		m.movement.alerted=s.tick
 		if u.element.active and not u.element.room(s,u,m):continue
-		if m.seat<0 and not reacting and s.tick>=m.movement.check_refuge and s.Default.exposed(s,u,m) and alternative(s,u,m):continue
+		if m.seat<0 and not reacting and s.tick>=m.movement.check_refuge and s.Default.exposed(s,u,m):
+			if alternative(s,u,m):continue
+			if s.tick>=next_fold and m.mind.terrain.seek(s,u,m):
+				next_fold=s.tick+5
+				continue
 		if m.seat>=0 or not s.Relay.available(m,s.tick) or m.relay_role!=s.Relay.FREE or m.evade!=s.Reflex.CLEAR:continue
 		if m.at.distance_squared_to(u.pos)>132.25 and not s.Default.local_watch(s,u):continue
 		# A member with a clear view can cover the first rush. In a

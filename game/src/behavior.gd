@@ -722,6 +722,11 @@ func find_cover(s,u,m,q:Vector2,arrival=false,from_point=Vector2.INF,spreading=f
 					score+=.75
 				if organized and not from_point.is_finite() and (not u.mission or not u.mission.direct):
 					score+=(1.+m.mind.hazard)*m.movement.risk(s.tick,m.at,p,via)
+					# Compare exposure on the way in as well as the landing.
+					if score<best and d>6.25 and (deployed or inbound or marching):
+						var direction_to_check=m.mind.terrain.bearing(s,m)
+						if not direction_to_check.is_finite() and s.Default.attacking(u):direction_to_check=u.mission.center
+						score+=m.mind.terrain.exposure(s,m,p,direction_to_check,via)
 				if m.decision.gun and focus.is_finite() and s.Assault.fire_base(s,u) and not edge and not from_point.is_finite():
 					# Stay in cover, but prefer a gun position with a clear
 					# channel to the observed contact over a blind bay.

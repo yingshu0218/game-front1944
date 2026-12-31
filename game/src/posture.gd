@@ -170,7 +170,11 @@ static func sample(s,u,m,i):
 			sit=1.
 	# The hands have found a clear line from the knee. Use the normal
 	# hip and leg blend and leave the original gait and orders intact.
-	if free and not reacting and m.sense.lane.crawling(s,m):
+	var terrain=m.mind.terrain
+	if free and not reacting and moving and terrain.sampled==s.tick and terrain.mode==terrain.BEND:
+		sit=maxf(sit,.55+.12*m.strain)
+		low=true
+	if free and not reacting and (m.sense.lane.crawling(s,m) or (terrain.sampled==s.tick and terrain.mode==terrain.CRAWL)):
 		ground=true
 		low=true
 	if free and m.sense.lane.raised(s.tick):

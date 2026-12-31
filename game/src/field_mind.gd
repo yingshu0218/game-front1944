@@ -5,6 +5,7 @@ enum { IDLE, SEARCH, PRESS_ON, HOLD, BREATHE, SHELTER, STANDBY, AID, AVOID }
 const Roster=preload("res://src/roster.gd")
 const RANGE=16.
 const EARSHOT=46.
+var terrain=preload("res://src/terrain_choice.gd").new()
 var intent:=IDLE
 var changed:=-100
 var review:=-1
@@ -24,6 +25,7 @@ var attention_until:=-1
 var nearby_help:=false
 
 func reset():
+	terrain.clear()
 	intent=IDLE
 	changed=-100
 	review=-1
@@ -198,6 +200,7 @@ func think(s,u,m):
 		commit(AID if m.aid_call>=0 else (SHELTER if exposed else STANDBY),t)
 		return
 	check_neighbours(s,u,m,focus)
+	if exposed and m.sense.searching(t):terrain.observe(s,u,m)
 	var load=float(m.ammo)/maxi(1,s.Gear.CAPACITY[m.kit])
 	var low=1.-smoothstep(.0,.32,load)
 	var advance=.28+orders.initiative*.5+float(orders.scout)*.19+float(covered_by_peer)*.45
@@ -246,6 +249,8 @@ func explanation(s,u,m)->String:
 		if m.sense.task==s.Tactics.CROSSING:return "战友正在换位，掩护通路"
 		if m.sense.task==s.Tactics.RESCUE:return "有人正在救护，掩护伤员"
 	if m.refill_left>0:return "正在装填弹药"
+	var movement=terrain.explanation(s,m)
+	if not movement.is_empty():return movement
 	if m.barrier and s.tick<m.parapet.alternate_until:return "邻兵正在探视，错开观察时机"
 	if m.barrier and m.parapet.probing:return "等火力间隙，低姿确认来向" if m.parapet.caution else "先探头观察，确认前方动静"
 	if m.mind.resting(s,u,m):return "借掩体缓一口气"

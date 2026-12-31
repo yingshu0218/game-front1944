@@ -168,6 +168,7 @@ func clear(u):
 	seen_contact=-100
 	for m in u.people:
 		m.decision.forget()
+		m.mind.terrain.cancel(m)
 		m.sense.clear_lane()
 
 func speaker(s,u):

@@ -30,6 +30,18 @@ func pace(s,u,m,goal:Vector2,committed:bool,speed:float)->float:
 		if gap<10.**2:
 			gait=LOW_STEP
 			return minf(speed,(2.85+.42*m.decision.initiative)*m.stamina)
+	# The same bound can cross a road and finish below a parapet.
+	# Wait for a protected step ahead before slowing down.
+	var terrain=m.mind.terrain
+	var step=terrain.travel(s,u,m,goal)
+	if step==terrain.CRAWL:
+		gait=LOW_STEP
+		sprint_until=-1
+		return speed
+	if step==terrain.BEND:
+		gait=LOW_STEP
+		sprint_until=-1
+		return minf(speed,(2.65+.48*m.decision.initiative)*m.stamina)
 	var exposed=committed or m.evade==s.Reflex.SEEK
 	if not exposed and gap>2.25 and (warned or attacking):
 		# With no sighting, use the axis of the order, never enemy coordinates.

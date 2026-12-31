@@ -60,6 +60,9 @@ func clear_trees(a:Vector2,b:Vector2)->bool:
 func bound(s,u,m,forward:Vector2)->Vector2:
 	var axis=bearing(s,u,m,forward)
 	var lateral=u.spread.flank(u,m,forward)
+	var danger=m.mind.terrain.bearing(s,m)
+	# The objective only sets a direction to check before contact.
+	if not danger.is_finite():danger=u.mission.center
 	var length=15.+4.*m.decision.initiative
 	var best=-INF
 	var goal=m.at
@@ -74,6 +77,8 @@ func bound(s,u,m,forward:Vector2)->Vector2:
 			if room<2.25**2:continue
 			var score=length*fraction*dir.dot(axis)+.24*minf(room,16.)-m.movement.risk(s.tick,m.at,p)
 			if score<=best or not clear_trees(m.at,p) or not s.walls.clear_leg(s,m.at,p):continue
+			score-=m.mind.terrain.exposure(s,m,p,danger)
+			if score<=best:continue
 			best=score
 			goal=p
 	return goal
