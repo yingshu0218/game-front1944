@@ -448,6 +448,98 @@ func watches_arrival(side,axis):
 	assert(m.settled and m.seat==0 and not m.aim_at.is_finite())
 	print("Visible arrival triggers a check only when ready PASS ",side," ",axis)
 
+# No forced guards, no explicit attend call. The replacement has to
+# notice the runner during prepare, independently of his scan timer.
+func relief_chain(side,axis,mode):
+	var q=section(side,axis)
+	var s=q[0]
+	var u=q[1]
+	var m=q[2]
+	var b=q[3]
+	var e=u.element
+	e.relieve(s,u)
+	assert(e.relieving==m.identity)
+	var h=u.people[1]
+	var spot=O+axis.orthogonal()*4.
+	if mode.begins_with("rear"):
+		spot-=axis*20.
+		if mode!="rear silent":
+			h.fired=s.tick-3
+			h.fired_at=u.dest
+	add_slot(s,axis,spot)
+	place(s,h,spot,3,axis)
+	h.mind.exchange.next_look=s.tick+18
+	if mode!="no bearing":h.sense.remember(u.dest,s.tick)
+	b.refill_left=9
+	m.prev=m.at
+	m.at+=axis*.24
+	match mode:
+		"last round":
+			b.refill_left=0
+			b.ammo=1
+		"smoke","rear smoke":s.sight.smoke.append({"at":h.at.lerp(m.at,.5),"radius":1.6})
+		"wall":s.sight.add(Rect2(h.at+axis*4.-Vector2.ONE,Vector2(2.,2.)),.0)
+		"friend":u.people[2].at=h.at+h.at.direction_to(u.dest)*1.62
+		"turned":h.heading+=PI
+		"busy":h.job=7
+		"pressure":h.pressure.pinned=true
+		"moving":h.prev-=axis*.21
+		"empty":h.ammo=0
+		"alarm":
+			u.contact=false
+			u.alert=s.tick
+	s.tick+=1
+	var ammo=h.ammo
+	e.prepare(s,u)
+	var take=mode in ["reload","last round","alarm","rear fire"]
+	assert((m.mind.exchange.partner==h.identity)==take,mode)
+	assert(b.mind.exchange.taking_over<0 and h.mind.exchange.shielding(s,u,h)==take,mode)
+	assert(h.mark<0 and not h.aim_at.is_finite() and h.ammo==ammo)
+	assert(m.mind.exchange.crossing(s,m) and m.spread_goal==s.behavior.spots[2])
+	if take:
+		assert(m.mind.exchange.replacements==1 and e.guards.has(h.identity))
+		assert(not e.room(s,u,h))
+		m.at=m.spread_goal
+		m.spread_until=-1
+		m.settled=true
+		s.tick+=1
+		e.prepare(s,u)
+		assert(e.relieving==-1 and h.mind.exchange.taking_over==-1 and h.mind.exchange.watching==-1)
+	else:
+		assert(m.mind.exchange.partner<0)
+		# The blocked observer remains in protection. Someone out in
+		# the open can still run to safety during a gap.
+		if mode=="busy":assert(not e.eligible(s,u,h))
+		else:assert(not e.depart(s,u,h,true))
+		var i=u.people[4]
+		assert(e.depart(s,u,i,true))
+	print("Independent replacement ",mode," PASS ",side," ",axis)
+
+func prone_cycle(side,axis):
+	var q=section(side,axis)
+	var s=q[0]
+	var u=q[1]
+	var m=q[2]
+	var b=q[3]
+	u.element.relieve(s,u)
+	s.behavior.release(b)
+	b.motion.y=1.
+	b.kit=S.Roster.LONG
+	b.aim_at=u.dest
+	b.fired_at=u.dest
+	b.fired=s.tick-10
+	b.rest=s.tick+7
+	b.lift=1.
+	b.ammo=2
+	s.tick+=1
+	u.element.prepare(s,u)
+	assert(b.mind.exchange.taking_over==m.identity and b.mind.exchange.shielding(s,u,b))
+	b.aim_at=Vector2.INF
+	s.tick+=1
+	u.element.prepare(s,u)
+	assert(m.mind.exchange.partner<0 and b.mind.exchange.taking_over<0)
+	print("Prone rifle tracks across bolt cycle, releases after losing aim PASS ",side," ",axis)
+
 func _initialize():
 	for side in 2:
 		for axis in [Vector2.RIGHT,Vector2.DOWN,Vector2.LEFT,Vector2.UP]:
@@ -461,6 +553,8 @@ func _initialize():
 			for mode in ["exposed","destroyed","flank","suppressed","stand down","time"]:covered_arrival(side,axis,mode)
 			active_flank(side,axis)
 			for visible in [false,true]:interruption(side,axis,visible)
+			for mode in ["reload","last round","alarm","rear fire","rear silent","rear smoke","smoke","wall","friend","turned","busy","pressure","moving","empty","no bearing"]:relief_chain(side,axis,mode)
+			prone_cycle(side,axis)
 			changing_bearing(side,axis)
 			second_bid(side,axis)
 			same_crater(side,axis)

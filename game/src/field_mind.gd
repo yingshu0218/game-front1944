@@ -230,10 +230,12 @@ func think(s,u,m):
 func explanation(s,u,m)->String:
 	if m.wounded>0. or m.lost or m.down>.1:return ""
 	if m.sense.blocked==s.tick:return "友军挡住射线，暂缓开火"
-	if m.hand in [2,3]:return "伤员需要转运"
 	if u.waiting:return "等待行动命令"
 	if u.retreat>0.:return "撤离险地，与队友会合"
-	if m.job or m.hand:return "正在协助救护"
+	if m.job or m.hand:
+		for task in s.relief.jobs:
+			if task.id==m.job:return task.title()
+		return "伤员需要转运" if m.hand in [2,3] else "正在协助救护"
 	if m.parapet.sidestep:return "原位置连续中弹，贴掩体换位"
 	if m.pressure.pinned:return "受到压制，等火力减弱"
 	if m.pressure.swept(s,m):return "掩体连续中弹，压低身体"
@@ -254,8 +256,9 @@ func explanation(s,u,m)->String:
 	if exchange.crossing(s,m):
 		var helper=s.contact_system.actors.get(exchange.partner)
 		if helper and helper.mind.exchange.taking_over==m.identity:
+			if exchange.replacements>0:return "有人接替掩护，继续换位"
 			return "战友留守警戒，按计划前进" if exchange.attached else "战友已接应，换到下一处掩体"
-		return "接应中断，继续进入掩体"
+		return "接应中断，就近进入掩体" if m.at.distance_squared_to(exchange.goal)<9. else "接应中断，快速通过暴露地段"
 	if s.tick<exchange.settle_until and not m.aim_at.is_finite():return "借坡沿遮挡，跪姿观察"
 	if exchange.shielding(s,u,m) and not m.aim_at.is_finite():
 		return "接替警戒，掩护战友换位" if exchange.taking_over>=0 else "看见战友前出，抬枪警戒"

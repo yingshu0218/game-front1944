@@ -284,12 +284,14 @@ static func pair(s,u,requests,taken):
 	for m in u.people:
 		if m.sense.buddy>=0:prior=m
 		if requests.is_empty() or m.sense.next_watch>s.tick or not can_guard(s,u,m):continue
+		if m.mind.exchange.taking_over>=0:continue
 		if m.sense.buddy>=0 and s.tick>=m.sense.until:continue
 		var watch=m.aim_at if m.aim_at.is_finite() else m.sense.focus(s.tick)
 		if not watch.is_finite() or m.at.distance_squared_to(watch)>s.Gear.effective_reach(m)**2:continue
 		if m.seat>=0 and not s.behavior.faces(m,watch):continue
 		if not s.sight.clear(m.at,watch):continue
 		var prepared=readiness(s,m)
+		var eye=s.behavior.Corner.origin(s,m)
 		for peer in requests:
 			if peer==m or taken.has(peer.identity):continue
 			var d=m.at.distance_squared_to(peer.at)
@@ -300,6 +302,7 @@ static func pair(s,u,requests,taken):
 			if danger.is_finite() and m.at.direction_to(watch).dot(m.at.direction_to(danger))<.61:continue
 			if not s.sight.clear(m.at,peer.at):continue
 			var need=request(s,peer)
+			if need==CROSSING and u.element.relieving==peer.identity:continue
 			var same=m.sense.buddy==peer.identity
 			var score=[.0,4.5,5.,3.,6.][need]-sqrt(d)*.15+prepared
 			if need in [CHANGING,PINNED] and s.Assault.gun(s,peer):score+=2.
@@ -309,6 +312,12 @@ static func pair(s,u,requests,taken):
 			if m.aim_at.is_finite():score+=1.
 			if same:score+=5.
 			if score>best or (score==best and m.identity<guard.identity):
+				# A radio direction alone cannot confirm the position of
+				# someone crossing or dragging a casualty through smoke.
+				if need in [CROSSING,RESCUE]:
+					if not s.Mind.can_look(s,m,eye,peer.at) or not s.sight.observed(eye,peer.at):continue
+					if s.behavior.Corner.screened(s,peer,eye) or not m.mind.exchange.lane(s,u,m,eye,watch):continue
+					danger=Vector2.INF
 				best=score
 				guard=m
 				partner=peer
@@ -321,7 +330,7 @@ static func pair(s,u,requests,taken):
 		var a=guard.sense
 		# Never keep extending the stop by switching between nearby men.
 		if a.buddy<0:a.until=s.tick+17+guard.identity%6
-		if a.buddy!=partner.identity:
+		if a.buddy!=partner.identity or a.task!=reason:
 			a.sector=patch(a.focus(s.tick))
 			# A shouted bearing takes time to reach the guard. Freeze the
 			# patch at the call, without a live reference or a new sighting.

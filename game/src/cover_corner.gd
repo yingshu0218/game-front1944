@@ -287,7 +287,7 @@ static func low_pose(s,u,m,_index):
 		m.barrier=2 if b.source[m.seat]=="树旁" else 1
 		m.rest_until=t+2+(m.identity+int(m.stamina*17.))%5
 		m.expose_at=0
-	var alert=on_watch(s,u,m) or m.aim_at.is_finite() or m.notice_until>t or m.parapet.probing
+	var alert=on_watch(s,u,m) or m.aim_at.is_finite() or m.notice_until>t or m.parapet.probing or m.mind.exchange.shielding(s,u,m)
 	if withdrawing(s,m) or m.mind.resting(s,u,m) or leaving(s,m) or not alert:
 		# Shared reports do not move every head on the same frame.
 		# Each soldier looks up in his own time. A close personal

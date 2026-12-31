@@ -1,6 +1,7 @@
 extends RefCounted
 ## Local decision to leave a quiet post. A weapon report gives direction
 ## only. Neither the observer nor his replacement receives a target here.
+const VISUAL_LINK=22.
 var post=-1
 var occupied=-1
 var since=-1
@@ -8,6 +9,9 @@ var next_check=-1
 var started=-1
 var partner=-1
 var attached=false
+# Direction of the original covering weapon, not an enemy position.
+var sector=Vector2.ZERO
+var replacements=0
 var goal=Vector2.INF
 var taking_over=-1
 var watching=-1
@@ -32,6 +36,8 @@ func clear():
 	started=-1
 	partner=-1
 	attached=false
+	sector=Vector2.ZERO
+	replacements=0
 	goal=Vector2.INF
 	taking_over=-1
 	watching=-1
@@ -98,23 +104,68 @@ func keep_leg(s,m,focus:Vector2)->bool:
 	if goal.direction_to(m.shelter_focus).dot(goal.direction_to(focus))<.94:return false
 	return s.behavior.screens(m.seat,goal,m.shelter_focus)
 
+func release_watch():
+	if watching==taking_over:watching=-1
+	taking_over=-1
+	guarded=-1
+
 func covering(s,u,m)->bool:
 	if taking_over<0:return false
 	var other=s.contact_system.actors.get(taking_over)
-	if not other or not u.people.has(other) or not s.Coordination.standing(other) or not other.mind.exchange.crossing(s,other) or other.mind.exchange.partner!=m.identity:
-		taking_over=-1
+	if taking_over!=u.element.relieving or not other or not u.people.has(other) or not s.Coordination.standing(other) or not other.mind.exchange.crossing(s,other) or other.mind.exchange.partner!=m.identity:
+		release_watch()
 		return false
-	if not ready(s,u,m):
-		taking_over=-1
+	if not ready(s,u,m,true) or not serving(s,u,m,other):
+		release_watch()
 		return false
 	return true
 
-static func ready(s,u,m)->bool:
+# An assigned guard keeps facing the approach. He can watch his sector
+# while his partner passes behind him, but not through walls or smoke.
+static func serving(s,u,m,peer)->bool:
+	var eye=s.behavior.Corner.origin(s,m)
+	if eye.distance_squared_to(peer.at)>VISUAL_LINK*VISUAL_LINK or not s.sight.observed(eye,peer.at):return false
+	var forward=Vector2.from_angle(m.heading)
+	if forward.dot(peer.mind.exchange.sector)<.68:return false
+	var aim=m.mind.terrain.bearing(s,m)
+	if not aim.is_finite():aim=eye+forward*s.Coordination.BUFFER
+	return sector_clear(s,u,m,eye,aim,peer.mind.exchange.sector)
+
+# Recheck a personal firing line, not the mover's distant bearing. A
+# blocked target can only be replaced by another visible, legal contact
+# in the same sector. Finding one does not change aim or start a burst.
+static func sector_clear(s,u,m,eye:Vector2,aim:Vector2,sector_axis:Vector2)->bool:
+	if eye.direction_to(aim).dot(sector_axis)<.68:return false
+	if lane(s,u,m,eye,aim):return true
+	return alternate(s,u,m,eye,aim,sector_axis)>=0
+
+static func alternate(s,u,m,eye:Vector2,aim:Vector2,sector_axis:Vector2)->int:
+	if not aim.is_finite() or m.cover_for>=0 or m.sequence_left>0:return -1
+	var reach=s.Gear.effective_reach(m)
+	var target=s.contact_system.search_patch(s,u,m,eye,reach,aim,14.,true)
+	if target<0:return -1
+	var p=s.contact_system.point(s,u.team,target,eye)
+	if not p.is_finite() or eye.direction_to(p).dot(sector_axis)<.68:return -1
+	return target if lane(s,u,m,eye,p) else -1
+
+static func lane(s,u,m,eye:Vector2,aim:Vector2)->bool:
+	if not aim.is_finite() or eye.distance_squared_to(aim)<.25:return false
+	var watch=eye.move_toward(aim,s.Gear.effective_reach(m))
+	if not s.Mind.can_look(s,m,eye,watch) or not s.sight.observed(eye,watch):return false
+	if m.seat>=0 and not s.behavior.faces(m,watch):return false
+	if not s.Assault.Command.channel(s,eye,watch,m.seat):return false
+	return u.element.clear_shot(s,u,m,eye,watch)
+
+static func ready(s,u,m,continuing=false)->bool:
 	if not s.contact_system.eligible(u,m):return false
 	if m.seat>=0:
 		if not s.Default.covered(s,m):return false
-	elif m.motion.y<.76 or (s.tick-m.fired>10 and m.relay_role!=s.Relay.SUPPORT):
-		return false
+	elif m.motion.y<.76:return false
+	elif s.tick-m.fired>10 and m.relay_role!=s.Relay.SUPPORT:
+		# A prone rifle can still track while the action cycles. The
+		# previous discharge alone cannot keep an idle observer assigned.
+		if not continuing or not m.aim_at.is_finite() or m.lift<.68:return false
+		if s.tick-m.fired>maxi(10,s.Gear.CYCLE[m.kit]+4) and m.mark<0:return false
 	if m.at.distance_squared_to(m.prev)>.002 or m.preference!=s.Pose.FREE or m.decision.under_fire(s,m) or m.hand:return false
 	if m.ammo<=0 or m.refill_left or m.cast or m.pressure.value>=s.Suppression.ALERT:return false
 	return m.notice_until<=s.tick and not u.element.movers.has(m.identity) and m.spread_until<=s.tick
@@ -146,12 +197,17 @@ static func support(s,u,m,other,focus:Vector2,forward:Vector2)->float:
 	# A distant bearing beyond BOTH weapons is a direction. A sentry
 	# may watch the near approach, but that never counts as covering
 	# fire at the distant contact or permission to pass the sentry.
-	var watch=focus
+	# An active shooter covers his own line in that sector. Two men
+	# looking around different sides of a wall need not see the same man.
+	var watch=other.fired_at if firing else focus
 	if not firing and other.at.distance_to(focus)>s.Gear.effective_reach(other) and m.at.distance_to(focus)>s.Gear.effective_reach(m):
 		watch=point.move_toward(focus,s.Coordination.BUFFER)
 	if not s.sight.observed(point,watch):return -INF
 	if not s.Assault.Command.channel(s,point,watch,other.seat):return -INF
 	if not u.element.clear_shot(s,u,other,point,watch):return -INF
+	# The original support bid and the continuing watch must agree.
+	var own=other.mind.terrain.bearing(s,other)
+	if own.is_finite() and not sector_clear(s,u,other,point,own,Vector2.from_angle(other.heading)):return -INF
 	if firing:return FIRING+maxf(.0,ahead)
 	if ahead< -1.5:return -INF
 	# On a quiet approach, keep the step behind a visibly posted rifle.
@@ -160,6 +216,43 @@ static func support(s,u,m,other,focus:Vector2,forward:Vector2)->float:
 	if s.tick-m.pressure.last<32 or s.tick-m.movement.impact_tick<27:return -INF
 	if other.at.distance_to(focus)>s.Gear.effective_reach(other) and m.at.distance_to(focus)<=s.Gear.effective_reach(m):return -INF
 	return ahead
+
+# A replacement has to see the crossing himself. An existing volunteer
+# for that very man can step in; a different duty cannot be stolen.
+func bid(s,u,m,runner)->float:
+	if m==runner or taking_over>=0 or not ready(s,u,m) or not can_take_watch(s,m):return -INF
+	if m.cover_for>=0 or m.parapet.sliding or m.mind.resting(s,u,m):return -INF
+	if m.relay_role not in [s.Relay.FREE,s.Relay.SUPPORT] or m.lift<.36:return -INF
+	if m.sense.holding(s,u,m) and m.sense.buddy!=runner.identity:return -INF
+	var eye=s.behavior.Corner.origin(s,m)
+	var gap=eye.distance_squared_to(runner.at)
+	if gap>VISUAL_LINK**2 or not s.Mind.can_look(s,m,eye,runner.at):return -INF
+	if not s.sight.observed(eye,runner.at) or s.behavior.Corner.screened(s,runner,eye):return -INF
+	var aim=m.mind.terrain.bearing(s,m)
+	if not aim.is_finite():return -INF
+	var axis=eye.direction_to(aim)
+	var alignment=axis.dot(runner.mind.exchange.sector)
+	if alignment<.68 or Vector2.from_angle(m.heading).dot(axis)<.8:return -INF
+	var firing=s.tick-m.fired<=10 and m.fired_at.is_finite() and eye.direction_to(m.fired_at).dot(axis)>.94
+	# Beyond conversational distance require direct evidence in the
+	# rifleman's forward view, along a lane he is already firing into.
+	if gap>s.Mind.RANGE**2 and (not firing or eye.direction_to(runner.at).dot(axis)<.8):return -INF
+	if not sector_clear(s,u,m,eye,aim,runner.mind.exchange.sector):return -INF
+	var score=alignment*3.+s.Tactics.readiness(s,m)+m.mind.guard_bias-sqrt(gap)*.08
+	if m.sense.buddy==runner.identity or watching==runner.identity:score+=1.
+	if firing:score+=2.
+	if m.seat>=0:score+=1.
+	return score
+
+func take_watch(s,u,m,runner):
+	taking_over=runner.identity
+	watching=runner.identity
+	guarded=s.tick
+	raised=s.tick
+	until=s.tick+9+m.number%4
+	u.element.guards[m.identity]=true
+	runner.mind.exchange.partner=m.identity
+	runner.mind.exchange.replacements+=1
 
 # Let a passing friend clear the lane before penalising the post.
 # Cache only a ranking. A departure always tests the geometry again.
@@ -285,6 +378,8 @@ func pair(s,u,m,buddy,end:Vector2,terrain:bool,planned:bool):
 	started=s.tick
 	fold=terrain
 	attached=planned
+	sector=Vector2.from_angle(buddy.heading)
+	replacements=0
 	goal=end
 
 func try_step(s,u,m)->bool:
@@ -345,6 +440,7 @@ func try_step(s,u,m)->bool:
 # inhibits firing and never becomes a source of enemy coordinates.
 func attend(s,u,m):
 	guarded=s.tick
+	if taking_over>=0:return
 	if not ready(s,u,m) or m.seat<0 or m.relay_role!=s.Relay.FREE or m.parapet.sliding or m.job or m.cover_for>=0 or m.sense.holding(s,u,m):
 		watching=-1
 		return
@@ -381,11 +477,8 @@ func attend(s,u,m):
 		until=s.tick+9+m.number%4
 		# A posted rifle that sees the actual crossing can fill a gap.
 		# Only its own bearing is used. Never copy a peer's aim or target.
-		if u.element.relieving==id and peer.mind.exchange.partner<0 and can_take_watch(s,m):
-			var same=Vector2.from_angle(m.heading).dot(eye.direction_to(focus))>.8
-			if same and m.lift>=.36 and u.element.clear_shot(s,u,m,eye,focus):
-				taking_over=id
-				peer.mind.exchange.partner=m.identity
+		if u.element.relieving==id and peer.mind.exchange.partner<0 and is_finite(bid(s,u,m,peer)):
+			take_watch(s,u,m,peer)
 		return
 
 func shielding(s,u,m)->bool:

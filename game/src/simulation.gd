@@ -449,6 +449,7 @@ class Unit:
 	var tasks := {}
 	var aid_after := 0
 	var medwork := 0
+	var buddy_job := 0
 	var alert := 0
 	var gather := 0
 	var next_wait := 0
@@ -1030,6 +1031,7 @@ func follow(u,m,index):
 	if u.mission and u.mission.support.posting(self,u,m):hold_step=true
 	var spreading=u.spread.moving(self,u,m)
 	if tick<m.mind.exchange.settle_until:hold_step=true
+	if m.mind.exchange.taking_over>=0 and m.mind.exchange.shielding(self,u,m):hold_step=true
 	var q = formation_point(u,m,index)
 	# A handover also releases the previous formation destinations. Keep
 	# local reactions and normal cover selection, without dragging the
@@ -1148,7 +1150,7 @@ func follow(u,m,index):
 		speed*=.41+.59*smoothstep(.0,4.,tick-m.look_at_tick)
 	# A formation correction is not permission to start another bound.
 	# Guards keep a firing stance while the existing runners finish.
-	if u.element.active and not evading and not m.edge and not m.bypass and m.turn.post<0 and not m.tracking_step and m.seat<0 and not m.cast and not stressed and not attending and m.at.distance_squared_to(q)>1.:
+	if u.element.active and not m.job and not m.hand and not evading and not m.edge and not m.bypass and m.turn.post<0 and not m.tracking_step and m.seat<0 and not m.cast and not stressed and not attending and m.at.distance_squared_to(q)>1.:
 		if not spreading:
 			q=u.spread.follow_step(self,u,m,q)
 			spreading=m.spread_until>tick

@@ -168,7 +168,80 @@ func handover():
 	assert(host.medwork==0 and s.relief.jobs.size()==1 and s.relief.jobs[0].drag)
 	assert(s.relief.handovers==[1,0])
 
+func volunteer(team,mode):
+	var f=incident(team,mode!="open")
+	var s=f[0]
+	var med=f[1]
+	var u=f[2]
+	var p=f[3]
+	var helper=u.people[1]
+	s.attacker=team
+	p.wounded=14.
+	helper.lost=false
+	helper.at=START+Vector2(-2,-1)
+	helper.prev=helper.at
+	helper.heading=.0
+	u.path=PackedVector2Array([START+Vector2.RIGHT*26.])
+	u.contact=true
+	u.dest=u.path[-1]
+	u.auto=true
+	s.refresh_numbers()
+	s.contact_system.prepare(s)
+	match mode:
+		"smoke":
+			helper.at=START+Vector2(-6,-1)
+			helper.prev=helper.at
+			s.sight.smoke.append({"at":p.at.lerp(helper.at,.5),"radius":1.8})
+		"wall":s.grenades.add(Rect2(-1.3,-97.5,.45,2.),2.,Sim.Grenades.STONE)
+		"under fire":helper.notice_until=s.tick+3
+		"guard":helper.mind.exchange.taking_over=42
+		"moving":u.element.movers[helper.identity]=s.tick+3
+		"no order":u.auto=false
+		"far":helper.at-=Vector2.RIGHT*13.
+		"burst":helper.fired=s.tick-1
+	s.relief.assign(s,u)
+	if mode not in ["drag","injury","pin"]:
+		assert(not p.job and not helper.job and not u.medwork and not u.buddy_job,mode)
+		print("Decline unsafe rescue ",mode," PASS ",team)
+		return
+	assert(s.relief.jobs.size()==1 and u.buddy_job and not u.medwork)
+	var j=s.relief.jobs[0]
+	assert(j.buddy and j.drag and j.drag.length<=Relief.Buddy.MAX_HAUL and j.crew==[helper])
+	assert(j.phase==Relief.MEET and p.job==helper.job and not p.assigned_medic)
+	var phases=[]
+	var checked=false
+	for i in 160:
+		if mode=="pin":helper.pressure.pinned=true
+		if j.phase==Relief.PULL and j.drag.walked>.3:
+			if mode=="injury":helper.wounded=12.
+			if not checked and mode=="drag" and s.tick%4==med.id%4:
+				s.relief.assign(s,med)
+				assert(s.relief.jobs.size()==1 and p.job==j.id and p.dragged)
+				checked=true
+		var at=p.at
+		if phases.is_empty() or phases[-1]!=j.phase:phases.append(j.phase)
+		advance(s,j)
+		if not helper.job:
+			assert(mode in ["pin","injury"] and not p.dragged and not p.job and not u.buddy_job and not p.treated)
+			print("Rescuer interrupted ",mode," PASS ",team)
+			return
+		assert(u.path.size()==1 and not u.medwork and u.buddy_job==j.id)
+		assert(p.at.distance_to(at)<=.187 and not p.treated and not p.assigned_medic)
+		if p.attended:break
+	assert(checked and j.delivered and j.phase==Relief.TEND and not p.dragged and p.attended)
+	assert(phases==[Relief.MEET,Relief.GRIP,Relief.PULL,Relief.SET_DOWN,Relief.TEND])
+	assert(p.at.x<START.x and Evac.sheltered(s,p.at,FIRE) and Evac.screened(s,helper.at,FIRE,.82))
+	s.tick+=posmod(med.id-s.tick,4)
+	f[4].at=p.at+Vector2(0,1.8)
+	s.relief.assign(s,med)
+	assert(not helper.job and not helper.hand and not u.buddy_job and not u.medwork)
+	assert(p.assigned_medic and p.job==f[4].job and s.relief.handovers[team]==1)
+	assert(u.path.size()==1 and s.relief.jobs.size()==1 and not s.relief.jobs[0].drag)
+	print("Buddy pull, screened pair and medic handoff on an active advance PASS ",team)
+
 func _initialize():
+	for team in 2:
+		for mode in ["drag","open","wall","smoke","no order","guard","under fire","moving","far","burst","pin","injury"]:volunteer(team,mode)
 	for team in 2:exposed(team)
 	arriving_during_fall()
 	protected_patient()

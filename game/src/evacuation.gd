@@ -12,6 +12,7 @@ const SOFT=1
 const SOLID=2
 var points=PackedVector2Array()
 var length=.0
+var limit=MAX_PATH
 var walked=.0
 var threat=Vector2.INF
 var shield=FREE
@@ -83,7 +84,7 @@ static func free_place(s,j,helper,p:Vector2)->bool:
 		for m in unit.people:
 			if m==j.patient or m==helper or m.lost:continue
 			if m.at.distance_squared_to(p)<1.17:return false
-			if m.seat>=0 and s.behavior.spots[m.seat].distance_squared_to(p)<1.17:return false
+			if unit.team==j.squad.team and m.seat>=0 and s.behavior.spots[m.seat].distance_squared_to(p)<1.17:return false
 	return true
 
 # The front is a friendly formation reference. Distant enemy observations
@@ -139,7 +140,7 @@ func consider(s,j,helper,end:Vector2,via:PackedVector2Array,seat:int):
 		var leg=path[i-1].distance_to(path[i])
 		if leg<GAP:return
 		dist+=leg
-	if dist>MAX_PATH:return
+	if dist>limit:return
 	var grip=path[0].move_toward(path[1],GAP)
 	var delta=end-pickup
 	var cost=dist+.22*helper.at.distance_to(grip)+.64*via.size()
@@ -172,7 +173,7 @@ func consider(s,j,helper,end:Vector2,via:PackedVector2Array,seat:int):
 	slot=seat
 
 func site(s,j,helper,end:Vector2,seat=-1):
-	if not behind(end) or j.center.distance_squared_to(end)>OUTER_REACH*OUTER_REACH:return
+	if not behind(end) or j.center.distance_squared_to(end)>minf(limit,OUTER_REACH)**2:return
 	var delta=end-pickup
 	if j.center.distance_to(end)+.63*absf(delta.cross(rear))-.19*delta.dot(rear)>=score:return
 	if not sheltered(s,end,threat) or not free_place(s,j,helper,end):return
@@ -208,7 +209,7 @@ func candidates(s,j,helper,inner:float,outer:float):
 				var p=b.spots[i]
 				var d=start.distance_squared_to(p)
 				if d<=inner*inner or d>outer*outer or not behind(p):continue
-				if b.taken.has(i) or b.corner.reserved.has(i) or not b.screens(i,p,threat):continue
+				if (b.taken.has(i) and i!=helper.seat) or b.corner.reserved.has(i) or not b.screens(i,p,threat):continue
 				nearby.append([d,i])
 	nearby.sort_custom(func(a,b0):return a[0]<b0[0])
 	for pair in nearby:
@@ -222,20 +223,21 @@ func candidates(s,j,helper,inner:float,outer:float):
 			var axis=threat.direction_to(trunk)
 			if b.normals[i].dot(axis)>.9:site(s,j,helper,trunk+axis*1.46,i)
 
-static func plan(s,j,helper,source:Vector2,previous=null):
+static func plan(s,j,helper,source:Vector2,previous=null,limit=MAX_PATH):
 	if not source.is_finite():return null
 	if previous==null and sheltered(s,j.center,source):return null
 	var route=new()
+	route.limit=limit
 	route.threat=source
 	route.pickup=j.center if previous==null else previous.pickup
 	route.rear=rear_axis(s,j.host,j.center,source) if previous==null else previous.rear
 	var start=j.center
-	route.candidates(s,j,helper,.0,REACH)
+	route.candidates(s,j,helper,.0,minf(REACH,limit))
 	# Gaps between infantry seats and newly added colliders can still fit
 	# both people. The same solid-screen test applies to every sample.
 	for distance in [3.1,4.6,6.6,9.,12.,15.,18.,21.]:
-		if distance*.81>=route.score:break
+		if distance>limit or distance*.81>=route.score:break
 		for angle in [.0,.29,-.29,.56,-.56,.81,-.81,.98,-.98,1.12,-1.12]:
 			route.site(s,j,helper,start+route.rear.rotated(angle)*distance)
-	if route.points.is_empty():route.candidates(s,j,helper,REACH,OUTER_REACH)
+	if route.points.is_empty() and limit>REACH:route.candidates(s,j,helper,REACH,minf(OUTER_REACH,limit))
 	return route if not route.points.is_empty() else null

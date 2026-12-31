@@ -337,6 +337,12 @@ static func urgent(m)->bool:
 # A call for cover suggests a patch of ground, never a live enemy tag.
 # On a free scan, confirm a visible threat near that patch independently.
 func watch_partner(s,u,m,origin:Vector2,reach:float)->int:
+	var watch=m.mind.exchange
+	if watch.taking_over>=0 and watch.shielding(s,u,m):
+		var peer=actors.get(watch.taking_over)
+		if peer and peer.mind.exchange.partner==m.identity:
+			var target=watch.alternate(s,u,m,origin,m.mind.terrain.bearing(s,m),peer.mind.exchange.sector)
+			if target>=0:return target
 	var sector=m.sense.sector
 	if not sector.is_finite() or not m.sense.holding(s,u,m):return NONE
 	return search_patch(s,u,m,origin,reach,sector,9.)

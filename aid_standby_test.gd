@@ -24,11 +24,13 @@ func standby(map_id):
 	for side in 2:
 		var u=s.groups[side][3]
 		assert(u.link.aid_gap>6. and not u.care and u.medwork==0)
-		assert(Aid.status(u)==("隐蔽待命" if side==1 else "卧倒待命"))
+		# The ridge now has protected rear posts on both sides.
+		var sheltered=side==1 or map_id==S.RIDGE
+		assert(Aid.status(u)==("隐蔽待命" if sheltered else "卧倒待命"))
 		assert(u.people[0].at.distance_to(u.people[1].at)>1.3)
 		for m in u.people:
 			posts[m.identity]=m.at
-			if side==1:
+			if sheltered:
 				assert(m.settled and s.behavior.taken.has(m.seat))
 				assert(Aid.protects(s,m.seat,m.at,m.shelter_focus))
 				assert(m.motion.x>.6)
@@ -51,8 +53,15 @@ func hazards(s):
 	m.notice_until=s.tick+20
 	assert(not Aid.protects(s,seat,old,m.notice_origin))
 	Aid.plan(s,u)
-	assert(m.seat!=seat and m.aid_post.distance_to(old)>1.)
-	if m.seat>=0:assert(Aid.protects(s,m.seat,m.aid_post,m.notice_origin))
+	# A nearby, differently oriented face can shelter both shoulders.
+	# Confirm actual protection at the feet after the medic settles.
+	assert(m.seat>=0 and m.seat!=seat and m.aid_post.distance_to(old)>.1)
+	assert(Aid.protects(s,m.seat,m.aid_post,m.notice_origin))
+	for i in 16:
+		tick(s,1)
+		if m.settled and Aid.protects(s,m.seat,m.at,m.notice_origin):break
+	assert(m.settled and m.seat!=seat and Aid.protects(s,m.seat,m.at,m.notice_origin))
+	assert(m.at.distance_to(u.people[1].at)>1.3)
 	assert(not s.behavior.taken.has(seat) or u.people[1].seat==seat)
 	print("Reversed fire invalidates the old reservation PASS")
 	var other=u.people[1]

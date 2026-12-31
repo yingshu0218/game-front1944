@@ -41,8 +41,18 @@ func engaged(s,u)->bool:
 func eligible(s,u,m)->bool:
 	return active and m.preference==s.Pose.FREE and not (m.job or m.hand or m.escape or m.vault or m.yielding or m.helping) and (s.Default.warned(s,u,m) or s.tick-m.movement.alerted<14)
 
+# A fading alarm ends new assignments, not the final steps of a run.
+# Reassess the order, actual runner and both end points every tick.
+func finishing(s,u)->bool:
+	if not active or relieving<0 or not s.Default.attacking(u) or u.link.breach or u.mission.catch_up:return false
+	if u.stance!=s.Pose.FREE or u.aboard or u.waiting or u.dug or u.entrench>0. or u.alive<2:return false
+	var m=s.contact_system.actors.get(relieving)
+	if not m or not u.people.has(m) or not s.Coordination.standing(m):return false
+	var leg=m.mind.exchange
+	return leg.crossing(s,m) and s.tick-leg.started<36 and m.at.distance_squared_to(leg.goal)<6.*6.
+
 func prepare(s,u):
-	if not engaged(s,u):
+	if not engaged(s,u) and not finishing(s,u):
 		if active:
 			for member in u.people:member.mind.exchange.clear()
 			reset()
@@ -98,15 +108,29 @@ func prepare(s,u):
 		guards[id]=true
 	if relieving>=0:
 		var runner=s.contact_system.actors.get(relieving)
-		if not runner or not s.Coordination.standing(runner) or not runner.mind.exchange.crossing(s,runner):
+		if not runner or not u.people.has(runner) or not s.Coordination.standing(runner) or not runner.mind.exchange.crossing(s,runner):
 			relieving=-1
-		var backed=false
+		var incumbent=null
 		for peer in u.people:
 			if peer.mind.exchange.covering(s,u,peer):
 				guards[peer.identity]=true
-				backed=true
-		if relieving>=0 and not backed and runner.mind.exchange.partner>=0:
-			runner.mind.exchange.partner=-1
+				incumbent=peer
+		# Seek overlap on the last rounds. If nobody has a safe lane,
+		# retain the current rifle until it actually becomes unavailable.
+		if relieving>=0 and (not incumbent or not incumbent.mind.exchange.can_take_watch(s,incumbent)):
+			if not incumbent:runner.mind.exchange.partner=-1
+			# Normal guard rankings and the periodic look timer must not
+			# hide a better-placed witness. Evaluate once, then commit one.
+			var best=-INF
+			var relief=null
+			for peer in u.people:
+				var score=peer.mind.exchange.bid(s,u,peer,runner)
+				if score>best or (relief and score==best and peer.identity<relief.identity):
+					best=score
+					relief=peer
+			if relief:
+				if incumbent:incumbent.mind.exchange.release_watch()
+				relief.mind.exchange.take_watch(s,u,relief,runner)
 	for id in guards:
 		var observer=s.contact_system.actors.get(id)
 		if observer:observer.mind.exchange.attend(s,u,observer)
@@ -180,6 +204,7 @@ func supported(s,u,m)->bool:
 
 func room(s,u,m)->bool:
 	if s.tick<m.mind.exchange.settle_until:return false
+	if active and relieving>=0 and m.mind.exchange.taking_over==relieving:return false
 	if not eligible(s,u,m) or movers.has(m.identity):return true
 	return not posted(s,u,m) and movers.size()<capacity and (not m.settled or landed.get(m.identity,-1)<=s.tick)
 
@@ -192,6 +217,11 @@ func depart(s,u,m,shelter:bool,emergency=false)->bool:
 	var guard=guards.has(m.identity)
 	if guard and (not shelter or m.settled or s.Relay.in_burst(s,m) or m.fired>=s.tick-5):return false
 	var cover=supported(s,u,m)
+	# A second man at a protected post waits for the exposed runner.
+	# Never impose this wait on someone already out in the open.
+	if not cover and not emergency and relieving>=0 and s.Default.covered(s,m):
+		var first=s.contact_system.actors.get(relieving)
+		if first and first.mind.exchange.partner<0 and first.mind.exchange.crossing(s,first):return false
 	if not cover:
 		if not shelter and not emergency:return false
 		if movers.size()>=mini(2,capacity):return false
