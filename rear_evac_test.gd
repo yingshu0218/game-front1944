@@ -226,8 +226,24 @@ func flank(side):
 	assert(not route.behind(START+Vector2.UP*7.))
 	assert(route.behind(START+f[5]*8.+Vector2.UP*3.))
 
+func loaded_start(side):
+	var f=case_for(side)
+	var s=f[0]
+	var axis=f[5]
+	var grip=START+axis*E.GAP
+	assert(E.start_clear(s,START,grip))
+	# A narrow obstruction just beyond the helper is missed at rest.
+	# Turning to an unobstructed bearing remains possible.
+	var lip=grip+axis*.07
+	s.grenades.add(Rect2(lip-Vector2(.025,.29),Vector2(.05,.58)),1.2,G.STONE)
+	assert(E.clear(s,START,grip))
+	assert(not E.start_clear(s,START,grip))
+	assert(E.start_clear(s,START,START+axis.rotated(.94)*E.GAP))
+	print("Loaded pair can reject a blocked first step and turn PASS ",side)
+
 func _initialize():
 	for side in 2:
+		loaded_start(side)
 		flank(side)
 		expired_flank(side)
 		long_route(side)

@@ -129,6 +129,24 @@ func usable(s,j,helper)->bool:
 	var stop=points[-1]
 	return covered_pair(s,end,stop) and free_place(s,j,helper,end) and free_place(s,j,helper,stop) and clear(s,end,stop)
 
+static func pull_step(elapsed:int,remain:float)->float:
+	return .186*lerpf(.5,1.,smoothstep(.0,4.,elapsed))*lerpf(.52,1.,smoothstep(.0,.63,remain))
+
+# A long centre-line check can miss a lip between the two bodies.
+# When replanning under load, test the same moving connection as the
+# actual pull. Otherwise the cheapest route can fail on step one forever.
+static func start_clear(s,p:Vector2,grip:Vector2)->bool:
+	var axis=p.direction_to(grip)
+	if not clear(s,p,grip):return false
+	# A pivot may delay the first step until the load is up to speed.
+	for frame in range(1,5):
+		var step=pull_step(frame,GAP)
+		var next=p+axis*step
+		var ahead=grip+axis*step
+		if not clear(s,next,ahead) or not clear(s,p,next) or not clear(s,grip,ahead):return false
+		if blast_zone(s,next) or blast_zone(s,ahead):return false
+	return true
+
 # A final approach is shared by both bodies. Test the swept connection
 # across each bend as well as both straight legs of the route.
 func consider(s,j,helper,end:Vector2,via:PackedVector2Array,seat:int):
@@ -156,7 +174,7 @@ func consider(s,j,helper,end:Vector2,via:PackedVector2Array,seat:int):
 		if cost>=score or not screened(s,stop,threat,.82) or not free_place(s,j,helper,stop):return
 	path.append(stop)
 	if not s.sight.clear(helper.at,grip):return
-	if j.patient.dragged and not clear(s,helper.at,grip):return
+	if j.patient.dragged and (not clear(s,helper.at,grip) or not start_clear(s,j.center,grip)):return
 	for i in range(1,path.size()):
 		var a=path[i-1]
 		var b=path[i]

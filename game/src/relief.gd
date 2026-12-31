@@ -451,7 +451,7 @@ func drag_step(s,j,elapsed:int):
 				return
 			j.turning=false
 		var remain=path.length-path.walked
-		var amount=.186*lerpf(.5,1.,smoothstep(.0,4.,elapsed))*lerpf(.52,1.,smoothstep(.0,.63,remain))
+		var amount=Evac.pull_step(elapsed,remain)
 		var next=minf(path.walked+amount,path.length)
 		var ahead=path.at(next+Evac.GAP)
 		var blocked=m.at.distance_squared_to(m.job_spot)>.12
